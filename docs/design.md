@@ -325,12 +325,21 @@ boards. Clicking empty canvas lets go of the selection; esc steps back a
 level at a time (what's picked in a design, the tool, out of the design,
 then the board).
 
-The AI's bar. There's no chat column: the canvas has the screen. The AI is a
-bar at the bottom of the canvas (⌘K or / to focus it): chat history, the
-selection as a chip, and the box. The open chat unfolds above it while you
-ask and the AI works, and folds away on esc or a click elsewhere. What
-happened (imports, exports with Show in Finder, undo, problems) shows as
-toasts at the top right.
+The AI, where you're looking. There's no chat column, and asking isn't a
+trip to the bottom of the screen: with something selected, the ask bar sits
+right under it (above it when there's no room), follows it as the canvas
+moves, and offers what it could do with that thing, one click each. A video:
+cut pauses and fillers, add captions, make a thumbnail, a 9:16 version.
+Words in its script: cut these, a title card here, zoom in here. A design: 3
+variations, bolder, cleaner, a story size. A layer inside one, by what it
+is: text (shorter, punchier, bigger, try 3 fonts), an image (fill the board,
+darken it, round it), a shape, a group. Each chip asks in full, so the AI
+knows exactly what's meant; typing works too ("Ask about this text…").
+With nothing selected the bar waits at the bottom, offering to make
+something. ⌘K or / focuses it; the open chat unfolds beside it while you ask
+and the AI works, and folds away on esc or a click elsewhere; its history
+lists the chats. What happened (imports, exports with Show in Finder, undo,
+problems) shows as toasts at the top right. The hand tools are for nudges.
 
 Pages and chats. A project has pages, as in Figma: the pill at the top left
 of the canvas shows the page you're on, and its menu switches pages, makes,

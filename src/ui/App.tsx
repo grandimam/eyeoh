@@ -7,11 +7,13 @@ import type { VideoIndex } from "../shared/media-index"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
 import { CanvasView, type Tool } from "./CanvasView"
-import { byPath, parseBody } from "./design-dom"
+import { byPath, kindOf, parseBody } from "./design-dom"
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
+import type { Anchor } from "./AskBar"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
+import { placeholderFor, suggestionsFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
@@ -53,6 +55,9 @@ export function App() {
   const clipboard = useRef<string | null>(null)
   const [editor, setEditor] = useState<DesignEditor | null>(null)
   const [layersOpen, setLayersOpen] = useState(true)
+  // Where the ask bar sits for the selection; the canvas works it out.
+  const [anchor, setAnchor] = useState<Anchor | null>(null)
+  const onAnchor = useCallback((a: Anchor | null) => setAnchor((p) => (JSON.stringify(p) === JSON.stringify(a) ? p : a)), [])
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -748,6 +753,10 @@ export function App() {
   )
 
   const onOpen = bridge ? () => void open() : undefined
+  // What's selected, as the AI's suggestions see it.
+  const pickedEl = selDesign && inside && designElement ? byPath(parseBody(selDesign.html), designElement) : null
+  const selectionKind: SelectionKind = pickedEl ? kindOf(pickedEl) : selDesign ? "design" : sel?.cut ? (selection ? "words" : "video") : "none"
+
   let exportState: ExportState = { why: "select a board to export it" }
   if (selDesign) {
     const presets = (Object.keys(DESIGN_EXPORTS) as DesignExport[]).map((id) => ({ id, label: DESIGN_EXPORTS[id].label, detail: `${selDesign.width * DESIGN_EXPORTS[id].ratio}×${selDesign.height * DESIGN_EXPORTS[id].ratio}` }))
@@ -804,6 +813,7 @@ export function App() {
               setSelection(null)
               setInside(false)
             }}
+            onAnchor={onAnchor}
             onMoveBoard={async (id, x, y) => {
               if (!bridge) return
               try {
@@ -837,9 +847,11 @@ export function App() {
             onChat={setChat}
             onNewChat={newChat}
             onRemoveChat={removeChat}
+            at={sel?.cut || selDesign ? anchor : null}
+            suggestions={suggestionsFor(selectionKind, boards.some((b) => b.index))}
             selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
             canAsk={!!ai?.ready && !working}
-            placeholder={sel?.cut || selDesign ? "Ask eyeoh…" : "Ask eyeoh to make something…"}
+            placeholder={placeholderFor(selectionKind)}
             status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
             working={working?.step ?? null}
             onAsk={(r) => void ask(r)}

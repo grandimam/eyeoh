@@ -65,6 +65,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (r.error !== undefined) throw new Error(r.error)
     return r.ok as T
   }
+  // What the page says went wrong, for when a step dies with it.
+  win.webContents.on("render-process-gone", (_e, d) => console.error("smoke: the page went away:", d.reason, d.exitCode))
+  win.webContents.on("console-message", (e) => {
+    if (e.level === "error") console.error("smoke: page error:", e.message.slice(0, 400))
+  })
   try {
     win.setContentSize(1440, 900)
     const projects = path.join(dir, "projects")
@@ -236,6 +241,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         if (!n.made) problems.push("asking with nothing selected made nothing")
         else if (!n.selected) problems.push("what the AI made with nothing selected wasn't selected")
         else done.push(`with nothing selected, asked for a post: made "${n.made}"`)
+        // A suggestion at the selection: pick a title, click Bigger.
+        const g = await page<{ before: number; after: number }>(AI_CHIP_CHECK)
+        if (!(g.after > g.before)) problems.push(`clicking Bigger on a picked title left it at ${g.after}px (was ${g.before}px)`)
+        else done.push(`picked a title and clicked the Bigger suggestion: ${g.before}px → ${g.after}px`)
       }
     }
 
@@ -330,13 +339,15 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // The canvas: a board moves where it's dragged, as one step to undo; two
     // fingers pan, a pinch zooms, a double-click goes inside, esc comes out.
     if (problems.length === 0) {
-      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean }>(CANVAS_CHECK)
+      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean; atBoard: boolean; designChips: string[]; atBottom: boolean; freeChips: string[]; canAsk: boolean }>(CANVAS_CHECK)
       if (Math.abs(c.moved - 120) > 2) problems.push(`dragging a board by its name moved it ${c.moved} px, not 120`)
       else if (Math.abs(c.undone) > 2) problems.push(`undoing the move left the board ${c.undone} px off`)
       else if (Math.abs(c.panned + 50) > 2) problems.push(`two fingers panned the canvas ${c.panned} px, not −50`)
       else if (!c.zoomed) problems.push("a pinch didn't zoom the canvas")
       else if (!c.inside || !c.out) problems.push(`a double-click ${c.inside ? "" : "didn't go "}inside the design${c.out ? "" : ", and esc didn't come out"}`)
-      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out")
+      else if (!c.atBoard || (c.canAsk && !c.designChips.includes("3 variations")) || (!c.canAsk && c.designChips.length > 0)) problems.push(`the ask bar didn't sit at the selected design with its suggestions (${c.atBoard ? "at it" : "not at it"}; ${c.designChips.join(", ")})`)
+      else if (!c.atBottom || (c.canAsk && !c.freeChips.includes("Launch post"))) problems.push(`with nothing selected the ask bar didn't go back to the bottom with its suggestions (${c.freeChips.join(", ")})`)
+      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar sat at the design with its suggestions, and went back to the bottom")
     }
 
     // 11. Pages and chats.
@@ -985,8 +996,41 @@ const CANVAS_CHECK = `
   const inside = card.hasAttribute("data-inside");
   key("Escape"); await sleep(150);
   const out = !card.hasAttribute("data-inside") && !!card.querySelector("[aria-pressed=true]");
-  key("Escape"); await sleep(100);
-  return { id, moved, undone, panned, zoomed, inside, out };
+  // The ask bar sits at the selection, offering what it could do there.
+  await sleep(150);
+  const bar = document.querySelector("[data-askbar]");
+  const br = bar.getBoundingClientRect();
+  const cb = card.getBoundingClientRect();
+  const atBoard = bar.hasAttribute("data-anchored") && br.left < cb.right && br.right > cb.left;
+  const chips = () => [...document.querySelectorAll("[data-suggestion]")].map((b) => b.dataset.suggestion);
+  const designChips = chips();
+  const canAsk = !document.querySelector("#ask").disabled; // no AI set up: no suggestions to offer
+  key("Escape"); await sleep(150);
+  const atBottom = !bar.hasAttribute("data-anchored");
+  const freeChips = chips();
+  return { id, moved, undone, panned, zoomed, inside, out, atBoard, designChips, atBottom, freeChips, canAsk };
+`
+
+// Inside a design, pick its title and click the Bigger suggestion.
+const AI_CHIP_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => d.querySelector("iframe").contentDocument?.querySelector("h1"));
+  if (!card) throw new Error("no design with a title to ask about");
+  card.querySelector("[role=button]").click(); await sleep(150);
+  await enter(card);
+  const frame = card.querySelector("iframe");
+  const size = () => parseFloat(frame.contentWindow.getComputedStyle(frame.contentDocument.querySelector("h1")).fontSize);
+  const titleText = frame.contentDocument.querySelector("h1").textContent.replace(/\\s+/g, " ").trim().slice(0, 32);
+  const layer = [...document.querySelectorAll("[data-layer-path]")].find((b) => b.textContent.trim() === titleText);
+  if (!layer) throw new Error("the title isn't in the layers list");
+  layer.click(); await sleep(200);
+  const before = size();
+  const chip = await until(() => document.querySelector("[data-suggestion=Bigger]"), 3000, "no Bigger suggestion for a picked title");
+  chip.click();
+  await until(() => document.querySelector("[data-working]"), 3000, "the AI didn't start");
+  await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
+  await sleep(500);
+  return { before, after: size() };
 `
 
 // Nothing selected: ask for something new.
