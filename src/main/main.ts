@@ -463,6 +463,9 @@ function start() {
   })
 
   if (smoke && process.platform === "darwin") app.dock?.hide()
+  // While developing, eyeoh runs inside Electron's own app, which puts
+  // Electron's icon in the Dock: show eyeoh's. A packaged app has its own.
+  else if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "..", "resources", "icon.png"))
   createWindow()
   if (smoke) void runSmoke({ win: win!, open: openFile, binDir: binDir(), modelPath: modelPath() })
   else for (const file of videoFilesIn(process.argv)) openFile(file)
