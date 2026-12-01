@@ -260,6 +260,33 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       }
     }
 
+    // 9. Design by hand: select, move, retype, restyle, delete, export at 2×,
+    // duplicate and undo, and place an image.
+    if (problems.length === 0) {
+      const image = path.join(dir, "logo.png")
+      await run(binPath("ffmpeg", binDir), ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=#f2b33d:size=200x100", "-frames:v", "1", image])
+      const d = await page<{ name: string; outline: boolean; layer: boolean; exported: string; copies: number; afterUndo: number; image: string }>(HAND_DESIGN_CHECK.replace("__IMAGE__", JSON.stringify(image)))
+      saved = savedProject(projects)
+      const design = saved?.project.boards.find((b) => b.kind === "design" && b.name === d.name)
+      const html = design && design.kind === "design" ? design.html : ""
+      if (!d.outline) problems.push("clicking the title didn't outline it")
+      if (!d.layer) problems.push("the layers list didn't follow the selection")
+      if (!/translate:\s*40px 20px/.test(html)) problems.push(`dragging the title didn't move it 40 by 20: ${html.slice(0, 200)}`)
+      if (!html.includes("Hello eyeoh")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
+      if (!html.includes("Fraunces")) problems.push(`choosing Fraunces didn't save: ${html.slice(0, 200)}`)
+      if (html.includes("A line about it")) problems.push("deleting the subtitle from the layers list didn't save")
+      if (html.includes("contenteditable") || html.includes("data-eyeoh")) problems.push("the editor's own marks were saved in the design")
+      if (!html.includes("eyeoh-media://")) problems.push(`the placed image isn't in the design: ${d.image}`)
+      if (d.copies !== 1 || d.afterUndo !== 0) problems.push(`⌘D then ⌘Z left ${d.copies} then ${d.afterUndo} copies`)
+      if (!d.exported.startsWith("Exported")) problems.push(`exporting at 2× said "${d.exported}"`)
+      else {
+        const png = path.join(saved!.dir, "exports", /^Exported (.+?\.png)\./.exec(d.exported)?.[1] ?? "?")
+        const size = fs.existsSync(png) ? pngSize(png) : { width: 0, height: 0 }
+        if (size.width !== 2560 || size.height !== 1440) problems.push(`the 2× PNG is ${size.width}×${size.height}`)
+      }
+      if (problems.length === 0) done.push("designed by hand: selected, moved, retyped and restyled the title, deleted a layer, placed an image, exported at 2× (2560×1440), duplicated and undid")
+    }
+
     const shot = process.env.EYEOH_SCREENSHOT
     if (shot && problems.length === 0) {
       await new Promise((r) => setTimeout(r, 400))
@@ -522,12 +549,7 @@ const DESIGN_CHECK = `
   const design = await until(() => document.querySelector("[data-design]"), 5000, "no design board appeared");
   const frame = design.querySelector("iframe");
   const srcdoc = frame ? frame.getAttribute("srcdoc") : "";
-  const before = document.querySelectorAll("[data-entry=eyeoh]").length;
-  const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Export");
-  if (!button || button.disabled) throw new Error("Export is off for the design: " + (button && button.title));
-  button.click();
-  const found = await until(() => [...document.querySelectorAll("[data-entry=eyeoh]")].slice(before).find((el) => /^(Exported|Couldn't export)/.test(el.querySelector("p").textContent)), 20000, "the design didn't export");
-  const entry = found.querySelector("p").textContent + (found.querySelector("div.font-mono:not(:first-child)") ? " (" + found.querySelector("div.font-mono:not(:first-child)").textContent + ")" : "");
+  const entry = await exportSelected("png");
   const id = design.dataset.design;
   key("Backspace");
   const removed = !!(await until(() => !document.querySelector("[data-design='" + id + "']") && "gone", 5000, "⌫ didn't remove the design"));
@@ -558,7 +580,7 @@ const AI_DESIGN_CHECK = `
   const designs = [...document.querySelectorAll("[data-design]")];
   let designEntry = "no design board";
   if (designs.length > 1) {
-    designs[designs.length - 1].querySelector("button").click();
+    designs[designs.length - 1].querySelector("[role=button]").click();
     await sleep(100);
     designEntry = await exportSelected();
   }
@@ -603,6 +625,62 @@ const VERSION_CHECK = `
   await sleep(300);
   const version = await exportSelected("720p");
   return { before, after, zoom, version, drag: true, tall };
+`
+
+// Work on a new thumbnail by hand, in its frame, the way a person would.
+const HAND_DESIGN_CHECK = `
+  document.querySelector("button[aria-label='New board']").click();
+  (await until(() => document.querySelector("[role=menu] [data-size=thumbnail]"), 3000, "the New board menu didn't open")).click();
+  const before = new Set([...document.querySelectorAll("[data-design]")].map((d) => d.dataset.design));
+  const card = await until(() => [...document.querySelectorAll("[data-design]")].find((d) => !before.has(d.dataset.design) || d.querySelector("[aria-pressed=true]")), 5000, "no new design board");
+  const name = card.querySelector("span").textContent;
+  const frame = card.querySelector("iframe");
+  const doc = await until(() => frame.contentDocument && frame.contentDocument.querySelector("h1") && frame.contentDocument, 5000, "the design's frame didn't load");
+  // pointer presses, moves or lets go at an offset from where the element
+  // was when pressed, as a hand dragging it would.
+  let origin = null;
+  const pointer = (type, el, dx = 0, dy = 0) => { if (type === "pointerdown") { const r = el.getBoundingClientRect(); origin = { x: r.left + 10, y: r.top + 10 }; } el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: origin.x + dx, clientY: origin.y + dy })); };
+  const saved = (text) => until(() => document.querySelector("[data-design-dock]") && !document.querySelector("[data-saving]") && frame.contentDocument.body.innerHTML.includes(text) && true, 3000, "the change didn't show");
+  // Select and move the title.
+  let h1 = doc.querySelector("h1");
+  pointer("pointerdown", h1); pointer("pointermove", h1, 20, 10); pointer("pointermove", h1, 40, 20); pointer("pointerup", h1, 40, 20);
+  const outline = !!(await until(() => card.querySelector("[data-outline=sel]"), 3000, "no outline"));
+  const layer = !!(await until(() => document.querySelector("[data-layer-path][aria-selected=true]"), 3000, "the layers list didn't follow"));
+  await sleep(300);
+  // Retype it.
+  h1 = doc.querySelector("h1");
+  h1.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await until(() => h1.getAttribute("contenteditable") === "true", 2000, "double-clicking didn't start editing");
+  h1.textContent = "Hello eyeoh";
+  h1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(300);
+  // Restyle it from the properties panel.
+  const font = await until(() => document.querySelector("select[aria-label=Font]"), 3000, "no properties panel");
+  const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+  setValue.call(font, "Fraunces");
+  font.dispatchEvent(new Event("change", { bubbles: true }));
+  await sleep(300);
+  // Delete the subtitle from the layers list.
+  const sub = [...document.querySelectorAll("[data-layer-path]")].find((b) => b.textContent.includes("A line about it"));
+  if (sub) { sub.click(); await sleep(100); key("Backspace"); }
+  await sleep(300);
+  // Place an image, through the same path a drop takes.
+  const img = await window.eyeoh.importImage(__IMAGE__);
+  const imageResult = img.url + " " + img.width + "×" + img.height;
+  // eyeoh's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
+  const el = doc.createElement("img"); el.setAttribute("src", img.url); el.setAttribute("style", "position:absolute;left:40px;top:40px;width:200px;height:100px");
+  doc.body.appendChild(el);
+  pointer("pointerdown", el); pointer("pointermove", el, 3, 3); pointer("pointerup", el, 3, 3);
+  await sleep(300);
+  const exported = await exportSelected("png2x");
+  // Duplicate, then undo.
+  const count = () => [...document.querySelectorAll("[data-design]")].filter((d) => d.querySelector("span").textContent.startsWith(name + " copy")).length;
+  key("d", { metaKey: true });
+  await until(() => count() === 1, 3000, "⌘D didn't duplicate the design");
+  const copies = count();
+  key("z", { metaKey: true });
+  await until(() => count() === 0, 3000, "⌘Z didn't take the copy back");
+  return { name, outline, layer, exported, copies, afterUndo: count(), image: imageResult };
 `
 
 const EXPORT_CHECK = `

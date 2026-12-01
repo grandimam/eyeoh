@@ -9,6 +9,14 @@ export const EXPORT_PRESETS = {
 } as const
 export type ExportPreset = keyof typeof EXPORT_PRESETS
 
+// Design exports: PNG at the design's size or twice it, or JPEG.
+export const DESIGN_EXPORTS = {
+  png: { label: "PNG", ratio: 1, format: "png" },
+  png2x: { label: "PNG @2x", ratio: 2, format: "png" },
+  jpeg: { label: "JPEG", ratio: 1, format: "jpeg" },
+} as const
+export type DesignExport = keyof typeof DESIGN_EXPORTS
+
 export interface Encode {
   width: number
   height: number

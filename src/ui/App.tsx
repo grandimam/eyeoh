@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
 import type { AiStatus, EditResult, OpenedVideo } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
-import { encodeFor, EXPORT_PRESETS, type ExportPreset } from "../shared/presets"
+import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { boardDurationMs, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
 import { CanvasView, type Tool } from "./CanvasView"
+import { byPath, parseBody } from "./design-dom"
+import type { DesignEditor } from "./DesignSurface"
 import { Chat } from "./Chat"
 import { DesignDock } from "./DesignDock"
 import { Dock } from "./Dock"
@@ -31,6 +33,10 @@ export function App() {
   const [designs, setDesigns] = useState<DesignBoard[]>([])
   const [designExport, setDesignExport] = useState<{ id: string; at: number } | null>(null)
   const [tool, setTool] = useState<Tool>("select")
+  // The element selected in the selected design, and what can be done to it.
+  const [designElement, setDesignElement] = useState<string | null>(null)
+  const designEditor = useRef<DesignEditor | null>(null)
+  const [editor, setEditor] = useState<DesignEditor | null>(null)
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -153,6 +159,7 @@ export function App() {
       if (id !== selected) {
         pauseAll()
         setSelection(null)
+        setDesignElement(null)
       }
       setSelected(id)
     },
@@ -265,7 +272,8 @@ export function App() {
       note({ who: "you", text: request })
       setWorking({ boardId: target.id, step: "reading the board" })
       try {
-        const r = await bridge.ask(target.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null })
+        const el = selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
+        const r = await bridge.ask(target.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null })
         applied(r.result)
         setSelection(null)
         note({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
@@ -279,7 +287,7 @@ export function App() {
         setWorking(null)
       }
     },
-    [bridge, sel, selDesign, designs, working, selection, clock.sourceMs, applied, note],
+    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, applied, note],
   )
 
   const newDesign = useCallback(
@@ -383,6 +391,54 @@ export function App() {
     [bridge, sel, working, applied, note],
   )
 
+  // saveDesign saves a hand edit to a design: one step to undo, not logged.
+  const saveDesign = useCallback(
+    async (boardId: string, html: string, label: string) => {
+      if (!bridge) return
+      try {
+        applied(await bridge.updateDesign(boardId, { html }, label))
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't save that change.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, applied, note],
+  )
+
+  // placeImage copies a dropped image into the project and puts it on the
+  // design where it landed.
+  const placeImage = useCallback(
+    async (boardId: string, file: File, at: { x: number; y: number }) => {
+      if (!bridge || boardId !== selected) return
+      try {
+        const img = await bridge.importImage(bridge.pathForFile(file))
+        designEditor.current?.insertImage(img.url, img.width, img.height, at)
+        note({ who: "you", text: `Placed ${file.name}.` })
+      } catch (e) {
+        note({ who: "eyeoh", text: `Couldn't place ${file.name}.`, detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, selected, note],
+  )
+
+  const duplicate = useCallback(
+    async (boardId: string) => {
+      if (!bridge || working) return
+      try {
+        const r = await bridge.duplicateBoard(boardId)
+        applied(r)
+        const made = r.boards[0]
+        if (made) {
+          setSelected(made.id)
+          setDesignElement(null)
+          note({ who: "you", text: `Made ${made.name}.` })
+        }
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't duplicate it.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, applied, note],
+  )
+
   const removeVersion = useCallback(
     async (b: VideoBoard) => {
       if (!bridge || working) return
@@ -430,12 +486,12 @@ export function App() {
     [bridge, working, applied, note],
   )
 
-  const exportBoard = useCallback(async (preset: ExportPreset = "full") => {
+  const exportBoard = useCallback(async (preset: string = "full") => {
     if (bridge && selDesign && !designExport) {
       const d = selDesign
       setDesignExport({ id: d.id, at: 0 })
       try {
-        const r = await bridge.exportBoard(d.id)
+        const r = await bridge.exportBoard(d.id, (preset in DESIGN_EXPORTS ? preset : "png") as DesignExport)
         note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${r.width}×${r.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
       } catch (e) {
         note({ who: "eyeoh", text: `Couldn't export ${d.name}.`, detail: cleanError(e), problem: true })
@@ -448,7 +504,7 @@ export function App() {
     const { id, cut } = sel
     update(id, { exporting: 0 })
     try {
-      const r = await bridge.exportBoard(cut.id, preset)
+      const r = await bridge.exportBoard(cut.id, (preset in EXPORT_PRESETS ? preset : "full") as ExportPreset)
       note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${formatTimecode(r.durationMs).join("")} · ${r.width}×${r.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
     } catch (e) {
       note({ who: "eyeoh", text: `Couldn't export ${cut.name}.`, detail: cleanError(e), problem: true })
@@ -477,6 +533,17 @@ export function App() {
         const clips = sel.cut.clips
         const anyKept = sel.index.words.slice(from, to + 1).some((w) => plays(clips, sel.sourceId ?? "", (w.startMs + w.endMs) / 2))
         void editWords(anyKept ? "cut" : "restore")
+      } else if (mod && key === "d" && (selDesign || sel?.cut)) {
+        e.preventDefault()
+        void duplicate((selDesign ?? sel!.cut!).id)
+      } else if (selDesign && designElement && designEditor.current && ["Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+        // The selected element of a design, when the keys come from outside it
+        // (after picking it in the layers list).
+        e.preventDefault()
+        const step = e.shiftKey ? 10 : 1
+        const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
+        if (moves[e.key]) designEditor.current.nudge(designElement, ...moves[e.key]!)
+        else designEditor.current.remove(designElement)
       } else if ((e.key === "Backspace" || e.key === "Delete") && selDesign) {
         e.preventDefault()
         void removeDesign(selDesign)
@@ -487,11 +554,12 @@ export function App() {
       } else if (e.key === "Escape") {
         setSelection(null)
         setTool("select")
+        setDesignElement(null)
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggle, history, editWords, removeDesign, removeVersion, selection, sel, selDesign])
+  }, [toggle, history, editWords, removeDesign, removeVersion, duplicate, selection, sel, selDesign, designElement])
 
   const registerPlayer = useCallback((id: string, p: CutPlayer | null) => {
     if (p) players.current.set(id, p)
@@ -506,7 +574,10 @@ export function App() {
 
   const onOpen = bridge ? () => void open() : undefined
   let exportState: ExportState = { why: "open a recording first" }
-  if (selDesign) exportState = designExport?.id === selDesign.id ? { progress: designExport.at } : working?.boardId === selDesign.id ? { why: "the AI is working" } : { ready: true }
+  if (selDesign) {
+    const presets = (Object.keys(DESIGN_EXPORTS) as DesignExport[]).map((id) => ({ id, label: DESIGN_EXPORTS[id].label, detail: `${selDesign.width * DESIGN_EXPORTS[id].ratio}×${selDesign.height * DESIGN_EXPORTS[id].ratio}` }))
+    exportState = designExport?.id === selDesign.id ? { progress: designExport.at } : working?.boardId === selDesign.id ? { why: "the AI is working" } : { ready: true, presets }
+  }
   else if (sel && !sel.cut) exportState = { why: sel.importError || sel.error ? "this recording didn't import" : "still importing" }
   else if (sel?.cut && sel.cut.clips.length === 0) exportState = { why: "every part is cut" }
   else if (sel?.cut && sel.exporting !== undefined) exportState = { progress: sel.exporting }
@@ -560,10 +631,18 @@ export function App() {
             onTool={setTool}
             onReframe={(id, x, y) => void reframe(id, x, y)}
             onZoomAt={(id, x, y) => void zoomAt(id, x, y)}
+            designElement={designElement}
+            onDesignElement={setDesignElement}
+            onDesignChange={(id, html, label) => void saveDesign(id, html, label)}
+            onDesignEditor={(ed) => {
+              designEditor.current = ed
+              setEditor(ed)
+            }}
+            onDropImage={(id, file, at) => void placeImage(id, file, at)}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
-          {selDesign && <DesignDock design={selDesign} />}
+          {selDesign && <DesignDock design={selDesign} selected={designElement} editor={editor} onSelect={setDesignElement} />}
           {sel && (
             <Dock
               board={sel}

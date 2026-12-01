@@ -132,6 +132,14 @@ export class ProjectStore {
     return this.apply([{ id: board.id, after: board }], `new ${s.name}`)
   }
 
+  // duplicate adds a copy of a board beside it: a variant to try something
+  // on. Undoable.
+  duplicate(boardId: string): EditResult {
+    const b = this.board(boardId)
+    const copy = { ...structuredClone(b), id: this.newBoardId(b.kind === "design" ? "d" : "b"), name: this.newBoardName(`${b.name} copy`) }
+    return this.apply([{ id: copy.id, after: copy }], `duplicate ${b.name}`)
+  }
+
   // addVersion adds another version of a video board in a new shape, such as
   // a 9:16 cut of the 16:9 one, as a change that can be undone.
   addVersion(boardId: string, aspect: Aspect): EditResult {

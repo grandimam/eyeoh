@@ -4,6 +4,7 @@ import { cameraAt, type CameraSetup } from "../shared/camera"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
+import { DesignSurface, type DesignEditor } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
@@ -23,6 +24,11 @@ interface CanvasProps {
   onTool: (tool: Tool) => void
   onReframe: (boardId: string, x: number, y: number) => void
   onZoomAt: (boardId: string, x: number, y: number) => void
+  designElement: string | null // the selected element of the selected design
+  onDesignElement: (path: string | null) => void
+  onDesignChange: (boardId: string, html: string, label: string) => void
+  onDesignEditor: (editor: DesignEditor | null) => void
+  onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
@@ -31,7 +37,7 @@ interface CanvasProps {
 // other tools come later; for now boards flow left to right.
 export type Tool = "select" | "zoom"
 
-export function CanvasView({ boards, designs, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onPlayer, onPlaybackError }: CanvasProps) {
   const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
   return (
     <section aria-label="Canvas" className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
@@ -54,7 +60,18 @@ export function CanvasView({ boards, designs, designExport, selected, onSelect, 
               />
             ))}
             {designs.map((d) => (
-              <DesignBoardView key={d.id} design={d} selected={d.id === selected} exporting={designExport?.id === d.id ? designExport.at : undefined} onSelect={() => onSelect(d.id)} />
+              <DesignBoardView
+                key={d.id}
+                design={d}
+                selected={d.id === selected}
+                exporting={designExport?.id === d.id ? designExport.at : undefined}
+                element={d.id === selected ? designElement : null}
+                onSelect={() => onSelect(d.id)}
+                onElement={onDesignElement}
+                onChange={(html, label) => onDesignChange(d.id, html, label)}
+                onEditor={onDesignEditor}
+                onDropImage={(file, at) => onDropImage(d.id, file, at)}
+              />
             ))}
           </div>
         )}
@@ -516,9 +533,24 @@ function LayerFrames({ layers, output, player }: { layers: Layer[]; output: Outp
   )
 }
 
-// DesignBoardView is a design board on the canvas, drawn as export draws it.
-function DesignBoardView({ design, selected, exporting, onSelect }: { design: DesignBoard; selected: boolean; exporting: number | undefined; onSelect: () => void }) {
-  const width = design.width >= design.height ? 480 : Math.round((300 * design.width) / design.height)
+interface DesignBoardProps {
+  design: DesignBoard
+  selected: boolean
+  exporting: number | undefined
+  element: string | null
+  onSelect: () => void
+  onElement: (path: string | null) => void
+  onChange: (html: string, label: string) => void
+  onEditor: (editor: DesignEditor | null) => void
+  onDropImage: (file: File, at: { x: number; y: number }) => void
+}
+
+// DesignBoardView is a design board on the canvas, drawn as export draws it,
+// and edited by hand once it's selected.
+function DesignBoardView({ design, selected, exporting, element, onSelect, onElement, onChange, onEditor, onDropImage }: DesignBoardProps) {
+  // Bigger when selected, for working on it.
+  const long = selected ? 720 : 480
+  const width = design.width >= design.height ? long : Math.round(((selected ? 520 : 300) * design.width) / design.height)
   const height = Math.round((width * design.height) / design.width)
   const ref = useInView(selected)
   return (
@@ -527,16 +559,20 @@ function DesignBoardView({ design, selected, exporting, onSelect }: { design: De
         <span className={selected ? "text-sulfur-ink" : "text-fg2"}>{design.name}</span>
         <span className="text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `design · ${design.width}×${design.height}`}</span>
       </div>
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={selected ? -1 : 0}
         aria-label={`Select ${design.name}`}
         aria-pressed={selected}
-        onClick={onSelect}
+        onClick={selected ? undefined : onSelect}
+        onKeyDown={(e) => !selected && (e.key === "Enter" || e.key === " ") && onSelect()}
         style={{ width, height }}
-        className={`relative overflow-hidden rounded-[3px] bg-white ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
+        className={`relative rounded-[3px] bg-white ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "cursor-pointer overflow-hidden ring-1 ring-boardline"}`}
       >
-        <HtmlFrame html={design.html} css={design.css} width={design.width} height={design.height} transparent={false} title={design.name} style={{ transform: `scale(${width / design.width})` }} />
-      </button>
+        <div className="absolute inset-0 overflow-hidden rounded-[3px]">
+          <DesignSurface design={design} scale={width / design.width} active={selected} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onDropImage={onDropImage} />
+        </div>
+      </div>
     </div>
   )
 }

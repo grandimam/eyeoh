@@ -12,6 +12,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
 import { applyEdit, wordsRange, type Edit } from "../shared/edit"
+import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, versionOf, type Board, type DesignBoard, type Layer, type Source, type VideoBoard } from "../shared/project"
 
@@ -53,6 +54,7 @@ export interface BoardContext {
   recording: Recording | null // the recording a video board plays, or the project's first, for a design
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
+  element?: { path: string; html: string } | null // selected in a design
   takenIds: string[] // board ids in the project, so new boards get new ones
   takenNames: string[]
 }
@@ -157,8 +159,11 @@ Video boards:
 
 HTML and CSS, for layers and designs:
 - Scripts never run and nothing loads from the internet: no external fonts, images or links. For a picture from the recording, call grab_frame and use the URL it returns in an <img> or a CSS url().
-- Fonts are the Mac's own: "Helvetica Neue", "Avenir Next", "Futura", "Gill Sans", "Georgia", "Didot", "Menlo", or system-ui.
+- Fonts: these are bundled and look the same everywhere; use them by name in font-family: ${DESIGN_FONTS.map((f) => `"${f.family}" (${f.use}; weights ${f.weights.replace(" ", "–")})`).join(", ")}. The Mac's own fonts work too.
 - Design with care: one clear message, a strong hierarchy, generous margins, few colours, type large enough to read at a glance. Thumbnails need big, short titles and a face or a striking frame.
+- The person edits designs by hand too: they move elements (the CSS translate property), retype text and change styles inline. Keep their changes unless asked otherwise, and keep the structure simple, so hand edits are easy: absolutely positioned or flex blocks, one element per piece of text.
+- Asked for options, variants or a few directions, make three design boards (create_design) that differ in idea, not just colour: a different layout, type and focus each. Name them for their idea.
+- "This" in a design means the element selected in it, when there is one.
 
 Always:
 - "This", "here" and "these words" mean the words selected in the script, or the moment at the playhead.
@@ -453,5 +458,6 @@ function describeFocus(ctx: BoardContext): string {
     parts.push(`Selected in the script: words ${first}–${last} ("${text.length > 200 ? `${text.slice(0, 200)}…` : text}").`)
   }
   if (ctx.playheadMs !== null && ctx.board.kind === "video") parts.push(`The playhead is at ${ctx.playheadMs} ms of the recording.`)
+  if (ctx.element && ctx.board.kind === "design") parts.push(`Selected in the design: the element at path ${ctx.element.path} (child indexes from <body>): ${ctx.element.html.length > 800 ? `${ctx.element.html.slice(0, 800)}…` : ctx.element.html}`)
   return parts.join(" ")
 }

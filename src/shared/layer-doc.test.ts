@@ -16,7 +16,7 @@ describe("layer documents", () => {
 
   it("is a whole document with a policy that allows only styles and eyeoh's images", () => {
     const doc = layerDocument("<p>x</p>", "p{color:red}</style><script>x()</script>", 1280, 720, true)
-    expect(doc).toContain(`content="default-src 'none'; img-src eyeoh-media: data:; style-src 'unsafe-inline'; font-src data:"`)
+    expect(doc).toContain(`content="default-src 'none'; img-src eyeoh-media: data:; style-src 'unsafe-inline'; font-src 'self' data:"`)
     expect(doc).toContain("width:1280px;height:720px")
     expect(doc).toContain("background:transparent")
     expect(doc).not.toContain("</style><script>")

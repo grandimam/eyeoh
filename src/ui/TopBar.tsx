@@ -1,19 +1,18 @@
 import { ChevronDown, FolderOpen, Moon, Sun } from "lucide-react"
 import { useEffect, useState } from "react"
-import type { ExportPreset } from "../shared/presets"
 import { Mark } from "./Mark"
 import type { Theme } from "./theme"
 
 // What Export can do for the selected board: export it, show how far along
 // an export is, or say why it can't.
-export type ExportState = { ready: true; presets?: Array<{ id: ExportPreset; label: string; detail: string }> } | { progress: number } | { why: string }
+export type ExportState = { ready: true; presets?: Array<{ id: string; label: string; detail: string }> } | { progress: number } | { why: string }
 
 interface TopBarProps {
   title: string
   place: string
   onOpen?: () => void
   exportState: ExportState
-  onExport: (preset?: ExportPreset) => void
+  onExport: (preset?: string) => void
   theme: Theme
   onTheme: (theme: Theme) => void
 }

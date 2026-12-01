@@ -1,7 +1,7 @@
 // eyeoh's main process: the window, the eyeoh: and eyeoh-media: protocols,
 // file dialogs, and the worker that does heavy work. The UI reaches all of it
 // only through window.eyeoh (preload.ts), and every call is checked here.
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
 import Anthropic from "@anthropic-ai/sdk"
 import fs from "node:fs"
 import os from "node:os"
@@ -10,9 +10,12 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
-import { encodeFor, EXPORT_PRESETS, type ExportPreset } from "../shared/presets"
+import { createHash } from "node:crypto"
+import { cleanHtml } from "../shared/layer-doc"
+import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type DesignSize } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
@@ -78,6 +81,17 @@ const model = () => process.env.EYEOH_MODEL || DEFAULT_MODEL
 function aiStatus(): AiStatus {
   if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), why: "set OPENROUTER_API_KEY (in .env while developing)" }
   return { ready: true, model: model() }
+}
+
+// inlineFonts is @font-face rules, with the files inlined, for the bundled
+// fonts a design names: export's hidden window has no origin to load them
+// from. They're in the built UI, or in the repository while developing.
+function inlineFonts(...texts: string[]): string {
+  const dirs = [path.join(UI_ROOT, "fonts"), path.join(__dirname, "..", "..", "..", "src", "ui", "public", "fonts")]
+  return fontFaces(fontsUsed(...texts), (f) => {
+    const dir = dirs.find((d) => fs.existsSync(path.join(d, f.file)))
+    return dir ? `data:font/woff2;base64,${fs.readFileSync(path.join(dir, f.file)).toString("base64")}` : ""
+  })
 }
 
 // The hidden page export draws captions with.
@@ -226,6 +240,7 @@ function start() {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
     const preset: ExportPreset = typeof presetArg === "string" && presetArg in EXPORT_PRESETS ? (presetArg as ExportPreset) : "full"
+    const still: DesignExport = typeof presetArg === "string" && presetArg in DESIGN_EXPORTS ? (presetArg as DesignExport) : "png"
     if (asking.has(boardId)) throw new Error("the AI is still working on this board")
     const any = projects.board(boardId)
     const sender = e.sender
@@ -233,14 +248,16 @@ function start() {
       if (!sender.isDestroyed()) sender.send(IPC.exportProgress, { boardId, overall })
     }
 
-    // A design board is a PNG at its own size.
+    // A design board is a PNG (at its size or twice it) or a JPEG.
     if (any.kind === "design") {
-      const dest = projects.exportPath(any.name, "png")
+      const how = DESIGN_EXPORTS[still]
+      const dest = projects.exportPath(still === "png2x" ? `${any.name}@2x` : any.name, how.format === "jpeg" ? "jpg" : "png")
       progress(0.1)
-      fs.writeFileSync(dest, await renderHtml(layerDocument(any.html, any.css, any.width, any.height, false), any.width, any.height))
+      const png = await renderHtml(layerDocument(any.html, any.css, any.width, any.height, false, inlineFonts(any.html, any.css)), any.width, any.height, how.ratio)
+      fs.writeFileSync(dest, how.format === "jpeg" ? nativeImage.createFromBuffer(png).toJPEG(92) : png)
       progress(1)
       exported.add(dest)
-      return { file: dest, name: path.basename(dest), displayPath: tildify(dest), kind: "image", width: any.width, height: any.height, durationMs: 0, sizeBytes: fs.statSync(dest).size }
+      return { file: dest, name: path.basename(dest), displayPath: tildify(dest), kind: "image", width: any.width * how.ratio, height: any.height * how.ratio, durationMs: 0, sizeBytes: fs.statSync(dest).size }
     }
 
     const board = any
@@ -259,7 +276,7 @@ function start() {
       for (const l of board.layers) {
         if (l.atMs >= total) continue
         const file = path.join(scratch, `layer-${stills.length}.png`)
-        fs.writeFileSync(file, await renderHtml(layerDocument(l.html, l.css, width, height, true), width, height))
+        fs.writeFileSync(file, await renderHtml(layerDocument(l.html, l.css, width, height, true, inlineFonts(l.html, l.css)), width, height))
         stills.push({ file, atMs: l.atMs, durationMs: Math.min(l.durationMs, total - l.atMs) })
       }
       let overlay
@@ -302,6 +319,49 @@ function start() {
     return r
   })
 
+  ipcMain.handle(IPC.updateDesign, (e, boardId: unknown, change: unknown, label: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    const board = projects.board(boardId)
+    if (board.kind !== "design") throw new Error("that isn't a design board")
+    if (asking.has(boardId)) throw new Error("the AI is working on this board")
+    const c = (change ?? {}) as Record<string, unknown>
+    const next = { ...board }
+    if (typeof c.html === "string") next.html = cleanHtml(c.html)
+    if (typeof c.css === "string") next.css = c.css
+    if (typeof c.name === "string" && c.name.trim()) next.name = c.name.trim().slice(0, 60)
+    if (typeof c.width === "number") next.width = Math.round(c.width)
+    if (typeof c.height === "number") next.height = Math.round(c.height)
+    return projects.commit(boardId, next, typeof label === "string" ? label.slice(0, 80) : "edit")
+  })
+
+  ipcMain.handle(IPC.duplicateBoard, (e, boardId: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    const r = projects.duplicate(boardId)
+    const from = boardSources.get(boardId)
+    for (const b of r.boards) if (from && b.kind === "video") boardSources.set(b.id, from)
+    return r
+  })
+
+  // An image someone dropped on a design: copied into the project's media,
+  // named by its contents, so eyeoh-media: serves it and moving the original
+  // breaks nothing.
+  ipcMain.handle(IPC.importImage, async (e, file: unknown): Promise<ImportedImage> => {
+    checkSender(e)
+    if (typeof file !== "string" || !projects?.dir) throw new Error("open a project first")
+    const ext = path.extname(file).slice(1).toLowerCase()
+    if (!["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) throw new Error("eyeoh can place PNG, JPEG, GIF and WebP images")
+    const st = fs.statSync(file)
+    if (!st.isFile() || st.size > 50 << 20) throw new Error("that image is too big (50 MB at most)")
+    const data = fs.readFileSync(file)
+    const dest = path.join(projects.dir, "media", "images", `${createHash("sha1").update(data).digest("hex").slice(0, 12)}.${ext === "jpeg" ? "jpg" : ext}`)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    if (!fs.existsSync(dest)) fs.writeFileSync(dest, data)
+    const size = nativeImage.createFromPath(dest).getSize()
+    return { url: mediaURL(dest), width: size.width || 800, height: size.height || 600 }
+  })
+
   ipcMain.handle(IPC.removeBoard, (e, boardId: unknown): EditResult => {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
@@ -340,6 +400,8 @@ function start() {
     const last = Number(ctx.selection?.last)
     const selection = recording && Number.isInteger(first) && Number.isInteger(last) && first >= 0 && last >= first && last < recording.index.words.length ? { first, last } : null
     const playheadMs = typeof ctx.playheadMs === "number" && Number.isFinite(ctx.playheadMs) ? Math.max(0, Math.round(ctx.playheadMs)) : null
+    const el = (ctx as { element?: { path?: unknown; html?: unknown } | null }).element
+    const element = el && typeof el.path === "string" && typeof el.html === "string" ? { path: el.path.slice(0, 100), html: el.html.slice(0, 4000) } : null
 
     assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
     const controller = new AbortController()
@@ -352,7 +414,7 @@ function start() {
     try {
       const r = await assistant.ask(
         request.slice(0, 4000),
-        { board, recording, selection, playheadMs, takenIds: project.boards.map((b) => b.id), takenNames: project.boards.map((b) => b.name) },
+        { board, recording, selection, playheadMs, element, takenIds: project.boards.map((b) => b.id), takenNames: project.boards.map((b) => b.name) },
         {
           step: (step) => send({ step }),
           draft: (boards) => send({ boards }),

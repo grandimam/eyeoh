@@ -12,9 +12,9 @@
   },
   "scripts": {
     "build:app": "tsc -p tsconfig.app.json",
-    "build:ui": "vite build",
+    "build:ui": "node scripts/fonts.mjs && vite build",
     "build": "npm run build:app && npm run build:ui",
-    "dev": "npm run build:app && node scripts/dev.mjs",
+    "dev": "npm run build:app && node scripts/fonts.mjs && node scripts/dev.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
@@ -63,9 +63,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/caveat": "^5.3.0",
+    "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource-variable/instrument-sans": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/playfair-display": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@fontsource/archivo-black": "^5.3.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

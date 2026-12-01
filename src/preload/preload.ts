@@ -2,10 +2,10 @@
 // It runs sandboxed, so it can't load other files: the channel names below
 // repeat IPC in shared/ipc.ts (a test checks they match), and types are
 // imported for checking only.
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
 import type { Edit } from "../shared/edit"
-import type { AiProgressEvent, AiStatus, AskContext, AskResult, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedVideo, ImportProgressEvent, OpenedVideo, ProbeResult } from "../shared/ipc"
-import type { ExportPreset } from "../shared/presets"
+import type { AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, ProbeResult } from "../shared/ipc"
+import type { DesignExport, ExportPreset } from "../shared/presets"
 import type { Aspect, DesignSize } from "../shared/project"
 
 function arg(name: string): string | undefined {
@@ -35,8 +35,12 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     edit: (boardId: string, edit: Edit, label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:project:edit", String(boardId), edit, String(label)),
     undo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:undo"),
     redo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:redo"),
-    exportBoard: (boardId: string, preset?: ExportPreset): Promise<Exported> => ipcRenderer.invoke("eyeoh:board:export", String(boardId), preset === undefined ? undefined : String(preset)),
+    exportBoard: (boardId: string, preset?: ExportPreset | DesignExport): Promise<Exported> => ipcRenderer.invoke("eyeoh:board:export", String(boardId), preset === undefined ? undefined : String(preset)),
     newVersion: (boardId: string, aspect: Aspect): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:version", String(boardId), String(aspect)),
+    updateDesign: (boardId: string, change: DesignChange, label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:design:update", String(boardId), change, String(label)),
+    duplicateBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:duplicate", String(boardId)),
+    importImage: (file: string): Promise<ImportedImage> => ipcRenderer.invoke("eyeoh:image:import", String(file)),
+    pathForFile: (file: File): string => webUtils.getPathForFile(file),
     newDesign: (size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }> => ipcRenderer.invoke("eyeoh:design:new", String(size)),
     removeBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:remove", String(boardId)),
     onExportProgress: (listener: (e: ExportProgressEvent) => void) => {

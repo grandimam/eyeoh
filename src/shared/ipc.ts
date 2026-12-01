@@ -3,7 +3,7 @@
 // channel names; a test checks they match.
 import type { Edit } from "./edit"
 import type { ImportProgress, VideoIndex } from "./media-index"
-import type { ExportPreset } from "./presets"
+import type { DesignExport, ExportPreset } from "./presets"
 import type { Aspect, Board, DesignSize, VideoBoard } from "./project"
 
 export const IPC = {
@@ -32,6 +32,12 @@ export const IPC = {
   newDesign: "eyeoh:design:new",
   // Another version of a video board in a new shape (9:16, 1:1, 4:5).
   newVersion: "eyeoh:board:version",
+  // A design changed by hand: its HTML, CSS, size or name.
+  updateDesign: "eyeoh:design:update",
+  // A copy of a board beside it.
+  duplicateBoard: "eyeoh:board:duplicate",
+  // An image file dropped on a design: copied into the project.
+  importImage: "eyeoh:image:import",
   removeBoard: "eyeoh:board:remove",
   // The AI: whether it's set up, a request about a board, and stopping one.
   // As a request goes, aiProgress says what it's doing and shows the draft.
@@ -93,6 +99,22 @@ export interface Exported {
   sizeBytes: number
 }
 
+// DesignChange is what a hand edit changes on a design board.
+export interface DesignChange {
+  html?: string
+  css?: string
+  name?: string
+  width?: number
+  height?: number
+}
+
+// ImportedImage is an image in the project, for designs to show.
+export interface ImportedImage {
+  url: string // eyeoh-media:
+  width: number
+  height: number
+}
+
 // AiStatus says whether the AI can be asked, and if not, why.
 export interface AiStatus {
   ready: boolean
@@ -105,6 +127,7 @@ export interface AiStatus {
 export interface AskContext {
   selection: { first: number; last: number } | null // words in the script
   playheadMs: number | null // in the recording
+  element?: { path: string; html: string } | null // selected in a design
 }
 
 // AskResult is a request's outcome. result is the board after it, as one
@@ -158,9 +181,16 @@ export interface EyeohBridge {
   redo(): Promise<EditResult | null>
   // exportBoard renders a board, a video in one of the presets;
   // onExportProgress follows it.
-  exportBoard(boardId: string, preset?: ExportPreset): Promise<Exported>
+  exportBoard(boardId: string, preset?: ExportPreset | DesignExport): Promise<Exported>
   // newVersion adds another version of a video board in a new shape.
   newVersion(boardId: string, aspect: Aspect): Promise<EditResult>
+  // updateDesign saves a change made by hand to a design board.
+  updateDesign(boardId: string, change: DesignChange, label: string): Promise<EditResult>
+  duplicateBoard(boardId: string): Promise<EditResult>
+  // importImage copies a dropped image into the project, for a design.
+  importImage(path: string): Promise<ImportedImage>
+  // pathForFile is where a dropped file is on disk.
+  pathForFile(file: File): string
   // newDesign adds a design board of a standard size, starting a project if
   // there isn't one.
   newDesign(size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }>

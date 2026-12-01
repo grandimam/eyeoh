@@ -23,9 +23,11 @@ computer. Only the transcript and a few small frames go to the model.
 > renders it at full quality. Or ask in the chat ("cut the long pauses and the
 > filler words, and add captions", "add a title card", "make a thumbnail from
 > a frame", "make a 9:16 version and zoom in when I click") and watch Claude
-> edit it. Design boards (thumbnails, posts, stories, end cards) and versions
-> in other shapes sit beside the video on the canvas; videos export in presets
-> from full size to a small file, designs as PNGs.
+> edit it. Design boards (thumbnails, posts, stories, end cards) sit beside
+> the video on the canvas: ask for them ("three thumbnail options"), or edit
+> them by hand: select, move, retype, restyle in bundled fonts, drop in
+> images. Videos export in presets from full size to a small file; designs
+> as PNG, PNG @2x or JPEG.
 > The plan is in [docs/design.md](docs/design.md).
 
 ## What it's for
@@ -75,7 +77,8 @@ npm run check             # typecheck and tests, including a real import and exp
 npm run smoke             # build, open the app hidden, then import, cut, undo, redo,
                           # caption and export a test video, make and export a
                           # thumbnail, zoom on a click, make and export a 9:16
-                          # version, end to end, and quit
+                          # version, design a thumbnail by hand, end to end,
+                          # and quit
 EYEOH_SMOKE_AI=1 npm run smoke   # the same, plus one real AI request (about a cent)
 npm run dist              # package for macOS (a DMG per CPU) into dist/release
 ```

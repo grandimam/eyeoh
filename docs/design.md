@@ -188,7 +188,12 @@ Built (`src/main/ai.ts`):
 - **Designs:** `create_design(name, size or width and height, html, css)`
   from any board; `set_design(…)` on the selected design board;
   `grab_frame(at_ms)` saves a full-size frame of the recording into the
-  project and returns a URL to use in an `<img>` or a CSS `url()`.
+  project and returns a URL to use in an `<img>` or a CSS `url()`. The
+  element selected in a design travels with the request ("make this
+  bigger"); asked for options, the AI makes three boards that differ in
+  idea. Measured: "make three thumbnail options for this video" took 21
+  seconds and $0.07, and gave three distinct directions in the bundled
+  fonts.
 
 The AI is offered only the actions that fit the selected board.
 
@@ -277,9 +282,23 @@ the dialog, from the command line (`npm run dev -- demo.mov`,
 
 Design boards come from the tool rail's New board (thumbnail 1280×720, post
 1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
-canvas beside the video boards, drawn as export draws them. Select one and the
-dock shows its HTML and CSS; ⌫ removes it (⌘Z brings it back); Export makes a
-PNG. Layers show over the video on the stage while they're on.
+canvas beside the video boards, drawn as export draws them. A selected design
+grows and can be edited by hand (`src/ui/DesignSurface.tsx`): click an
+element to select it, drag to move it, double-click text to retype it, arrows
+nudge it (shift for 10 px), ⌫ deletes it; drop a PNG, JPEG, GIF or WebP on it
+to place the image (copied into the project's `media/images/`). The dock shows
+the design's layers (its elements, outermost first) and the selected one's
+properties: font, size, weight, colour, fill, alignment, spacing, opacity; or
+the HTML and CSS when nothing is selected. Each hand edit saves the design's
+HTML as one step to undo. ⌘D duplicates a board, to try a variant on; ⌫ with
+no element selected removes the design. Export offers PNG, PNG @2x and JPEG.
+Layers show over the video on the stage while they're on.
+
+How hand edits are kept: a moved element gets the CSS `translate` property,
+which leaves the design's own layout and transforms alone; restyling writes
+inline styles; text is edited in place. Elements are named by their path, the
+indexes of element children from `<body>` ("0.2.1"), the same in the frame
+and in a parsed copy for the layers list.
 
 Versions and zooms: with a video board selected, New board also offers its
 versions (vertical 9:16, square 1:1, portrait 4:5, wide 16:9), which sit beside
@@ -355,6 +374,13 @@ eyeoh.app
   after the captions and layers are drawn at the board's own size, so they
   keep their places: full size (x264 quality 19), 1080p, 720p, and a small
   file (720p at 27).
+- **Fonts for designs** (`src/shared/fonts.ts`): Inter, Instrument Sans,
+  Space Grotesk, Bricolage Grotesque, Archivo Black, Fraunces, Playfair
+  Display, JetBrains Mono and Caveat, all under the SIL Open Font License,
+  bundled from Fontsource (`scripts/fonts.mjs` copies them into the UI). The
+  canvas loads them from the app; export inlines the ones a design names,
+  so a design looks the same in the PNG. The AI is told the list and what
+  each is for.
 - **Layers and designs** are drawn the same way, by Chromium on both sides:
   on the canvas in an iframe laid out at the true size and scaled down; for
   export in a hidden window at exactly the output size, captured as a PNG
@@ -362,6 +388,11 @@ eyeoh.app
   which ffmpeg shows for its time range under the captions; a design board
   exports as the PNG itself. Remotion isn't needed. It's Chromium on both
   sides, which is why eyeoh is Electron and not Tauri (WebKit on macOS).
+  On the canvas, a design's frame is sandboxed with scripts off but same
+  origin, so eyeoh can reach its elements to edit them and it can load the
+  bundled fonts; it's written once and patched in place as the design
+  changes, so nothing flashes. Export writes the page to a file for the
+  hidden window (a data: URL is capped at about 2 MB).
 - **Projects** are folders, in `~/Movies/eyeoh` (`EYEOH_PROJECTS_DIR` to put
   them elsewhere). A session starts one the first time it imports a video,
   named after it. Easy to move, back up or keep in git:
@@ -421,6 +452,7 @@ eyeoh.app
 | 3 | The AI: chat, actions, one undo per request; cut pauses and filler words; captions on the stage and in exports | ✅ |
 | 4 | Layers and design boards: title and end cards over video, thumbnails, posts and stories, made by hand or by the AI, exported as video and PNG | ✅ |
 | 5 | Versions in 9:16, 1:1 and 4:5, with fill and fit; zoom on click; export presets | ✅ |
+| · | Design by hand: select, move, retype and restyle elements, layers and properties, bundled fonts, images, duplicate, PNG @2x and JPEG | ✅ |
 | 6 | Versions side by side, and comments pinned to a moment | |
 | · | Later: hosted sharing of exports, generated footage, more tracks | |
 

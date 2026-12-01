@@ -8,7 +8,9 @@
 // removed first.
 // See docs/design.md, "Hard parts".
 
-const POLICY = "default-src 'none'; img-src eyeoh-media: data:; style-src 'unsafe-inline'; font-src data:"
+// Fonts come from eyeoh itself ('self': the canvas's own origin) or are
+// inlined (export).
+const POLICY = "default-src 'none'; img-src eyeoh-media: data:; style-src 'unsafe-inline'; font-src 'self' data:"
 const DROP = /<\s*\/?\s*(script|iframe|frame|frameset|object|embed|meta|base|link|form|portal|noscript)\b[^>]*>/gi
 
 // cleanHtml removes tags that could run, navigate or load something.
@@ -26,8 +28,13 @@ export function cleanHtml(html: string): string {
 
 // layerDocument is a whole HTML document for a layer or design, laid out at
 // width × height. transparent leaves the background clear, for a layer drawn
-// over video.
-export function layerDocument(html: string, css: string, width: number, height: number, transparent: boolean): string {
+// over video. fonts is @font-face rules for the fonts it may use.
+export function layerDocument(html: string, css: string, width: number, height: number, transparent: boolean, fonts = ""): string {
   const base = `html,body{margin:0;padding:0;width:${width}px;height:${height}px;overflow:hidden;${transparent ? "background:transparent;" : "background:#fff;"}}*,*::before,*::after{box-sizing:border-box}`
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>${base}</style><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body>${cleanHtml(html)}</body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>${fonts}${base}</style><style data-design-css>${safeCss(css)}</style></head><body>${cleanHtml(html)}</body></html>`
+}
+
+// safeCss keeps a stylesheet from closing its <style> tag.
+export function safeCss(css: string): string {
+  return css.replace(/<\/style/gi, "<\\/style")
 }
