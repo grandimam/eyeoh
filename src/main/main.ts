@@ -290,6 +290,13 @@ function start() {
     return store().edit(boardId, Edit.parse(edit), text)
   })
 
+  ipcMain.handle(IPC.editMany, (e, boardId: unknown, edits: unknown, label: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !Array.isArray(edits) || edits.length === 0 || edits.length > 2000) throw new Error("this needs a board and its edits")
+    const text = typeof label === "string" ? label.slice(0, 200) : "edit"
+    return store().editMany(boardId, edits.map((x) => Edit.parse(x)), text)
+  })
+
   ipcMain.handle(IPC.undo, (e): EditResult | null => {
     checkSender(e)
     return projects ? projects.undo() : null

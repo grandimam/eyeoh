@@ -11,22 +11,12 @@ export interface ChatSession {
   updatedAt: number
 }
 
-// Anchor: where the bar sits for a selection, in the canvas's terms; up
-// says whether the chat unfolds above it (it's low) or below (it's high).
-export interface Anchor {
-  left: number
-  top: number
-  width: number
-  up: boolean
-}
-
 interface Props {
   chats: ChatSession[]
   chat: string // the open one
   onChat: (id: string) => void
   onNewChat: () => void
   onRemoveChat: (id: string) => void
-  at: Anchor | null // at the selection; null: the bottom of the canvas
   selection: string | null // what travels with a request, shown at the bottom
   suggestions: Suggestion[]
   canAsk: boolean
@@ -37,12 +27,12 @@ interface Props {
   onStop: () => void
 }
 
-// AskBar: the AI. With something selected it sits right under it, offering
-// what it could do with that thing, so you ask where you're looking; with
-// nothing selected it waits at the bottom of the canvas. ⌘K or / focuses it.
-// The open chat unfolds beside it while you ask and the AI works, and folds
-// away on esc or a click elsewhere; the history icon lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, at, selection, suggestions, canAsk, placeholder, status, working, onAsk, onStop }: Props) {
+// AskBar: the AI, always in one place at the bottom of the canvas. It knows
+// what's selected, and offers what it could do with that, one click each.
+// ⌘K or / focuses it. The open chat unfolds above it while you ask and the
+// AI works, and folds away on esc or a click elsewhere; the history icon
+// lists the chats.
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection, suggestions, canAsk, placeholder, status, working, onAsk, onStop }: Props) {
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -51,7 +41,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, at, selec
   const end = useRef<HTMLDivElement | null>(null)
   const current = chats.find((c) => c.id === chat)
   const log = current?.log ?? []
-  const up = at ? at.up : true
 
   // It unfolds while the AI works, and stays open to show the answer.
   useEffect(() => {
@@ -102,15 +91,9 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, at, selec
   const card = "rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.12)]"
 
   return (
-    <div
-      ref={root}
-      data-askbar
-      data-anchored={at ? "" : undefined}
-      className={at ? "absolute z-30" : "absolute bottom-4 left-1/2 z-30 w-[min(600px,calc(100%-120px))] -translate-x-1/2"}
-      style={at ? { left: at.left, top: at.top, width: at.width } : undefined}
-    >
+    <div ref={root} data-askbar className="absolute bottom-4 left-1/2 z-30 w-[min(600px,calc(100%-120px))] -translate-x-1/2">
       {(menu || open) && (
-        <div className={`absolute right-0 left-0 flex gap-2 ${up ? "bottom-[calc(100%+8px)] flex-col" : "top-[calc(100%+8px)] flex-col-reverse"}`}>
+        <div className="absolute right-0 bottom-[calc(100%+8px)] left-0 flex flex-col gap-2">
           {menu && (
             <div role="menu" aria-label="Chats" className={`flex max-h-[300px] flex-col overflow-y-auto p-1 ${card}`}>
               <button type="button" role="menuitem" onClick={() => (onNewChat(), setMenu(false), setOpen(true), box.current?.focus())} className="flex h-8 items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
@@ -175,7 +158,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, at, selec
           <button type="button" aria-label="Chat history" title="Chats" disabled={!!working} onClick={() => setMenu((m) => !m)} className="grid size-8 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
             <History size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
-          {selection && !at && <span className="mb-1.5 max-w-[180px] flex-none truncate rounded bg-sulfur-soft px-1.5 py-0.5 text-[11px] text-sulfur-ink">{selection}</span>}
+          {selection && <span className="mb-1.5 max-w-[180px] flex-none truncate rounded bg-sulfur-soft px-1.5 py-0.5 text-[11px] text-sulfur-ink">{selection}</span>}
           <label htmlFor="ask" className="sr-only">
             Ask eyeoh
           </label>

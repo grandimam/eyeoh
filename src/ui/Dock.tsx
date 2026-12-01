@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "
 import { clipStarts, plays } from "../shared/edit"
 import type { VideoIndex, Word } from "../shared/media-index"
 import type { Clip } from "../shared/project"
+import type { FirstPassItem } from "../shared/first-pass"
+import { FirstPassStrip } from "./FirstPass"
 import { formatBytes, formatTimecode } from "./format"
 import { indexAt, paragraphs } from "./script"
 import { selectedRange, type Board, type Clock, type WordSelection } from "./types"
@@ -20,11 +22,13 @@ interface DockProps {
   onToggle: () => void
   onSeek: (boardMs: number) => void
   onSeekSource: (sourceMs: number) => void
+  // What eyeoh did to this recording on its own, until dismissed.
+  pass?: { items: FirstPassItem[]; onToggle: (item: FirstPassItem) => void; onDismiss: () => void }
 }
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onFraming, onRemoveZoom, onToggle, onSeek, onSeekSource }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onFraming, onRemoveZoom, onToggle, onSeek, onSeekSource, pass }: DockProps) {
   const [time, tenths] = formatTimecode(clock.ms)
   const info = board.info
   const index = board.index
@@ -99,6 +103,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
       <div className="flex min-w-0 flex-1 flex-col gap-3 px-[22px] pt-4 pb-3">
         {index ? (
           <>
+            {pass && board.cut && <FirstPassStrip items={pass.items} cut={board.cut} source={source} onToggle={pass.onToggle} onDismiss={pass.onDismiss} />}
             {selection && words.length > 0 ? (
               <SelectionBar words={words} clips={clips} source={source} selection={selection} onEdit={onEdit} onClear={() => onSelect(null)} />
             ) : (

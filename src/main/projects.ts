@@ -241,6 +241,17 @@ export class ProjectStore {
     return this.apply(changes, moves.length === 1 ? `move ${this.board(moves[0]!.id).name}` : `move ${moves.length} boards`)
   }
 
+  // editMany makes several edits to a video board as one change: how the
+  // first pass, or taking one of its items back, is one step to undo.
+  editMany(boardId: string, edits: Edit[], label: string): EditResult {
+    let after = this.videoBoard(boardId)
+    for (const e of edits) {
+      if ("source" in e) this.source(e.source)
+      after = applyEdit(after, e, (id) => this.source(id).durationMs)
+    }
+    return this.apply([{ id: boardId, after }], label)
+  }
+
   // commit replaces a board with a changed copy as one change.
   commit(boardId: string, after: Board, label: string): EditResult {
     return this.apply([{ id: boardId, after }], label)

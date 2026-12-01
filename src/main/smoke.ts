@@ -39,6 +39,7 @@ interface SmokeOptions {
 }
 
 interface ImportResult {
+  pass: { items: string[]; allOn: boolean; shorter: boolean; offThenOn: boolean; undone: boolean } | null
   board: boolean
   imported: boolean
   proxy: boolean
@@ -82,6 +83,14 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
     // 1. Import.
+    // (A picture of the first pass's card, while it shows.)
+    if (process.env.EYEOH_SCREENSHOT) {
+      const seen = await page<boolean>(`const b = await until(board, 10000, "no board"); await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish"); return !!(await until(() => document.querySelector("[data-first-pass]"), 6000, "").catch(() => null));`)
+      if (seen) {
+        await new Promise((r) => setTimeout(r, 600))
+        fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-first-pass.png"), (await win.webContents.capturePage()).toPNG())
+      }
+    }
     const imp = await page<ImportResult>(IMPORT_CHECK)
     if (!imp.board) problems.push("the video didn't appear as a board")
     if (!imp.imported) problems.push("the import didn't finish")
@@ -100,7 +109,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     let saved = savedProject(projects)
     if (!saved) problems.push("no project.json was saved")
     else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
-    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"})`)
+    if (!imp.pass) problems.push("eyeoh didn't tidy the new recording on its own (no first pass)")
+    else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
+    else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
+    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); eyeoh tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
 
     // 2. Cut three words, play across the cut, undo and redo.
     if (transcribes && problems.length === 0) {
@@ -339,15 +351,15 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // The canvas: a board moves where it's dragged, as one step to undo; two
     // fingers pan, a pinch zooms, a double-click goes inside, esc comes out.
     if (problems.length === 0) {
-      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean; atBoard: boolean; designChips: string[]; atBottom: boolean; freeChips: string[]; canAsk: boolean }>(CANVAS_CHECK)
+      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean; designChips: string[]; atBottom: boolean; freeChips: string[]; canAsk: boolean }>(CANVAS_CHECK)
       if (Math.abs(c.moved - 120) > 2) problems.push(`dragging a board by its name moved it ${c.moved} px, not 120`)
       else if (Math.abs(c.undone) > 2) problems.push(`undoing the move left the board ${c.undone} px off`)
       else if (Math.abs(c.panned + 50) > 2) problems.push(`two fingers panned the canvas ${c.panned} px, not −50`)
       else if (!c.zoomed) problems.push("a pinch didn't zoom the canvas")
       else if (!c.inside || !c.out) problems.push(`a double-click ${c.inside ? "" : "didn't go "}inside the design${c.out ? "" : ", and esc didn't come out"}`)
-      else if (!c.atBoard || (c.canAsk && !c.designChips.includes("3 variations")) || (!c.canAsk && c.designChips.length > 0)) problems.push(`the ask bar didn't sit at the selected design with its suggestions (${c.atBoard ? "at it" : "not at it"}; ${c.designChips.join(", ")})`)
-      else if (!c.atBottom || (c.canAsk && !c.freeChips.includes("Launch post"))) problems.push(`with nothing selected the ask bar didn't go back to the bottom with its suggestions (${c.freeChips.join(", ")})`)
-      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar sat at the design with its suggestions, and went back to the bottom")
+      else if ((c.canAsk && !c.designChips.includes("3 variations")) || (!c.canAsk && c.designChips.length > 0)) problems.push(`the ask bar didn't offer what it could do with the selected design (${c.designChips.join(", ")})`)
+      else if (!c.atBottom || (c.canAsk && !c.freeChips.includes("Launch post"))) problems.push(`with nothing selected the ask bar moved or didn't offer to make something (${c.freeChips.join(", ")})`)
+      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar stayed put, its suggestions following the selection")
     }
 
     // 11. Pages and chats.
@@ -542,6 +554,30 @@ const HELPERS = `
 const IMPORT_CHECK = `
   const b = await until(board, 10000, "no board appeared");
   await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish");
+  // The first pass: eyeoh tidies a new recording on its own and says what it
+  // did. Switch an item off and on, then undo the pass, so what follows works
+  // on the recording as imported.
+  let pass = null;
+  const card = await until(() => document.querySelector("[data-first-pass]"), 6000, "").catch(() => null);
+  if (card) {
+    await sleep(300);
+    const items = () => [...card.querySelectorAll("[data-pass-item]")];
+    const ids = items().map((i) => i.dataset.passItem);
+    const allOn = items().every((i) => i.getAttribute("aria-checked") === "true");
+    const shorter = Number(b.dataset.duration) < 4900;
+    const first = items()[0];
+    first.click();
+    await until(() => first.getAttribute("aria-checked") === "false", 3000, "switching off an item of the first pass didn't take");
+    first.click();
+    await until(() => first.getAttribute("aria-checked") === "true", 3000, "switching it back on didn't take");
+    key("z", { metaKey: true }); await sleep(250); // the switch back on
+    key("z", { metaKey: true }); await sleep(250); // the switch off
+    key("z", { metaKey: true }); // the pass
+    const undone = !!(await until(() => items().every((i) => i.getAttribute("aria-checked") === "false"), 3000, "undoing the first pass didn't show on its card").catch(() => false));
+    card.querySelector("button[aria-label=Done]").click();
+    await sleep(200);
+    pass = { items: ids, allOn, shorter, offThenOn: true, undone };
+  }
   const imported = b.dataset.import === "done";
   const video = b.querySelector("video[data-active]");
   const proxy = video.getAttribute("src").includes("%2Fmedia%2F");
@@ -566,7 +602,7 @@ const IMPORT_CHECK = `
     video.currentTime = video.currentTime + 0.05;
     litWord = await until(() => { const s = words().find((x) => x.className.includes("inset")); return s ? s.textContent : ""; }, 3000, "no word lit up (clock " + document.querySelector("[aria-label^='At ']")?.getAttribute("aria-label") + ", active video at " + board().querySelector("video[data-active]")?.currentTime + ", the first is " + (board().querySelector("video[data-active]") === video ? "" : "not ") + "active)");
   }
-  return { board: true, imported, proxy, duration: dur, shots: shotButtons.length, frames, details, transcript, text, litWord };
+  return { pass, board: true, imported, proxy, duration: dur, shots: shotButtons.length, frames, details, transcript, text, litWord };
 `
 
 // Drag from the first of the words to the last, then press ⌫.
@@ -996,19 +1032,19 @@ const CANVAS_CHECK = `
   const inside = card.hasAttribute("data-inside");
   key("Escape"); await sleep(150);
   const out = !card.hasAttribute("data-inside") && !!card.querySelector("[aria-pressed=true]");
-  // The ask bar sits at the selection, offering what it could do there.
+  // The ask bar stays at the bottom, offering what it could do with what's
+  // selected.
   await sleep(150);
   const bar = document.querySelector("[data-askbar]");
-  const br = bar.getBoundingClientRect();
-  const cb = card.getBoundingClientRect();
-  const atBoard = bar.hasAttribute("data-anchored") && br.left < cb.right && br.right > cb.left;
+  const fixed = () => Math.round(bar.getBoundingClientRect().bottom);
+  const bottom0 = fixed();
   const chips = () => [...document.querySelectorAll("[data-suggestion]")].map((b) => b.dataset.suggestion);
   const designChips = chips();
   const canAsk = !document.querySelector("#ask").disabled; // no AI set up: no suggestions to offer
   key("Escape"); await sleep(150);
-  const atBottom = !bar.hasAttribute("data-anchored");
+  const atBottom = fixed() === bottom0;
   const freeChips = chips();
-  return { id, moved, undone, panned, zoomed, inside, out, atBoard, designChips, atBottom, freeChips, canAsk };
+  return { id, moved, undone, panned, zoomed, inside, out, designChips, atBottom, freeChips, canAsk };
 `
 
 // Inside a design, pick its title and click the Bigger suggestion.

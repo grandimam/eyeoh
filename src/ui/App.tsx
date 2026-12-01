@@ -8,10 +8,10 @@ import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Expo
 import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
 import { CanvasView, type Tool } from "./CanvasView"
 import { byPath, kindOf, parseBody } from "./design-dom"
+import { firstPass, inEffect, untouched, type FirstPassItem } from "../shared/first-pass"
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
-import type { Anchor } from "./AskBar"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
 import { placeholderFor, suggestionsFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
@@ -55,9 +55,10 @@ export function App() {
   const clipboard = useRef<string | null>(null)
   const [editor, setEditor] = useState<DesignEditor | null>(null)
   const [layersOpen, setLayersOpen] = useState(true)
-  // Where the ask bar sits for the selection; the canvas works it out.
-  const [anchor, setAnchor] = useState<Anchor | null>(null)
-  const onAnchor = useCallback((a: Anchor | null) => setAnchor((p) => (JSON.stringify(p) === JSON.stringify(a) ? p : a)), [])
+  // What eyeoh did on its own to each recording it imported, by board, until
+  // dismissed.
+  const [firstPasses, setFirstPasses] = useState<Record<string, FirstPassItem[]>>({})
+  const passed = useRef(new Set<string>())
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -324,6 +325,44 @@ export function App() {
     [bridge, working, pages, applied, showPage, note],
   )
 
+  // The first pass: once a recording is imported, eyeoh tightens its pauses,
+  // cuts its fillers, turns captions on and evens its loudness, as one step
+  // to undo, and shows what it did on the board. Only once, and only on a
+  // board still as it was imported.
+  useEffect(() => {
+    if (!bridge) return
+    for (const b of boards) {
+      if (!b.cut || !b.index || !b.sourceId || passed.current.has(b.id)) continue
+      passed.current.add(b.id)
+      if (!untouched(b.cut, b.index)) continue
+      const items = firstPass(b.index, b.sourceId)
+      if (items.length === 0) continue
+      const boardId = b.cut.id
+      void bridge
+        .editMany(boardId, items.flatMap((i) => i.edits), "eyeoh's first pass")
+        .then((r) => {
+          applied(r)
+          setFirstPasses((fp) => ({ ...fp, [b.id]: items }))
+        })
+        .catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't tidy the recording.", detail: cleanError(e), problem: true }))
+    }
+  }, [boards, bridge, applied, note])
+
+  // An item of the first pass, taken back or done again: one step to undo.
+  const togglePass = useCallback(
+    async (id: string, item: FirstPassItem) => {
+      const b = boards.find((x) => x.id === id)
+      if (!bridge || !b?.cut || !b.sourceId) return
+      const on = inEffect(item, b.cut, b.sourceId)
+      try {
+        applied(await bridge.editMany(b.cut.id, on ? item.undo : item.edits, on ? `take back: ${item.label.toLowerCase()}` : item.label.toLowerCase()))
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't change that.", detail: cleanError(e), problem: true })
+      }
+    },
+    [boards, bridge, applied, note],
+  )
+
   // The Text and Shape tools work inside a design: picking one with a design
   // selected goes inside it.
   useEffect(() => {
@@ -422,17 +461,18 @@ export function App() {
   // selected words and the playhead. The board changes as the AI works; if
   // it fails or is stopped, the board goes back to how it was.
   const ask = useCallback(
-    async (request: string) => {
-      // With nothing selected, the AI makes new boards.
-      const target: ProjectBoard | null = sel?.cut ?? selDesign ?? null
+    async (request: string, about?: ProjectBoard) => {
+      // About a board named, or what's selected; with nothing selected, the
+      // AI makes new boards.
+      const target: ProjectBoard | null = about ?? sel?.cut ?? selDesign ?? null
       if (!bridge || working) return
       const designsBefore = designs
-      const range = sel && selection ? selectedRange(selection) : null
+      const range = !about && sel && selection ? selectedRange(selection) : null
       say({ who: "you", text: request })
       setWorking({ boardId: target?.id ?? "", step: target ? "reading the board" : "thinking" })
       try {
-        const el = selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
-        const r = await bridge.ask(target?.id ?? "", request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
+        const el = !about && selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
+        const r = await bridge.ask(target?.id ?? "", request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel && !about ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
         applied(r.result)
         // Boards it made on another page: go there to see them.
         const made = r.result.boards.find((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id))
@@ -475,10 +515,11 @@ export function App() {
   )
 
   const newVersion = useCallback(
-    async (aspect: Aspect) => {
-      if (!bridge || !sel?.cut || working) return
+    async (aspect: Aspect, of?: VideoBoard) => {
+      const base = of ?? sel?.cut
+      if (!bridge || !base || working) return
       try {
-        const r = await bridge.newVersion(sel.cut.id, aspect)
+        const r = await bridge.newVersion(base.id, aspect)
         applied(r)
         const made = r.boards[0]
         if (made) {
@@ -757,6 +798,11 @@ export function App() {
   const pickedEl = selDesign && inside && designElement ? byPath(parseBody(selDesign.html), designElement) : null
   const selectionKind: SelectionKind = pickedEl ? kindOf(pickedEl) : selDesign ? "design" : sel?.cut ? (selection ? "words" : "video") : "none"
 
+  // What's already true of a selected video, so it isn't offered again.
+  const alreadyDone: string[] = []
+  if (sel?.cut?.captions.enabled) alreadyDone.push("Add captions")
+  if (sel?.cut && sel.sourceId && firstPasses[sel.id]?.some((i) => (i.id === "pauses" || i.id === "fillers") && inEffect(i, sel.cut!, sel.sourceId!))) alreadyDone.push("Cut pauses and fillers")
+
   let exportState: ExportState = { why: "select a board to export it" }
   if (selDesign) {
     const presets = (Object.keys(DESIGN_EXPORTS) as DesignExport[]).map((id) => ({ id, label: DESIGN_EXPORTS[id].label, detail: `${selDesign.width * DESIGN_EXPORTS[id].ratio}×${selDesign.height * DESIGN_EXPORTS[id].ratio}` }))
@@ -813,7 +859,6 @@ export function App() {
               setSelection(null)
               setInside(false)
             }}
-            onAnchor={onAnchor}
             onMoveBoard={async (id, x, y) => {
               if (!bridge) return
               try {
@@ -847,8 +892,7 @@ export function App() {
             onChat={setChat}
             onNewChat={newChat}
             onRemoveChat={removeChat}
-            at={sel?.cut || selDesign ? anchor : null}
-            suggestions={suggestionsFor(selectionKind, boards.some((b) => b.index))}
+            suggestions={suggestionsFor(selectionKind, boards.some((b) => b.index), alreadyDone)}
             selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
             canAsk={!!ai?.ready && !working}
             placeholder={placeholderFor(selectionKind)}
@@ -876,6 +920,15 @@ export function App() {
         </div>
         {sel && (
           <Dock
+            pass={
+              firstPasses[sel.id]
+                ? {
+                    items: firstPasses[sel.id]!,
+                    onToggle: (item) => void togglePass(sel.id, item),
+                    onDismiss: () => setFirstPasses(({ [sel.id]: _, ...rest }) => rest),
+                  }
+                : undefined
+            }
             board={sel}
             clock={clock}
             selection={selection}

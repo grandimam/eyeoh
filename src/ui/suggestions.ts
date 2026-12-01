@@ -11,7 +11,13 @@ export interface Suggestion {
 
 const s = (label: string, request: string): Suggestion => ({ label, request })
 
-export function suggestionsFor(kind: SelectionKind, hasRecording: boolean): Suggestion[] {
+// done lists the labels of suggestions already true of the selection (the
+// captions on, the pauses cut), so they aren't offered again.
+export function suggestionsFor(kind: SelectionKind, hasRecording: boolean, done: string[] = []): Suggestion[] {
+  return offers(kind, hasRecording).filter((s) => !done.includes(s.label))
+}
+
+function offers(kind: SelectionKind, hasRecording: boolean): Suggestion[] {
   switch (kind) {
     case "none":
       return [

@@ -35,6 +35,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
       }
     },
     edit: (boardId: string, edit: Edit, label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:project:edit", String(boardId), edit, String(label)),
+    editMany: (boardId: string, edits: Edit[], label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:project:edit-many", String(boardId), edits, String(label)),
     undo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:undo"),
     redo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:redo"),
     exportBoard: (boardId: string, preset?: ExportPreset | DesignExport): Promise<Exported> => ipcRenderer.invoke("eyeoh:board:export", String(boardId), preset === undefined ? undefined : String(preset)),

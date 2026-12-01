@@ -24,6 +24,7 @@ export const IPC = {
   videoOpened: "eyeoh:video:opened",
   // Edits to a board, saved to project.json at once, and undo and redo.
   edit: "eyeoh:project:edit",
+  editMany: "eyeoh:project:edit-many",
   undo: "eyeoh:project:undo",
   redo: "eyeoh:project:redo",
   // Render a board to a video file in the project's exports/ folder.
@@ -200,6 +201,8 @@ export interface EyeohBridge {
   onVideoOpened(listener: (video: OpenedVideo) => void): () => void
   // edit changes a board; label says what for undo and the log.
   edit(boardId: string, edit: Edit, label: string): Promise<EditResult>
+  // editMany makes several edits to a video board as one step to undo.
+  editMany(boardId: string, edits: Edit[], label: string): Promise<EditResult>
   // undo and redo resolve to null when there's nothing to undo or redo.
   undo(): Promise<EditResult | null>
   redo(): Promise<EditResult | null>

@@ -7,7 +7,6 @@ import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
-import type { Anchor } from "./AskBar"
 import { INSPECTOR_WIDTH } from "./DesignInspector"
 import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
@@ -29,7 +28,6 @@ interface CanvasProps {
   onEnter: (id: string) => void // a double-click on a design: go inside
   onDeselect: () => void // a click on empty canvas
   onMoveBoard: (boardId: string, x: number, y: number) => Promise<void>
-  onAnchor?: (at: Anchor | null) => void // where the ask bar goes, for the selection
   onOpen?: () => void
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void // of the selected video board
@@ -74,12 +72,11 @@ const zoomIn = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k))
 // (and the layers, with a design selected) on the left, the inspector on the
 // right, the page pill above and the ask bar below.
 const DESIGN_LEFT = 60 + LAYERS_WIDTH + 28
-const BAR = { width: 460, height: 82 } // the ask bar, with its suggestions
 const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onAnchor, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -121,8 +118,8 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
   const live = useRef({ items, view, selected })
   live.current = { items, view, selected }
 
-  // (Below, room for the ask bar, which sits under the selection.)
-  const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 64, bottom: selected ? 132 : 110 }
+  // (Below, room for the ask bar and its suggestions.)
+  const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 64, bottom: 128 }
   const room = { width: Math.max(80, area.width - inset.left - inset.right), height: Math.max(80, area.height - inset.top - inset.bottom) }
 
   // fitTo zooms and pans so boards fill the room, no closer than cap.
@@ -171,28 +168,6 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
     // Only on going inside, not as the room changes after.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inside, selected])
-
-  // The ask bar sits under the selected board, centred on it (above it when
-  // there's no room below, at the bottom when there's none either), clear of
-  // the inspector; it follows as the canvas pans and the board moves.
-  useEffect(() => {
-    if (!onAnchor) return
-    const it = selected ? items.find((i) => i.id === selected) : undefined
-    if (!it || !view || area.width === 0) return onAnchor(null)
-    const dx = drag?.id === it.id ? drag.dx : 0
-    const dy = drag?.id === it.id ? drag.dy : 0
-    const l = view.x + (it.at.x + dx) * view.k
-    const t = view.y + (it.at.y + dy) * view.k
-    const w = it.width * view.k
-    const h = it.height * view.k
-    const right = area.width - (selectedDesign ? 16 + INSPECTOR_WIDTH + 12 : 16)
-    const width = Math.round(Math.max(260, Math.min(BAR.width, right - 16)))
-    const left = Math.round(Math.min(Math.max(l + w / 2 - width / 2, 16), right - width))
-    let top = t + h + 14
-    if (top + BAR.height > area.height - 12) top = t - 28 - BAR.height
-    if (top < 56) top = area.height - BAR.height - 16
-    onAnchor({ left, top: Math.round(top), width, up: top > area.height / 2 })
-  }, [onAnchor, selected, items, view, drag, area, selectedDesign])
 
   // zoomBy zooms by a factor around a point of the viewport (its centre if
   // none).
