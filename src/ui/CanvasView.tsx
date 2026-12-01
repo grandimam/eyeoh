@@ -135,7 +135,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
       )}
       <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       {fit !== null && (
-        <div data-zoom className="absolute bottom-3 left-3.5 font-mono text-[11px] text-fg3">
+        <div data-zoom className="absolute bottom-3 left-3.5 text-[11px] text-fg3">
           {Math.round(fit * 100)}%
         </div>
       )}
@@ -196,7 +196,7 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
               <div role="menu" aria-label="New board" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[190px] flex-col rounded-lg border border-line bg-panel p-1">
                 {video && onNewVersion && (
                   <>
-                    <div className="truncate px-2.5 pt-1.5 pb-1 font-mono text-[11px] text-fg3">versions of {video.name}</div>
+                    <div className="t-label truncate px-2.5 pt-2 pb-1">Versions of {video.name}</div>
                     {(Object.keys(ASPECTS) as Aspect[])
                       .filter((a) => Math.abs(ASPECTS[a].width / ASPECTS[a].height - video.width / video.height) > 0.01)
                       .map((a) => (
@@ -209,13 +209,13 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
                             setMenu(false)
                             onNewVersion(a)
                           }}
-                          className="flex h-8 items-center justify-between rounded-md px-2.5 text-left text-[13px] text-fg hover:bg-raised"
+                          className="flex h-7 items-center justify-between rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised"
                         >
                           {a === "9:16" ? "Vertical" : a === "1:1" ? "Square" : a === "4:5" ? "Portrait" : "Wide"}
-                          <span className="font-mono text-[11px] text-fg3">{a}</span>
+                          <span className="text-[11px] text-fg3">{a}</span>
                         </button>
                       ))}
-                    <div className="px-2.5 pt-2 pb-1 font-mono text-[11px] text-fg3">designs</div>
+                    <div className="t-label px-2.5 pt-2.5 pb-1">Designs</div>
                   </>
                 )}
                 {(Object.keys(DESIGN_SIZES) as DesignSize[]).map((size) => (
@@ -228,10 +228,10 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
                       setMenu(false)
                       onNewDesign(size)
                     }}
-                    className="flex h-8 items-center justify-between rounded-md px-2.5 text-left text-[13px] text-fg hover:bg-raised"
+                    className="flex h-7 items-center justify-between rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised"
                   >
                     {SIZE_LABELS[size]}
-                    <span className="font-mono text-[11px] text-fg3">
+                    <span className="text-[11px] text-fg3">
                       {DESIGN_SIZES[size].width}×{DESIGN_SIZES[size].height}
                     </span>
                   </button>
@@ -289,8 +289,8 @@ function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (si
                   <span className="grid h-16 place-items-center">
                     <span className="block rounded-[3px] border border-boardline bg-panel group-hover:border-sulfur" style={{ width: Math.round(s.width * k), height: Math.round(s.height * k) }} />
                   </span>
-                  <span className="text-[12.5px] text-fg">{SIZE_LABELS[size]}</span>
-                  <span className="-mt-1.5 font-mono text-[10.5px] text-fg3">
+                  <span className="text-[12px] text-fg">{SIZE_LABELS[size]}</span>
+                  <span className="-mt-1.5 text-[10px] text-fg3">
                     {s.width}×{s.height}
                   </span>
                 </button>
@@ -298,10 +298,10 @@ function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (si
             })}
           </div>
         )}
-        <button type="button" onClick={onOpen} className="h-9 rounded-md bg-primary px-4 text-[13px] font-semibold text-on-primary hover:brightness-110">
+        <button type="button" onClick={onOpen} className="h-8 rounded-md bg-primary px-4 text-[12px] font-medium text-on-primary hover:brightness-110">
           Open a video or image
         </button>
-        <span className="font-mono text-[11px] text-fg3">or drop a file here · or ask eyeoh below</span>
+        <span className="text-[11px] text-fg3">or drop a file here · or ask eyeoh below</span>
       </div>
     </div>
   )
@@ -346,9 +346,9 @@ function VideoBoard({ board, selected, tool, onSelect, onReframe, onZoomAt, onPl
   )
   return (
     <div ref={ref} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
-      <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
-        <span className={selected ? "text-sulfur-ink" : "text-fg2"}>{board.cut?.name ?? stem(board.video.name)}</span>
-        <span className={board.importError ? "text-lava" : "text-fg3"}>{meta}</span>
+      <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap" title={meta}>
+        <span className={`flex-none font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{board.cut?.name ?? stem(board.video.name)}</span>
+        <span className={`min-w-0 truncate ${board.importError ? "text-lava" : "text-fg3"}`}>{meta}</span>
       </div>
       {progress && (
         <div role="progressbar" aria-label={`${progress.what} ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.at * 100)} className="-mt-1 h-[2px] overflow-hidden rounded-full bg-line">
@@ -376,8 +376,8 @@ function VideoBoard({ board, selected, tool, onSelect, onReframe, onZoomAt, onPl
           onPlayer={onPlayer}
           onPlaybackError={onPlaybackError}
         />
-        {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center font-mono text-[11px] text-fg3">everything is cut</span>}
-        {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left font-mono text-[11px] text-lava">{board.error}</span>}
+        {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
+        {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left text-[11px] text-lava">{board.error}</span>}
       </button>
     </div>
   )
@@ -659,9 +659,9 @@ function DesignBoardView({ design, selected, scale, exporting, element, tool, on
   const ref = useInView(selected)
   return (
     <div ref={ref} data-design={design.id} data-export={exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width }}>
-      <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
-        <span className={selected ? "text-sulfur-ink" : "text-fg2"}>{design.name}</span>
-        <span className="text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `design · ${design.width}×${design.height}`}</span>
+      <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap">
+        <span className={`min-w-0 truncate font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{design.name}</span>
+        <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `design · ${design.width}×${design.height}`}</span>
       </div>
       <div
         role="button"

@@ -23,17 +23,23 @@
   --color-mark: #f2b33d;
   --color-lava: #e5532b;
 
-  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  /* The interface speaks in the system's face (SF Pro on a Mac, with its
+     optical sizes for small text), as Final Cut and Logic do; Inter where
+     there's none. Mono is for time alone: timecodes and durations. */
+  --font-sans: system-ui, -apple-system, "Inter Variable", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono Variable", Menlo, monospace;
   --font-display: "Space Grotesk Variable", "Instrument Sans Variable", sans-serif;
 }
 
 :root {
   color-scheme: dark;
+  /* A select's chevron, in the secondary text colour of each theme. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%23918674' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="paper"] {
   color-scheme: light;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%236b6b6b' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --color-chrome: #ffffff;
   --color-panel: #ffffff;
   --color-canvas: #ededec;
@@ -58,14 +64,51 @@ body,
   height: 100%;
 }
 
+/* A tool, not a page: dense 12 px text with figures that don't jitter, and
+   chrome you click rather than select, as in a native app. Text you'd copy
+   (fields, the chat, code) stays selectable. */
 body {
   margin: 0;
   background: var(--color-chrome);
   color: var(--color-fg);
   font-family: var(--font-sans);
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input,
+textarea,
+[contenteditable],
+[role="log"],
+pre {
+  user-select: text;
+}
+
+/* Type roles. t-label: a section's name, small caps style, as in a pro
+   tool's inspector. t-tc: a timecode or duration. */
+@utility t-label {
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-fg3);
+}
+
+@utility t-tc {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: -0.02em;
 }
 
 :focus-visible {

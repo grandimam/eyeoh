@@ -31,8 +31,8 @@ function Toast({ toast, onDismiss, onShowFile }: { toast: LogEntry; onDismiss: (
   }, []) // once, when it appears
   return (
     <div data-toast={toast.id} role={toast.problem ? "alert" : "status"} className="pointer-events-auto relative rounded-lg border border-line bg-panel px-3.5 py-2.5 pr-9 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
-      <p className={`text-[13px] ${toast.problem ? "text-lava" : "text-fg"}`}>{toast.text}</p>
-      {toast.detail && <div className="mt-0.5 font-mono text-[11px] text-fg3">{toast.detail}</div>}
+      <p className={`text-[12px] ${toast.problem ? "text-lava" : "text-fg"}`}>{toast.text}</p>
+      {toast.detail && <div className="mt-0.5 text-[11px] text-fg3">{toast.detail}</div>}
       {toast.file && onShowFile && (
         <button type="button" onClick={() => onShowFile(toast.file!)} className="mt-1.5 flex h-6 items-center gap-1.5 rounded-md bg-raised px-2 text-[12px] text-fg2 hover:text-fg">
           <FolderSearch size={13} strokeWidth={1.75} aria-hidden="true" />

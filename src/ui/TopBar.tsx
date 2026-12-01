@@ -40,8 +40,8 @@ export function TopBar({ title, place, onOpen, exportState, onExport, theme, onT
   return (
     <header className="drag flex h-11 flex-none items-center gap-3 border-b border-line pr-3.5 pl-[84px]">
       <Mark size={18} />
-      <span className="font-semibold">{title}</span>
-      <span className="truncate font-mono text-[11px] text-fg3">{place}</span>
+      <span className="text-[13px] font-medium">{title}</span>
+      <span className="truncate text-[11px] text-fg3">{place}</span>
       <div className="no-drag ml-auto flex items-center gap-1.5">
         <button
           type="button"
@@ -53,7 +53,7 @@ export function TopBar({ title, place, onOpen, exportState, onExport, theme, onT
           {theme === "paper" ? <Moon size={14} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={14} strokeWidth={1.75} aria-hidden="true" />}
         </button>
         {onOpen && (
-          <button type="button" onClick={onOpen} className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] text-fg2 hover:bg-raised hover:text-fg">
+          <button type="button" onClick={onOpen} className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
             <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />
             Open
           </button>
@@ -66,7 +66,7 @@ export function TopBar({ title, place, onOpen, exportState, onExport, theme, onT
             aria-haspopup={presets ? "menu" : undefined}
             aria-expanded={presets ? menu : undefined}
             title={"why" in exportState ? `Export: ${exportState.why}` : "Export the selected board"}
-            className={`flex h-7 min-w-[72px] items-center justify-center gap-1 rounded-md px-3 text-[12.5px] font-semibold tabular-nums ${running ? "bg-sulfur-soft text-sulfur-ink" : "bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3 disabled:hover:brightness-100"}`}
+            className={`flex h-7 min-w-[72px] items-center justify-center gap-1 rounded-md px-3 text-[12px] font-medium tabular-nums ${running ? "bg-sulfur-soft text-sulfur-ink" : "bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3 disabled:hover:brightness-100"}`}
           >
             {running ? `Exporting ${Math.round(exportState.progress * 100)}%` : "Export"}
             {presets && !running && <ChevronDown size={13} strokeWidth={2} aria-hidden="true" className="-mr-1" />}
@@ -83,10 +83,10 @@ export function TopBar({ title, place, onOpen, exportState, onExport, theme, onT
                     setMenu(false)
                     onExport(p.id)
                   }}
-                  className="flex h-8 items-center justify-between rounded-md px-2.5 text-left text-[13px] text-fg hover:bg-raised"
+                  className="flex h-7 items-center justify-between rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised"
                 >
                   {p.label}
-                  <span className="font-mono text-[11px] text-fg3">{p.detail}</span>
+                  <span className="text-[11px] text-fg3">{p.detail}</span>
                 </button>
               ))}
             </div>

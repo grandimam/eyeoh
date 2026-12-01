@@ -39,10 +39,10 @@ export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onR
   }, [open])
 
   if (!current) return null
-  const row = "group flex h-8 items-center gap-2 rounded-md px-2 text-left text-[13px]"
+  const row = "group flex h-7 items-center gap-2 rounded-md px-2 text-left text-[12px]"
   return (
     <div ref={root} data-pages className="absolute top-3.5 left-3.5 z-20">
-      <button type="button" aria-label="Pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-8 max-w-[220px] items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-[13px] text-fg hover:bg-raised">
+      <button type="button" aria-label="Pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-8 max-w-[220px] items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-[12px] text-fg hover:bg-raised">
         <Files size={14} strokeWidth={1.75} aria-hidden="true" className="flex-none text-fg2" />
         <span data-current-page className="truncate font-medium">
           {current.name}
@@ -51,7 +51,7 @@ export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onR
       </button>
       {open && (
         <div role="menu" aria-label="Pages" className="mt-1.5 flex w-[240px] flex-col rounded-lg border border-line bg-panel p-1">
-          <div className="px-2 pt-1 pb-1 font-mono text-[11px] text-fg3">pages</div>
+          <div className="t-label px-2 pt-1.5 pb-1">Pages</div>
           {pages.map((p) =>
             renaming === p.id ? (
               <input
@@ -69,7 +69,7 @@ export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onR
                   if (e.key === "Escape") setRenaming(null)
                   e.stopPropagation()
                 }}
-                className="h-8 rounded-md border border-sulfur bg-panel px-2 text-[13px] text-fg outline-none"
+                className="h-7 rounded-md border border-sulfur bg-panel px-2 text-[12px] text-fg outline-none"
               />
             ) : (
               <div key={p.id} role="menuitem" data-page={p.id} tabIndex={0} onClick={() => (onPage(p.id), setOpen(false))} onDoubleClick={() => setRenaming(p.id)} onKeyDown={(e) => e.key === "Enter" && (onPage(p.id), setOpen(false))} className={`${row} cursor-pointer ${p.id === current.id ? "text-fg" : "text-fg2"} hover:bg-raised`}>
@@ -94,7 +94,7 @@ export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onR
           </button>
           {selected && pages.length > 1 && (
             <>
-              <div className="mt-1 truncate border-t border-line px-2 pt-2 pb-1 font-mono text-[11px] text-fg3">move {selected.name} to</div>
+              <div className="t-label mt-1 truncate border-t border-line px-2 pt-2.5 pb-1">Move {selected.name} to</div>
               {pages
                 .filter((p) => p.id !== current.id)
                 .map((p) => (

@@ -90,16 +90,16 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
     <div ref={root} data-askbar className="absolute bottom-4 left-1/2 z-30 flex w-[min(640px,calc(100%-120px))] -translate-x-1/2 flex-col">
       {menu && (
         <div role="menu" aria-label="Chats" className="mb-2 flex max-h-[360px] flex-col overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
-          <button type="button" role="menuitem" onClick={() => (onNewChat(), setMenu(false), setOpen(true), box.current?.focus())} className="flex h-9 items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-fg2 hover:bg-raised hover:text-fg">
+          <button type="button" role="menuitem" onClick={() => (onNewChat(), setMenu(false), setOpen(true), box.current?.focus())} className="flex h-8 items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
             <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
             New chat
           </button>
           {[...chats]
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .map((c) => (
-              <div key={c.id} role="menuitem" tabIndex={0} data-chat={c.id} onClick={() => (onChat(c.id), setMenu(false), setOpen(true))} onKeyDown={(e) => e.key === "Enter" && (onChat(c.id), setMenu(false), setOpen(true))} className={`group flex h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-[13px] hover:bg-raised ${c.id === chat ? "bg-raised text-fg" : "text-fg2"}`}>
+              <div key={c.id} role="menuitem" tabIndex={0} data-chat={c.id} onClick={() => (onChat(c.id), setMenu(false), setOpen(true))} onKeyDown={(e) => e.key === "Enter" && (onChat(c.id), setMenu(false), setOpen(true))} className={`group flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 text-[12px] hover:bg-raised ${c.id === chat ? "bg-raised text-fg" : "text-fg2"}`}>
                 <span className="truncate">{c.title}</span>
-                <span className="ml-auto flex-none font-mono text-[11px] text-fg3 group-hover:hidden">{time(c.updatedAt)}</span>
+                <span className="ml-auto flex-none text-[11px] text-fg3 group-hover:hidden">{time(c.updatedAt)}</span>
                 <button type="button" aria-label={`Delete ${c.title}`} onClick={(e) => (e.stopPropagation(), onRemoveChat(c.id))} className="ml-auto hidden size-6 flex-none place-items-center rounded text-fg3 group-hover:grid hover:text-lava">
                   <Trash2 size={12} strokeWidth={1.75} aria-hidden="true" />
                 </button>
@@ -111,7 +111,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
         {open && (
           <div data-thread className="flex max-h-[min(380px,45vh)] flex-col border-b border-line">
             <div className="flex h-10 flex-none items-center gap-1 border-b border-line px-2">
-              <button type="button" aria-label="Chats" aria-haspopup="menu" aria-expanded={menu} disabled={!!working} onClick={() => setMenu((m) => !m)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg hover:bg-raised disabled:opacity-60">
+              <button type="button" aria-label="Chats" aria-haspopup="menu" aria-expanded={menu} disabled={!!working} onClick={() => setMenu((m) => !m)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg hover:bg-raised disabled:opacity-60">
                 <span data-current-chat className="truncate font-medium">
                   {current?.title ?? "New chat"}
                 </span>
@@ -128,8 +128,8 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
               {log.length === 0 && !working && <p className="text-[13px] text-fg3">{canAsk ? "Ask for anything: a change to what's selected (cut the pauses, add captions), or something new (three thumbnails, a launch poster)." : status}</p>}
               {log.map((e) => (
                 <div key={e.id} data-entry={e.who} className={e.who === "you" ? "self-end max-w-[85%] rounded-lg bg-raised px-3 py-2" : ""}>
-                  <p className={`text-[13.5px] whitespace-pre-wrap ${e.who === "you" ? "text-fg" : e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
-                  {e.detail && <div className="mt-1 font-mono text-[11px] text-fg3">{e.detail}</div>}
+                  <p className={`text-[13px] whitespace-pre-wrap ${e.who === "you" ? "text-fg" : e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
+                  {e.detail && <div className="mt-1 text-[11px] text-fg3">{e.detail}</div>}
                 </div>
               ))}
               {working && (
@@ -146,7 +146,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
           <button type="button" aria-label="Chat history" title="Chats" disabled={!!working} onClick={() => setMenu((m) => !m)} className="grid size-8 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
             <History size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
-          {selection && <span className="mb-1.5 max-w-[180px] flex-none truncate rounded bg-sulfur-soft px-1.5 py-0.5 font-mono text-[11px] text-sulfur-ink">{selection}</span>}
+          {selection && <span className="mb-1.5 max-w-[180px] flex-none truncate rounded bg-sulfur-soft px-1.5 py-0.5 text-[11px] text-sulfur-ink">{selection}</span>}
           <label htmlFor="ask" className="sr-only">
             Ask eyeoh for a change
           </label>
@@ -174,7 +174,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
             }}
             placeholder={canAsk ? placeholder : status}
             title={status}
-            className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[14px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
+            className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />
           {working ? (
             <button type="button" onClick={onStop} aria-label="Stop" className="grid size-8 flex-none place-items-center rounded-lg bg-raised text-fg hover:brightness-125">

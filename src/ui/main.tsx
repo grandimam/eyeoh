@@ -1,4 +1,5 @@
-import "@fontsource-variable/instrument-sans"
+import "@fontsource-variable/inter"
+import "@fontsource-variable/instrument-sans" // captions on the stage
 import "@fontsource-variable/jetbrains-mono"
 import "@fontsource-variable/space-grotesk"
 import { StrictMode } from "react"

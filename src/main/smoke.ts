@@ -362,6 +362,19 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (shot && problems.length === 0) {
       await new Promise((r) => setTimeout(r, 400))
       fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG())
+      // And the two working views: a design with an element picked, and a
+      // video with its dock; then the same two in the other theme.
+      const views = [
+        ["design", `const d = [...document.querySelectorAll("[data-design] [role=button]")].find((b) => b.getAttribute("aria-pressed") !== "true"); if (d) d.click(); await sleep(400); const l = document.querySelectorAll("[data-layer-path]")[1]; if (l) l.click(); await sleep(500); return true;`],
+        ["video", `const v = document.querySelector("[data-board] [aria-label^=Select]"); if (v) v.click(); await sleep(800); return true;`],
+      ] as const
+      for (const theme of ["", "-other"]) {
+        if (theme) await page(`const t = document.querySelector("button[aria-label*=theme i], button[title*=theme i]"); if (t) t.click(); await sleep(300); return true;`)
+        for (const [name, script] of views) {
+          await page(script)
+          fs.writeFileSync(shot.replace(/\.png$/, `-${name}${theme}.png`), (await win.webContents.capturePage()).toPNG())
+        }
+      }
     }
     clearTimeout(timer)
     finish(problems, done)

@@ -39,11 +39,11 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
   return (
     <section aria-label={board.video.name} className="flex h-[262px] flex-none border-t border-line bg-panel">
       <div className="flex w-[200px] flex-none flex-col gap-1 border-r border-line p-[18px]">
-        <div aria-label={`At ${time}${tenths}`} className="font-mono text-[30px] leading-[1.1] font-medium tracking-[-0.03em] tabular-nums">
+        <div aria-label={`At ${time}${tenths}`} className="t-tc text-[26px] leading-[1.1] font-light">
           {time}
           <span className="text-fg3">{tenths}</span>
         </div>
-        <div className="font-mono text-[11px] text-fg3">
+        <div className="t-tc text-[11px] text-fg3">
           of {total > 0 ? formatTimecode(total).join("") : "…"}
           {shortened && <span className="text-lava"> · was {formatTimecode(info.durationMs)[0]}</span>}
         </div>
@@ -82,7 +82,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
           </button>
         </div>
         {reshaped && cut && (
-          <div role="group" aria-label="Framing" className="mt-3 flex w-fit rounded-md bg-raised p-0.5 font-mono text-[11px]">
+          <div role="group" aria-label="Framing" className="mt-3 flex w-fit rounded-md bg-raised p-0.5 text-[11px]">
             {(["fill", "fit"] as const).map((m) => (
               <button key={m} type="button" aria-pressed={cut.framing.mode === m} onClick={() => onFraming(m)} className={`h-5 rounded px-2 ${cut.framing.mode === m ? "bg-panel text-fg" : "text-fg3 hover:text-fg2"}`}>
                 {m}
@@ -90,7 +90,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
             ))}
           </div>
         )}
-        <div className="mt-auto flex flex-col gap-0.5 font-mono text-[11px] text-fg3">
+        <div className="mt-auto flex flex-col gap-0.5 text-[11px] text-fg3">
           {reshaped && cut?.framing.mode === "fill" && <span>drag the video to move the crop</span>}
           <span>space plays and pauses</span>
           {words.length > 0 && <span>⌫ cuts · {undoKey} undoes</span>}
@@ -102,7 +102,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
             {selection && words.length > 0 ? (
               <SelectionBar words={words} clips={clips} source={source} selection={selection} onEdit={onEdit} onClear={() => onSelect(null)} />
             ) : (
-              <div className="truncate font-mono text-[11px] leading-5 text-fg3" title={board.video.path}>
+              <div className="truncate text-[11px] leading-5 text-fg3" title={board.video.path}>
                 {info && `${info.width}×${info.height} · ${info.fps} fps · ${info.videoCodec} · `}
                 {index.loudnessLufs !== null && `${index.loudnessLufs.toFixed(0).replace("-", "−")} LUFS · `}
                 {info && `${formatBytes(info.sizeBytes)} · `}
@@ -111,7 +111,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
             )}
             <Filmstrip index={index} clips={clips} source={source} current={shot} onSeekSource={onSeekSource} />
             {cut && cut.zooms.length > 0 && (
-              <div role="list" aria-label="Zooms" className="flex flex-none flex-wrap gap-1.5 font-mono text-[11px]">
+              <div role="list" aria-label="Zooms" className="flex flex-none flex-wrap gap-1.5 text-[11px]">
                 {cut.zooms.map((z) => (
                   <div role="listitem" key={z.id} data-zoom={z.id} className="flex h-6 items-center rounded-md bg-raised text-fg2">
                     <button type="button" onClick={() => onSeek(z.atMs)} className="h-full pr-1 pl-2 hover:text-fg" title="Play from this zoom">
@@ -150,9 +150,9 @@ function SelectionBar({ words, clips, source, selection, onEdit, onClear }: Sele
   const picked = words.slice(from, to + 1)
   const cut = picked.filter((w) => clips && !plays(clips, source, mid(w))).length
   const kept = picked.length - cut
-  const action = "flex h-5 items-center rounded px-1.5 font-mono text-[11px]"
+  const action = "flex h-5 items-center rounded px-1.5 text-[11px]"
   return (
-    <div role="toolbar" aria-label="Selected words" data-selection={`${from}-${to}`} className="flex items-center gap-2 font-mono text-[11px] leading-5 text-fg2">
+    <div role="toolbar" aria-label="Selected words" data-selection={`${from}-${to}`} className="flex items-center gap-2 text-[11px] leading-5 text-fg2">
       <span>
         {picked.length} {picked.length === 1 ? "word" : "words"}
         {cut > 0 && kept > 0 && <span className="text-fg3"> · {cut} already cut</span>}
@@ -250,7 +250,7 @@ function Script({ index, clips, source, clock, selection, onSelect, onSeek, onSe
   if (index.transcript !== "done" || ps.length === 0) {
     const why = index.transcript === "no-audio" ? "no audio, so no transcript" : index.transcript === "done" ? "no speech found" : (index.transcriptNote ?? "no transcript")
     return (
-      <p data-transcript={index.transcript} className="font-mono text-[11px] text-fg3">
+      <p data-transcript={index.transcript} className="text-[11px] text-fg3">
         transcript · {why}
       </p>
     )
@@ -285,16 +285,16 @@ function Script({ index, clips, source, clock, selection, onSelect, onSeek, onSe
 
   return (
     <div data-transcript="done" className="min-h-0 flex-1 overflow-y-auto select-none" onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}>
-      <div className="grid max-w-[820px] grid-cols-[48px_1fr] gap-x-3.5 gap-y-1.5 text-[15px] leading-[1.7]">
+      <div className="grid max-w-[820px] grid-cols-[48px_1fr] gap-x-3.5 gap-y-1.5 text-[14px] leading-[1.65]">
         {ps.map((p, pi) => {
           const first = p.words.find((w) => kept[w.i])
           const at = first ? boardTime(starts, clips, first) : null
           return (
             <div key={p.startMs} ref={pi === currentPara ? currentRef : undefined} className="contents">
               {at === null ? (
-                <span className="self-start pt-1 font-mono text-[11px] text-lava">cut</span>
+                <span className="t-label self-start pt-1.5 !text-lava">cut</span>
               ) : (
-                <button type="button" onClick={() => onSeek(at)} aria-label={`Play from ${formatTimecode(at)[0]}`} className={`self-start pt-1 text-left font-mono text-[11px] ${pi === currentPara ? "text-sulfur-ink" : "text-fg3 hover:text-fg2"}`}>
+                <button type="button" onClick={() => onSeek(at)} aria-label={`Play from ${formatTimecode(at)[0]}`} className={`t-tc self-start pt-1 text-left text-[11px] ${pi === currentPara ? "text-sulfur-ink" : "text-fg3 hover:text-fg2"}`}>
                   {formatTimecode(at)[0]}
                 </button>
               )}
@@ -332,7 +332,7 @@ function Details({ board }: { board: Board }) {
   const info = board.info
   return (
     <>
-      <dl className="grid max-w-[680px] grid-cols-[110px_1fr] gap-x-4 gap-y-1.5 font-mono text-[12px]">
+      <dl className="grid max-w-[680px] grid-cols-[110px_1fr] gap-x-4 gap-y-1.5 text-[12px]">
         <dt className="text-fg3">size</dt>
         <dd data-probe="size">{info ? `${info.width}×${info.height}` : "…"}</dd>
         <dt className="text-fg3">frame rate</dt>
@@ -347,7 +347,7 @@ function Details({ board }: { board: Board }) {
           {board.video.path}
         </dd>
       </dl>
-      <p className={`mt-3 font-mono text-[11px] ${board.importError ? "text-lava" : "text-fg3"}`}>
+      <p className={`mt-3 text-[11px] ${board.importError ? "text-lava" : "text-fg3"}`}>
         {board.importing ? `importing · ${board.importing.step} · ${Math.round(board.importing.overall * 100)}%` : board.importError ? `not imported · ${board.importError}` : "transcript · not imported yet"}
       </p>
     </>

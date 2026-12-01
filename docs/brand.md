@@ -99,13 +99,28 @@ errors. Nothing else gets color.
 
 ## Type
 
-- **Instrument Sans** for the interface.
-- **JetBrains Mono** for anything that's time or data: timecodes, board
-  labels, sizes, the chat's speaker labels, deltas like `−1:36`.
-- **Space Grotesk 600** for the wordmark and headlines.
+eyeoh is a tool, and its type should read like one (Final Cut, Resolve,
+Figma), not like a web page.
 
-All three are bundled in the app (`@fontsource-variable/*`, SIL Open Font
-License): the app loads nothing from the network.
+- **The system's face** for the interface: SF Pro on a Mac, whose optical
+  sizes are drawn for 11 px text; Segoe UI on Windows; Inter (bundled) where
+  there's neither. Dense: 12 px is the body, 11 px for names and metadata,
+  13 px only for the project's name and the chat. Medium (500) for names,
+  never bold. Figures are tabular everywhere, so values don't jitter.
+- **Section names** in small caps style (`t-label`: 10 px, 600, uppercase,
+  +0.06em, the third text colour), as in a pro tool's inspector. Fields are
+  rows, the name on the left in sentence case and a compact filled control on
+  the right; no bordered web inputs.
+- **Mono for time alone** (`t-tc`: SF Mono, JetBrains Mono bundled as the
+  fallback, tabular, slashed zero): the clock, durations, the script's
+  timestamps. And for code, where it's shown.
+- **Space Grotesk 600** for the wordmark.
+- The chrome isn't selectable text and has the arrow cursor, as in a native
+  app; fields, the chat and code are selectable.
+
+Instrument Sans stays bundled for captions, which are content, not chrome.
+Everything is bundled or the system's (`@fontsource-variable/*`, SIL Open
+Font License): the app loads nothing from the network.
 
 ## Shape
 
