@@ -289,6 +289,13 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
         else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
+        // /thumbnail: three options side by side; keep one, the others go,
+        // and undo brings them back.
+        const op = await page<{ options: number; keptLeft: number; back: number }>(AI_OPTIONS_CHECK)
+        if (op.options < 2) problems.push(`/thumbnail made ${op.options} option(s), not three to choose from`)
+        else if (op.keptLeft !== 1) problems.push(`keeping one option left ${op.keptLeft} of them`)
+        else if (op.back !== op.options) problems.push(`undoing the keep brought back ${op.back} of ${op.options} options`)
+        else done.push(`/thumbnail made ${op.options} options; kept one, the rest went, and ⌘Z brought them back`)
         // A recipe: /package writes titles, a description and chapters.
         await page<boolean>(AI_PACKAGE_CHECK)
         const pkg = path.join(dir, "package.md")
@@ -1171,6 +1178,31 @@ const AI_AGENT_CHECK = `
   await sleep(400);
   const captions = !!document.querySelector("button[aria-pressed=true][aria-label*=aption]");
   return { question, options, captions };
+`
+
+// The /thumbnail recipe, with the video selected: options, and Keep.
+const AI_OPTIONS_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  board().querySelector("[aria-label^=Select]").click(); await sleep(200);
+  const before = new Set([...document.querySelectorAll("[data-design]")].map((d) => d.dataset.design));
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "/thumbnail"); box.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(80);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 5000, "the AI didn't start");
+  await until(() => !document.querySelector("[data-run]"), 240000, "the AI didn't answer");
+  await sleep(500);
+  const made = [...document.querySelectorAll("[data-design]")].filter((d) => !before.has(d.dataset.design)).map((d) => d.dataset.design);
+  const keeps = made.filter((id) => document.querySelector("[data-keep='" + id + "']"));
+  if (keeps.length < 2) return { options: keeps.length, keptLeft: 0, back: 0 };
+  document.querySelector("[data-keep='" + keeps[1] + "']").click();
+  await until(() => keeps.filter((id) => document.querySelector("[data-design='" + id + "']")).length === 1, 4000, "keeping one didn't remove the others");
+  const keptLeft = keeps.filter((id) => document.querySelector("[data-design='" + id + "']")).length;
+  key("z", { metaKey: true });
+  await until(() => keeps.every((id) => document.querySelector("[data-design='" + id + "']")), 4000, "undo didn't bring the options back");
+  const back = keeps.filter((id) => document.querySelector("[data-design='" + id + "']")).length;
+  return { options: keeps.length, keptLeft, back };
 `
 
 // The /package recipe, with the video selected.

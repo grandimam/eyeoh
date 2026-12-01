@@ -50,6 +50,8 @@ interface CanvasProps {
   onDropAsset?: (asset: DraggedAsset, at: At) => void // from Files: a board of it, there
   brand: Brand // for components
   onInsert?: (kind: string) => void // a component into the selected design
+  options: Record<string, { index: number; total: number }> // designs that are one of a task's options
+  onKeep: (id: string) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
@@ -85,7 +87,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, options, onKeep, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -406,6 +408,8 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
                     onDropImage={(file, at) => onDropImage(d.id, file, at)}
                     onWheel={wheelBy}
                     brand={brand}
+                    option={options[d.id]}
+                    onKeep={() => onKeep(d.id)}
                   />
                 )
               })}
@@ -990,18 +994,30 @@ interface DesignBoardProps {
   onDropImage: (file: File, at: { x: number; y: number }) => void
   onWheel: (e: WheelLike) => void
   brand: Brand
+  option?: { index: number; total: number } // one of a task's options
+  onKeep: () => void
 }
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it.
 // Selected, it's one thing to move; inside it, its layers are edited by
 // hand. The Text and Shape tools go straight inside.
-function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onElement, onChange, onEditor, onDropImage, onWheel, brand }: DesignBoardProps) {
+function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep }: DesignBoardProps) {
   const direct = tool === "text" || tool === "shape"
   return (
     <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
       <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
         <span className={`min-w-0 truncate font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{design.name}</span>
         <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `${design.width}×${design.height}`}</span>
+        {option && (
+          <span className="ml-auto flex flex-none items-center gap-1.5">
+            <span className="text-fg3">
+              option {option.index} of {option.total}
+            </span>
+            <button type="button" data-keep={design.id} onPointerDown={(e) => e.stopPropagation()} onClick={onKeep} title="Keep this one; the other options go (⌘Z brings them back)" className="h-5 rounded bg-primary px-1.5 text-[10.5px] font-medium text-on-primary hover:brightness-110">
+              Keep
+            </button>
+          </span>
+        )}
       </div>
       <div
         role="button"

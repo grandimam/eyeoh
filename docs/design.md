@@ -81,6 +81,10 @@ through OpenRouter):
   All its changes, across every board, are one step to undo; a board edited
   by hand meanwhile voids its edit rather than being overwritten.
 
+Options to compare: when one task makes several designs (three thumbnails,
+say), they're marked "option 1 of 3" on the canvas with Keep; keeping one
+removes the others as one step, which ⌘Z takes back.
+
 Recipes, as Claude Code's slash commands (`src/shared/recipes.ts`): type /
 in the ask box for the list, Tab to complete, and anything after the name
 fills its $ARGUMENTS. Built in: /init (set up EYEOH.md), /tidy (pauses,

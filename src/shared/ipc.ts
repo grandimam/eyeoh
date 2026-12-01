@@ -70,6 +70,7 @@ export const IPC = {
   // An image file dropped on a design: copied into the project.
   importImage: "eyeoh:image:import",
   removeBoard: "eyeoh:board:remove",
+  keepOption: "eyeoh:board:keep-option",
   // The AI: whether it's set up, a request about a board, and stopping one.
   // As a request goes, aiProgress says what it's doing and shows the draft.
   aiStatus: "eyeoh:ai:status",
@@ -325,6 +326,8 @@ export interface EyeohBridge {
   moveBoard(boardId: string, pageId: string): Promise<EditResult>
   // removeBoard removes a design board, as a change that can be undone.
   removeBoard(boardId: string): Promise<EditResult>
+  // keepOption keeps one of a task's options and removes the others.
+  keepOption(keep: string, drop: string[]): Promise<EditResult>
   onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
   // showFile shows an exported file in Finder.
   showFile(file: string): Promise<void>

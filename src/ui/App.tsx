@@ -77,6 +77,8 @@ export function App() {
   // The brand every component uses, from EYEOH.md.
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
   const [recipes, setRecipes] = useState<Recipe[]>(BUILT_IN_RECIPES)
+  // Options: designs one task made side by side, to keep one of.
+  const [optionGroups, setOptionGroups] = useState<string[][]>([])
   const pendingInsert = useRef<string | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [recent, setRecent] = useState<Array<{ dir: string; name: string; displayDir: string }>>([])
@@ -415,6 +417,23 @@ export function App() {
     }
   }, [editor])
 
+  // keepOption keeps one option of a task and removes the others.
+  const keepOption = useCallback(
+    async (id: string) => {
+      const group = optionGroups.find((g) => g.includes(id))
+      if (!bridge || !group) return
+      try {
+        applied(await bridge.keepOption(id, group.filter((x) => x !== id)))
+        setOptionGroups((gs) => gs.filter((g) => g !== group))
+        setSelected(id)
+        note({ who: "you", text: `Kept ${designs.find((d) => d.id === id)?.name ?? "that one"}.`, detail: `${group.length - 1} other ${group.length === 2 ? "option" : "options"} removed · ⌘Z brings them back` })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't keep that one.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, optionGroups, designs, applied, note],
+  )
+
   // The Text and Shape tools work inside a design: picking one with a design
   // selected goes inside it.
   useEffect(() => {
@@ -547,6 +566,9 @@ export function App() {
         const where = made ? pageOf(r.result.pages, made) : null
         if (where && where !== currentPage) showPage(where)
         if (made && !target) setSelected(made.id) // what it made, to see
+        // Several designs at once are options: keep one, the rest go.
+        const madeAll = r.result.boards.filter((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id)).map((b) => b.id)
+        if (madeAll.length >= 2) setOptionGroups((g) => [...g, madeAll])
         setSelection(null)
         say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd), plan: r.plan.length > 0 ? r.plan : undefined, steps: r.actions.length > 0 ? r.actions : undefined })
       } catch (e) {
@@ -974,6 +996,13 @@ export function App() {
             onDropAsset={(asset, at) => void useAsset(asset, at)}
             brand={brand}
             onInsert={selDesign ? insertComponent : undefined}
+            options={Object.fromEntries(
+              optionGroups
+                .map((g) => g.filter((id) => designs.some((d) => d.id === id)))
+                .filter((g) => g.length >= 2)
+                .flatMap((g) => g.map((id, i) => [id, { index: i + 1, total: g.length }] as const)),
+            )}
+            onKeep={(id) => void keepOption(id)}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />

@@ -753,15 +753,20 @@ function start() {
   ipcMain.handle(IPC.removeBoard, (e, boardId: unknown): EditResult => {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    // Any board can go: a recording is a file in the folder, still there.
     const board = projects.board(boardId)
-    // A video board can go if another plays the same recording: a version.
-    if (board.kind === "video") {
-      const source = boardSources.get(boardId)
-      const others = projects.project!.boards.filter((b) => b.kind === "video" && b.id !== boardId && boardSources.get(b.id) === source)
-      if (others.length === 0) throw new Error("this is the recording's only board")
-    }
-    if (asking.has(boardId)) throw new Error("the AI is working on this board")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
     return projects.apply([{ id: boardId, after: null }], `remove ${board.name}`)
+  })
+
+  // Keep one of a task's options: the others go, as one step.
+  ipcMain.handle(IPC.keepOption, (e, keep: unknown, drop: unknown): EditResult => {
+    checkSender(e)
+    if (typeof keep !== "string" || !Array.isArray(drop) || !projects) throw new Error("this needs the option to keep")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    const kept = projects.board(keep)
+    const gone = drop.filter((id): id is string => typeof id === "string" && id !== keep && !!projects!.project!.boards.some((b) => b.id === id))
+    return projects.apply(gone.map((id) => ({ id, after: null })), `keep ${kept.name}`)
   })
 
   ipcMain.handle(IPC.aiStatus, (e): AiStatus => {

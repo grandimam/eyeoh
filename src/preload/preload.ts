@@ -80,6 +80,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     removePage: (pageId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:page:remove", String(pageId)),
     moveBoard: (boardId: string, pageId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:move", String(boardId), String(pageId)),
     removeBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:remove", String(boardId)),
+    keepOption: (keep: string, drop: string[]): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:keep-option", String(keep), drop.map(String)),
     onExportProgress: (listener: (e: ExportProgressEvent) => void) => {
       const handler = (_e: IpcRendererEvent, ev: ExportProgressEvent) => listener(ev)
       ipcRenderer.on("eyeoh:export:progress", handler)
