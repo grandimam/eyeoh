@@ -7,13 +7,17 @@
 // See docs/design.md, "Architecture".
 import fs from "node:fs"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
-import type { Audio, Clip, Output } from "../shared/project"
+import { baseRect, cameraExpressions, isWhole, type CameraSetup } from "../shared/camera"
+import type { Encode } from "../shared/presets"
+import type { Audio, Clip, Framing, Output, Zoom } from "../shared/project"
 import { progressMs } from "./parse"
 import { run } from "./run"
 
 export interface ExportSource {
   file: string
   hasAudio: boolean
+  width?: number // for framing and zooms
+  height?: number
 }
 
 export interface ExportOptions {
@@ -27,6 +31,11 @@ export interface ExportOptions {
   // board's time. Captions go on top.
   overlay?: { list: string; height: number }
   stills?: Array<{ file: string; atMs: number; durationMs: number }>
+  // How the recording fills the frame: a crop for another shape, and zooms.
+  camera?: { framing: Framing; zooms: Zoom[] }
+  // The file's size and quality, scaled at the very end; the board's own
+  // size by default.
+  encode?: Encode
   dest: string // an .mp4; written whole or not at all
   binDir?: string
 }
@@ -71,6 +80,15 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   const withAudio = o.clips.some((c) => o.sources[c.source]?.hasAudio)
   const fade = Math.max(0, o.audio.crossfadeMs) / 2 / 1000 // each side of a cut
 
+  // With a camera that moves or crops, the clips stay at the recording's own
+  // size until the camera has picked its part; otherwise they go straight
+  // to the board's size.
+  const first = o.sources[o.clips[0]!.source]
+  const source = { width: even(first?.width ?? width), height: even(first?.height ?? height) }
+  const camera: CameraSetup | null = o.camera ? { ...o.camera, source, output: { width, height } } : null
+  const moving = camera !== null && !isWhole(camera)
+  const work = moving ? source : { width, height }
+
   // One input per source, read from start to end. A clip that goes back in
   // its source gets an input of its own, so no input ever has to wait.
   const inputs: Array<{ file: string; endMs: number }> = []
@@ -91,7 +109,7 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
     const end = start + len
     filters.push(
       `[${k}:v:0]trim=start=${sec(start)}:end=${sec(end)},setpts=PTS-STARTPTS,` +
-        `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,` +
+        `scale=${work.width}:${work.height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${work.width}:${work.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,` +
         `fps=${fps},tpad=stop_mode=clone:stop_duration=${sec(len)},trim=duration=${sec(len)},format=yuv420p[v${i}]`,
     )
     if (withAudio) {
@@ -107,12 +125,16 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
       pads.push(`[v${i}]`)
     }
   })
-  // After the clips: the stills, then the captions, each an input of its own.
+  // After the clips: the camera, then the stills, then the captions (each an
+  // input of its own), then the file's size.
   const stills = (o.stills ?? []).filter((s) => s.durationMs > 0)
-  const layered = stills.length > 0 || !!o.overlay
-  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}${layered ? "[v0]" : "[vout]"}${withAudio ? "[cat]" : ""}`)
+  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}[vc]${withAudio ? "[cat]" : ""}`)
+  let v = "vc"
+  if (moving) {
+    filters.push(`[vc]${cameraFilter(camera, work, { width, height }, fps)}[vcam]`)
+    v = "vcam"
+  }
   let next = inputs.length
-  let v = "v0"
   stills.forEach((s, i) => {
     const from = sec(s.atMs / 1000)
     const to = sec((s.atMs + s.durationMs) / 1000)
@@ -123,7 +145,9 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
     filters.push(`[${v}][${next++}:v]overlay=x=0:y=main_h-overlay_h:eof_action=repeat:format=yuv420[cc]`)
     v = "cc"
   }
-  if (layered) filters.push(`[${v}]format=yuv420p[vout]`)
+  const enc = o.encode ?? { width, height, crf: 19, audioKbps: 192 }
+  const resize = enc.width !== width || enc.height !== height ? `scale=${even(enc.width)}:${even(enc.height)}:flags=lanczos,setsar=1,` : ""
+  filters.push(`[${v}]${resize}format=yuv420p[vout]`)
   if (withAudio) {
     const after: string[] = []
     if (o.audio.denoise) after.push("afftdn=nf=-25")
@@ -136,10 +160,37 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   for (const s of stills) args.push("-i", s.file)
   if (o.overlay) args.push("-f", "concat", "-safe", "0", "-i", o.overlay.list)
   args.push("-filter_complex", filters.join(";"), "-map", "[vout]")
-  args.push("-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p")
-  if (withAudio) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k")
+  args.push("-c:v", "libx264", "-preset", "fast", "-crf", String(enc.crf), "-pix_fmt", "yuv420p")
+  if (withAudio) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", `${enc.audioKbps}k`)
   args.push("-movflags", "+faststart", "-f", "mp4")
   return { args, durationMs: Math.round((totalFrames / fps) * 1000) }
+}
+
+// cameraFilter picks the camera's part of each frame and brings it to the
+// board's size. A still crop is a plain crop; zooms go through perspective,
+// which maps the moving rect onto the whole frame at sub-pixel precision
+// (smoother than zoompan) every frame, from cameraExpressions, the same
+// numbers the stage uses.
+function cameraFilter(c: CameraSetup, work: { width: number; height: number }, out: { width: number; height: number }, fps: number): string {
+  const toOutput =
+    c.framing.mode === "fit"
+      ? `scale=${out.width}:${out.height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${out.width}:${out.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`
+      : `scale=${out.width}:${out.height}:flags=lanczos,setsar=1`
+  if (c.zooms.length === 0) {
+    if (c.framing.mode === "fit") return toOutput
+    const r = baseRect(c)
+    const w = even(r.w * work.width)
+    const h = even(r.h * work.height)
+    const x = Math.min(work.width - w, Math.max(0, Math.round(r.x * work.width)))
+    const y = Math.min(work.height - h, Math.max(0, Math.round(r.y * work.height)))
+    return `crop=${w}:${h}:${x}:${y},${toOutput}`
+  }
+  const e = cameraExpressions(c, work.width, work.height, `(in/${fps})`)
+  const X = e.x
+  const Y = e.y
+  const R = `(${e.x})+(${e.w})`
+  const B = `(${e.y})+(${e.h})`
+  return `perspective=x0='${X}':y0='${Y}':x1='${R}':y1='${Y}':x2='${X}':y2='${B}':x3='${R}':y3='${B}':interpolation=cubic:sense=source:eval=frame,${toOutput}`
 }
 
 function even(n: number): number {

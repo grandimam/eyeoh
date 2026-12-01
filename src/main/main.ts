@@ -12,7 +12,8 @@ import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
 import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
 import { layerDocument } from "../shared/layer-doc"
-import { boardDurationMs, DESIGN_SIZES, type DesignSize } from "../shared/project"
+import { encodeFor, EXPORT_PRESETS, type ExportPreset } from "../shared/presets"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type DesignSize } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
 import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
@@ -221,9 +222,10 @@ function start() {
     return projects ? projects.redo() : null
   })
 
-  ipcMain.handle(IPC.exportBoard, async (e, boardId: unknown): Promise<Exported> => {
+  ipcMain.handle(IPC.exportBoard, async (e, boardId: unknown, presetArg: unknown): Promise<Exported> => {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    const preset: ExportPreset = typeof presetArg === "string" && presetArg in EXPORT_PRESETS ? (presetArg as ExportPreset) : "full"
     if (asking.has(boardId)) throw new Error("the AI is still working on this board")
     const any = projects.board(boardId)
     const sender = e.sender
@@ -242,12 +244,13 @@ function start() {
     }
 
     const board = any
-    const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio }]))
+    const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio, width: s.width, height: s.height }]))
     const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
     if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
-    const dest = projects.exportPath(board.name)
+    const dest = projects.exportPath(preset === "full" ? board.name : `${board.name} ${preset}`)
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-export-"))
     const { width, height } = board.output
+    const encode = encodeFor(board.output, preset)
     const total = boardDurationMs(board)
     let r
     try {
@@ -267,12 +270,16 @@ function start() {
         if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch)
       }
       progress(0.02)
-      r = await worker!.call("export", { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, ...(overlay ? { overlay } : {}) }, ({ overall }) => progress(0.02 + overall * 0.98))
+      r = await worker!.call(
+        "export",
+        { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, camera: { framing: board.framing, zooms: board.zooms }, encode, ...(overlay ? { overlay } : {}) },
+        ({ overall }) => progress(0.02 + overall * 0.98),
+      )
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true })
     }
     exported.add(r.file)
-    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width, height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
+    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width: encode.width, height: encode.height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
   })
 
   ipcMain.handle(IPC.newDesign, (e, size: unknown) => {
@@ -284,11 +291,27 @@ function start() {
     return { ...r, project: { name: projects!.project!.name, dir, displayDir: tildify(dir) } }
   })
 
+  ipcMain.handle(IPC.newVersion, (e, boardId: unknown, aspect: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    if (typeof aspect !== "string" || !(aspect in ASPECTS)) throw new Error("there's no such shape")
+    const r = projects.addVersion(boardId, aspect as Aspect)
+    // The version plays the same recording as the board it came from.
+    const from = boardSources.get(boardId)
+    for (const b of r.boards) if (from) boardSources.set(b.id, from)
+    return r
+  })
+
   ipcMain.handle(IPC.removeBoard, (e, boardId: unknown): EditResult => {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
     const board = projects.board(boardId)
-    if (board.kind !== "design") throw new Error("only design boards can be removed for now")
+    // A video board can go if another plays the same recording: a version.
+    if (board.kind === "video") {
+      const source = boardSources.get(boardId)
+      const others = projects.project!.boards.filter((b) => b.kind === "video" && b.id !== boardId && boardSources.get(b.id) === source)
+      if (others.length === 0) throw new Error("this is the recording's only board")
+    }
     if (asking.has(boardId)) throw new Error("the AI is working on this board")
     return projects.apply([{ id: boardId, after: null }], `remove ${board.name}`)
   })
@@ -350,6 +373,8 @@ function start() {
       // Someone may have edited the board by hand meanwhile; don't undo that.
       if (JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
       const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: b })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit")
+      // A version the AI made plays the same recording.
+      for (const b of result.boards) if (b.kind === "video" && !boardSources.has(b.id) && recording) boardSources.set(b.id, recording.source.id)
       return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd }
     } catch (err) {
       throw new Error(aiError(err, controller.signal.aborted))

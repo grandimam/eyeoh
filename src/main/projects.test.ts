@@ -134,6 +134,21 @@ describe("ProjectStore", () => {
     expect(() => store.apply([{ id: "d1", after: { ...d1, id: "zz" } }], "x")).toThrow(/can't change its id/)
   })
 
+  it("adds versions of a video board in other shapes, as changes to undo", () => {
+    const store = new ProjectStore(root)
+    const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    store.edit(a.boardId, { kind: "cut", source: a.sourceId, inMs: 1000, outMs: 2000 }, "cut")
+    const r = store.addVersion(a.boardId, "9:16")
+    expect(r.label).toBe("new 9:16 version")
+    const v = r.boards[0] as VideoBoard
+    expect(v).toMatchObject({ id: "b2", name: "launch demo 9:16", output: { width: 1080, height: 1920 }, framing: { mode: "fill", x: 0.5, y: 0.5 } })
+    expect(v.clips).toEqual(store.videoBoard(a.boardId).clips) // the same cut
+    expect(store.addVersion(a.boardId, "9:16").boards[0]!.name).toBe("launch demo 9:16 2")
+    store.undo()
+    store.undo()
+    expect(read(store.dir!).boards.map((b) => b.id)).toEqual([a.boardId])
+  })
+
   it("names exports after the board and never overwrites one", () => {
     const store = new ProjectStore(root)
     store.addVideo(path.join(videos, "launch demo.mov"), info)

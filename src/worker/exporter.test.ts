@@ -153,6 +153,56 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
     expect(named(colorAt(o.dest, 1.25, 60, 60))).toBe("green") // gone
   })
 
+  describe("framing, zooms and presets", () => {
+    let halves: string // left half red, right half blue
+    let dot: string // a white square in the middle of black
+    beforeAll(() => {
+      halves = path.join(dir, "halves.mp4")
+      dot = path.join(dir, "dot.mp4")
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:size=160x180:rate=30:duration=2", "-f", "lavfi", "-i", "color=c=blue:size=160x180:rate=30:duration=2", "-filter_complex", "[0:v][1:v]hstack", "-c:v", "libx264", "-pix_fmt", "yuv420p", halves])
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:size=320x180:rate=30:duration=2,drawbox=x=140:y=70:w=40:h=40:color=white:t=fill", "-c:v", "libx264", "-pix_fmt", "yuv420p", dot])
+    }, 30_000)
+    const src = (file: string) => ({ s: { file, hasAudio: false, width: 320, height: 180 } })
+    const tall = { width: 180, height: 320, fps: 30 }
+
+    it("crops a 16:9 recording to 9:16 around the focus", async () => {
+      const left = opts({ sources: src(halves), clips: [{ source: "s", inMs: 0, outMs: 1000 }], output: tall, camera: { framing: { mode: "fill", x: 0, y: 0.5 }, zooms: [] } })
+      const right = opts({ ...left, dest: path.join(dir, "right.mp4"), camera: { framing: { mode: "fill", x: 1, y: 0.5 }, zooms: [] } })
+      await exportVideo(left)
+      await exportVideo(right)
+      expect(await probe(left.dest)).toMatchObject({ width: 180, height: 320 })
+      expect([named(colorAt(left.dest, 0.5, 10, 160)), named(colorAt(left.dest, 0.5, 170, 160))]).toEqual(["red", "red"])
+      expect([named(colorAt(right.dest, 0.5, 10, 160)), named(colorAt(right.dest, 0.5, 170, 160))]).toEqual(["blue", "blue"])
+    })
+
+    it("fits the whole recording into 9:16, with bars", async () => {
+      const o = opts({ sources: src(halves), clips: [{ source: "s", inMs: 0, outMs: 1000 }], output: tall, camera: { framing: { mode: "fit", x: 0.5, y: 0.5 }, zooms: [] } })
+      await exportVideo(o)
+      expect(named(colorAt(o.dest, 0.5, 90, 20))).toBe("black") // a bar
+      expect(named(colorAt(o.dest, 0.5, 30, 160))).toBe("red")
+      expect(named(colorAt(o.dest, 0.5, 150, 160))).toBe("blue")
+    })
+
+    it("zooms in on a point, easing in and out", async () => {
+      const zoom = { id: "z1", atMs: 500, durationMs: 1200, x: 0.5, y: 0.5, scale: 3 }
+      const o = opts({ sources: src(dot), clips: [{ source: "s", inMs: 0, outMs: 2000 }], output: { width: 320, height: 180, fps: 30 }, camera: { framing: { mode: "fill", x: 0.5, y: 0.5 }, zooms: [zoom] } })
+      await exportVideo(o)
+      // The square spans x 140–180; three times closer it spans 100–220.
+      expect(named(colorAt(o.dest, 0.2, 110, 90))).toBe("black")
+      expect(colorAt(o.dest, 1.1, 110, 90).every((c) => c > 200)).toBe(true)
+      expect(named(colorAt(o.dest, 1.9, 110, 90))).toBe("black")
+      // Half way in, the square is between: about 1.6 times its size.
+      expect(colorAt(o.dest, 0.5 + 0.4 / 2 + 0.034, 135, 90).every((c) => c > 150)).toBe(true)
+    })
+
+    it("scales to the preset's size at the very end", async () => {
+      const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 1000 }], encode: { width: 160, height: 120, crf: 27, audioKbps: 96 } })
+      await exportVideo(o)
+      expect(await probe(o.dest)).toMatchObject({ width: 160, height: 120 })
+      expect(exportArgs(o).args.join(" ")).toContain("-crf 27")
+    })
+  })
+
   it("refuses a board with nothing left, and a clip without a source", () => {
     expect(() => exportArgs(opts({ clips: [] }))).toThrow(/nothing to export/)
     expect(() => exportArgs(opts({ clips: [{ source: "zz", inMs: 0, outMs: 10 }] }))).toThrow(/isn't in the project/)

@@ -1,8 +1,9 @@
 # eyeoh design
 
-This is the target design. Milestones 0 to 4 are built (import, the stage,
-cutting from the script, export, the AI, captions, title and end cards, and
-design boards); the roadmap at the end says what's next.
+This is the target design. Milestones 0 to 5 are built (import, the stage,
+cutting from the script, export, the AI, captions, title and end cards,
+design boards, versions in other shapes, zoom on click and export presets);
+the roadmap at the end says what's next.
 
 ## What eyeoh is
 
@@ -101,6 +102,11 @@ Most of eyeoh's good properties follow from this:
   so a changed file is a new source.
 - Each **video board** is a cut with its own timeline. Opening a video adds a
   board that plays it whole.
+- A video board's **framing** says how the recording fills a frame of
+  another shape: `fill` crops it around a point, `fit` shows all of it with
+  bars. Its **zooms** move in on a point for a while, easing in and out
+  (zoom on click). Both are optional in the file, defaulting to a centred
+  fill and no zooms.
 - A **design board** is HTML and CSS laid out at its own size in pixels.
   Layers on a video board are the same, laid out on the whole output frame
   with a transparent background.
@@ -186,7 +192,16 @@ Built (`src/main/ai.ts`):
 
 The AI is offered only the actions that fit the selected board.
 
-Later: `move_clip`, `reframe(aspect, focus)`, `zoom(at, rect, duration)`.
+- **Shape and camera:** `make_version(aspect, mode, focus)` makes another
+  version of the board in 9:16, 1:1, 4:5 or 16:9; `set_framing(mode, focus)`;
+  `add_zoom(at_ms, duration_ms, x, y, scale)` and `remove_zoom(id)`, with the
+  point as fractions of the recording, found with `look_at`.
+
+Later: `move_clip`, following the cursor in a vertical crop.
+
+Measured: "make a vertical 9:16 version for Reels, and on the original zoom
+in on the middle of the screen while I say 'it edits video'" took 9.8 seconds
+and $0.044; the zoom started at 4.7 s, a moment before the words at 4.8 s.
 
 Rules:
 
@@ -266,6 +281,15 @@ canvas beside the video boards, drawn as export draws them. Select one and the
 dock shows its HTML and CSS; ⌫ removes it (⌘Z brings it back); Export makes a
 PNG. Layers show over the video on the stage while they're on.
 
+Versions and zooms: with a video board selected, New board also offers its
+versions (vertical 9:16, square 1:1, portrait 4:5, wide 16:9), which sit beside
+it on the canvas, drawn in their own shape. A version in another shape has
+fill and fit in the dock, and in fill you drag the video to move the crop. The
+tool rail's zoom tool adds a zoom where you click, at the playhead (2× for two
+seconds); the dock lists them, to jump to or remove. ⌫ removes a selected
+version. Export offers presets: full size, 1080p and 720p (when smaller), and
+a small file.
+
 How a cut is made (`src/shared/edit.ts`): deleting words cuts from the start
 of the first to the end of the last, plus up to 200 ms of the pause on each
 side but never more than half of it, so the words around the cut stay whole
@@ -319,6 +343,18 @@ eyeoh.app
   nothing from ffmpeg but `overlay` (Homebrew's ffmpeg has no `drawtext` or
   `subtitles`). For a 10-minute recording that's about 1,500 strips, roughly
   10 to 15 seconds before the encode starts.
+- **The camera** (`src/shared/camera.ts`) is which part of the recording a
+  board shows at each moment: a rect from its framing and zooms, eased with
+  smoothstep. The stage moves the video under it every frame; export gives
+  ffmpeg the same rect as expressions of time, and a test checks the two agree
+  frame by frame. A still crop is ffmpeg's `crop`; zooms go through
+  `perspective`, which maps the moving rect onto the whole frame at sub-pixel
+  precision every frame, smoother than `zoompan`. With a camera the clips stay
+  at the recording's size until it has picked its part.
+- **Export presets** (`src/shared/presets.ts`) scale the file at the very end,
+  after the captions and layers are drawn at the board's own size, so they
+  keep their places: full size (x264 quality 19), 1080p, 720p, and a small
+  file (720p at 27).
 - **Layers and designs** are drawn the same way, by Chromium on both sides:
   on the canvas in an iframe laid out at the true size and scaled down; for
   export in a hidden window at exactly the output size, captured as a PNG
@@ -384,7 +420,7 @@ eyeoh.app
 | 2 | The stage and transcript editing, no AI yet: the cut plays on the stage, cut and restore by selecting words, undo and redo, export with ffmpeg | ✅ |
 | 3 | The AI: chat, actions, one undo per request; cut pauses and filler words; captions on the stage and in exports | ✅ |
 | 4 | Layers and design boards: title and end cards over video, thumbnails, posts and stories, made by hand or by the AI, exported as video and PNG | ✅ |
-| 5 | 9:16 reframe, zoom on click, and export presets | |
+| 5 | Versions in 9:16, 1:1 and 4:5, with fill and fit; zoom on click; export presets | ✅ |
 | 6 | Versions side by side, and comments pinned to a moment | |
 | · | Later: hosted sharing of exports, generated footage, more tracks | |
 

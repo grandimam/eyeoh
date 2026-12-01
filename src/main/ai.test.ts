@@ -191,6 +191,24 @@ describe("layers and designs", () => {
   })
 })
 
+describe("versions and zooms", () => {
+  it("makes a 9:16 version filling around a focus, and zooms on a click", async () => {
+    const { call } = scripted([
+      { content: [tool("t1", "add_zoom", { at_ms: 1000, duration_ms: 2000, x: 0.7, y: 0.3, scale: 2 }), tool("t2", "make_version", { aspect: "9:16", focus_x: 0.7 })], stop: "tool_use" },
+      { content: [tool("t3", "set_framing", { mode: "fit" }), tool("t4", "remove_zoom", { id: "z9" })], stop: "tool_use" },
+      { content: [text("Zoomed on the click and made a vertical version.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("vertical, and zoom on the click", ctx(), hooks().h)
+    const original = r.boards.find((b) => b.id === "b1") as VideoBoard
+    const vertical = r.boards.find((b) => b.id === "b2") as VideoBoard
+    expect(original.zooms).toEqual([{ id: "z1", atMs: 1000, durationMs: 2000, x: 0.7, y: 0.3, scale: 2 }])
+    expect(original.framing).toEqual({ mode: "fit", x: 0.5, y: 0.5 }) // set_framing works on the selected board
+    expect(vertical).toMatchObject({ name: "demo 9:16", output: { width: 1080, height: 1920 }, framing: { mode: "fill", x: 0.7, y: 0.5 }, layers: [] })
+    expect(vertical.zooms).toHaveLength(1) // made after the zoom, so it has it
+    expect(r.actions).toEqual(["added a zoom", "made demo 9:16", "changed the framing"])
+  })
+})
+
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
     const d = describeRecording({ source, index })
@@ -202,6 +220,6 @@ describe("what the AI is told", () => {
 
   it("describes the board", () => {
     const b = { ...videoBoardFor("b1", "demo", source), clips: [{ source: "s", inMs: 0, outMs: 1000 }, { source: "s", inMs: 2000, outMs: 3000 }] }
-    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded. No layers.')
+    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded. Framing: fill, focus (0.50, 0.50). No zooms. No layers.')
   })
 })

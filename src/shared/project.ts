@@ -66,8 +66,32 @@ export const Audio = z.object({
 })
 export type Audio = z.infer<typeof Audio>
 
+// Framing: how the recording fills a frame of another shape. fill crops it,
+// centred on (x, y), fractions of the recording's width and height; fit shows
+// all of it, with bars. A board the same shape as its recording shows it
+// whole either way.
+export const Framing = z.object({
+  mode: z.enum(["fill", "fit"]),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+})
+export type Framing = z.infer<typeof Framing>
+
+// A zoom moves in on a point of the recording for a while, in output time,
+// easing in and out: zoom on click, for screen recordings. (x, y) is the
+// point, as fractions of the recording; scale is how far in.
+export const Zoom = z.object({
+  id: z.string().min(1),
+  atMs: ms,
+  durationMs: z.number().int().min(300),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  scale: z.number().min(1.1).max(4),
+})
+export type Zoom = z.infer<typeof Zoom>
+
 // A video board: one cut of the project, like the 16:9 launch cut or a 9:16
-// teaser. Design boards (thumbnails, end cards) join with milestone 4.
+// teaser.
 export const VideoBoard = z
   .object({
     id: z.string().min(1),
@@ -78,13 +102,17 @@ export const VideoBoard = z
     layers: z.array(Layer),
     captions: Captions,
     audio: Audio,
+    framing: Framing.default({ mode: "fill", x: 0.5, y: 0.5 }),
+    zooms: z.array(Zoom).default([]),
   })
   .superRefine((b, ctx) => {
-    const seen = new Set<string>()
-    b.layers.forEach((l, i) => {
-      if (seen.has(l.id)) ctx.addIssue({ code: "custom", path: ["layers", i, "id"], message: `layer id "${l.id}" is used twice` })
-      seen.add(l.id)
-    })
+    for (const [what, items] of [["layer", b.layers], ["zoom", b.zooms]] as const) {
+      const seen = new Set<string>()
+      items.forEach((l, i) => {
+        if (seen.has(l.id)) ctx.addIssue({ code: "custom", path: [`${what}s`, i, "id"], message: `${what} id "${l.id}" is used twice` })
+        seen.add(l.id)
+      })
+    }
   })
 export type VideoBoard = z.infer<typeof VideoBoard>
 
@@ -142,7 +170,27 @@ export function videoBoardFor(id: string, name: string, s: Source): VideoBoard {
     layers: [],
     captions: { enabled: false, style: "current-word" },
     audio: { denoise: false, loudnessLufs: null, crossfadeMs: 20 },
+    framing: { mode: "fill", x: 0.5, y: 0.5 },
+    zooms: [],
   }
+}
+
+// The shapes a video board can be, with the size of each: the long side is
+// 1920 px. "source" keeps the recording's own shape.
+export const ASPECTS = {
+  "16:9": { width: 1920, height: 1080 },
+  "9:16": { width: 1080, height: 1920 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+} as const
+export type Aspect = keyof typeof ASPECTS
+
+// versionOf makes another version of a board in a new shape: the same cut,
+// captions and sound, filling the frame from the middle. Layers stay behind:
+// they're laid out for the old shape.
+export function versionOf(b: VideoBoard, id: string, name: string, aspect: Aspect): VideoBoard {
+  const size = ASPECTS[aspect]
+  return { ...b, id, name, output: { ...b.output, width: size.width, height: size.height }, layers: [], zooms: b.zooms.map((z) => ({ ...z })), framing: { mode: "fill", x: 0.5, y: 0.5 } }
 }
 
 // boardDurationMs is how long a board plays: its clips, back to back.

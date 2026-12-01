@@ -228,6 +228,38 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       }
     }
 
+    // 8. Zoom on click, and a 9:16 version.
+    if (problems.length === 0) {
+      const m = await page<{ before: string; after: string; zoom: string; version: string; drag: boolean; tall: boolean | string }>(VERSION_CHECK)
+      saved = savedProject(projects)
+      const videos = saved?.project.boards.filter((b): b is VideoBoard => b.kind === "video") ?? []
+      const original = videos[0]
+      const vertical = videos.find((b) => b.output.height > b.output.width)
+      const exports = saved ? path.join(saved.dir, "exports") : ""
+      const fileOf = (entry: string) => path.join(exports, /^Exported (.+?\.mp4)\./.exec(entry)?.[1] ?? "?")
+      for (const [what, entry] of [["before the zoom", m.before], ["after the zoom", m.after], ["the 9:16 version", m.version]] as const) if (!entry.startsWith("Exported")) problems.push(`exporting ${what} said "${entry}"`)
+      const zoom = original?.zooms[0]
+      if (!zoom) problems.push("the zoom tool added no zoom")
+      else if (Math.abs(zoom.x - 0.75) > 0.05 || Math.abs(zoom.y - 0.25) > 0.05) problems.push(`the zoom is at (${zoom.x}, ${zoom.y}), not where the click was (0.75, 0.25)`)
+      if (!vertical) problems.push("no 9:16 version appeared in project.json")
+      else if (vertical.framing.x >= 0.5) problems.push(`dragging the version didn't move its crop left of centre (x ${vertical.framing.x})`)
+      if (m.tall !== true) problems.push(`the 9:16 board isn't drawn tall: ${m.tall}`)
+      if (problems.length === 0 && zoom) {
+        const ffmpeg = binPath("ffmpeg", binDir)
+        const a = fileOf(m.before)
+        const b = fileOf(m.after)
+        const during = (zoom.atMs + zoom.durationMs / 2) / 1000
+        const after = (zoom.atMs + zoom.durationMs + 600) / 1000
+        const zoomed = await frameDiff(ffmpeg, a, b, during, "640:360:0:0")
+        const settled = await frameDiff(ffmpeg, a, b, after, "640:250:0:0")
+        if (!(zoomed > 12 && settled < 4)) problems.push(`the zoom doesn't show in the export as it should (differs by ${zoomed.toFixed(1)} during it, ${settled.toFixed(1)} after)`)
+        const v = fileOf(m.version)
+        const size = await new Promise<string>((resolve) => execFile(binPath("ffprobe", binDir), ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", v], (_e, out) => resolve(String(out).trim())))
+        if (size !== "720,1280") problems.push(`the 9:16 version exported at 720p is ${size}`)
+        if (problems.length === 0) done.push(`zoomed on a click (${zoom.scale}× at ${zoom.atMs} ms, shows in the export), made a 9:16 version, dragged its crop, exported it at 720p (720×1280)`)
+      }
+    }
+
     const shot = process.env.EYEOH_SCREENSHOT
     if (shot && problems.length === 0) {
       await new Promise((r) => setTimeout(r, 400))
@@ -347,6 +379,20 @@ const HELPERS = `
     throw new Error(what + " within " + ms / 1000 + "s");
   };
   const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k === " " ? "Space" : "", bubbles: true, ...mods }));
+  // exportSelected clicks Export (and a preset, if it offers them) and waits
+  // for the chat to say how it went.
+  const exportSelected = async (preset = "full") => {
+    const n = document.querySelectorAll("[data-entry=eyeoh]").length;
+    const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Export"));
+    if (!button || button.disabled) return "Export is off: " + (button && button.title);
+    button.click();
+    await sleep(50);
+    const item = document.querySelector("[role=menu][aria-label=Export] [data-preset='" + preset + "']");
+    if (item) item.click();
+    const found = await until(() => [...document.querySelectorAll("[data-entry=eyeoh]")].slice(n).find((el) => /^(Exported|Couldn't export)/.test(el.querySelector("p").textContent)), 120000, "the export didn't finish");
+    const detail = found.querySelector("div.font-mono:not(:first-child)");
+    return found.querySelector("p").textContent + (detail ? " (" + detail.textContent + ")" : "");
+  };
   const board = () => document.querySelector("[data-board]");
   const duration = () => Number(board().dataset.duration);
   const words = () => [...document.querySelectorAll("[data-word]")];
@@ -508,29 +554,60 @@ const AI_DESIGN_CHECK = `
   const last = entries[entries.length - 1];
   const reply = last.querySelector("p").textContent;
   const detail = last.querySelector("div.font-mono:not(:first-child)")?.textContent ?? "";
-  const exportNow = async () => {
-    const n = document.querySelectorAll("[data-entry=eyeoh]").length;
-    const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Export");
-    if (!button || button.disabled) return "Export is off: " + (button && button.title);
-    button.click();
-    return await until(() => { const ps = [...document.querySelectorAll("[data-entry=eyeoh] p")].slice(n).map((p) => p.textContent); return ps.find((t) => /^(Exported|Couldn't export)/.test(t)); }, 90000, "the export didn't finish");
-  };
-  const video = await exportNow();
+  const video = await exportSelected();
   const designs = [...document.querySelectorAll("[data-design]")];
   let designEntry = "no design board";
   if (designs.length > 1) {
     designs[designs.length - 1].querySelector("button").click();
     await sleep(100);
-    designEntry = await exportNow();
+    designEntry = await exportSelected();
   }
   return { reply, detail, video, design: String(designs.length), designEntry };
 `
 
+// Export the video, zoom on a click with the zoom tool, export again; make a
+// 9:16 version, drag its crop, export it at 720p.
+const VERSION_CHECK = `
+  const original = document.querySelector("[data-board]");
+  original.querySelector("button[aria-label^='Select']").click();
+  await sleep(100);
+  const before = await exportSelected("full");
+  // From the start, zoom where the click is: three quarters across, a quarter down.
+  document.querySelector("[data-transcript] button[aria-label^='Play from']").click();
+  await sleep(150);
+  const zoomTool = document.querySelector("button[aria-label=Zoom]");
+  zoomTool.click();
+  const pressedNow = zoomTool.getAttribute("aria-pressed");
+  await sleep(100);
+  const pressedLater = zoomTool.getAttribute("aria-pressed") + "/" + zoomTool.isConnected + "/" + document.querySelectorAll("button[aria-label=Zoom]").length;
+  const stage = original.querySelector("[data-stage]");
+  const r = stage.getBoundingClientRect();
+  stage.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width * 0.75, clientY: r.top + r.height * 0.25 }));
+  const zoom = (await until(() => document.querySelector("[data-zoom]"), 5000, "the zoom tool added no zoom (right after the click: " + pressedNow + ", 100 ms later: " + pressedLater + ", zoom tool pressed: " + document.querySelector("button[aria-label=Zoom]").getAttribute("aria-pressed") + ", stage: " + stage.className + ", board selected: " + original.querySelector("button[aria-label^='Select']").getAttribute("aria-pressed") + ", log: " + [...document.querySelectorAll("[data-entry] p")].slice(-2).map((p) => p.textContent).join(" | ") + ")")).textContent;
+  key("Escape");
+  const after = await exportSelected("full");
+
+  document.querySelector("button[aria-label='New board']").click();
+  (await until(() => document.querySelector("[role=menu] [data-aspect='9:16']"), 3000, "the menu has no 9:16 version")).click();
+  const vertical = await until(() => [...document.querySelectorAll("[data-board]")].find((b) => b !== original && b.dataset.board), 5000, "no 9:16 board appeared");
+  await sleep(200);
+  const box = vertical.querySelector("[data-stage]");
+  const tall = box.clientHeight > box.clientWidth * 1.5 ? true : box.clientWidth + "×" + box.clientHeight + " " + vertical.dataset.board + " " + vertical.querySelector("button[aria-label^='Select']").getAttribute("style");
+  const vr = box.getBoundingClientRect();
+  const at = (dx) => ({ bubbles: true, pointerId: 1, clientX: vr.left + vr.width / 2 + dx, clientY: vr.top + vr.height / 2 });
+  box.dispatchEvent(new PointerEvent("pointerdown", at(0)));
+  box.dispatchEvent(new PointerEvent("pointermove", at(30)));
+  box.dispatchEvent(new PointerEvent("pointermove", at(60)));
+  box.dispatchEvent(new PointerEvent("pointerup", at(60)));
+  box.dispatchEvent(new MouseEvent("click", at(60)));
+  await sleep(300);
+  const version = await exportSelected("720p");
+  return { before, after, zoom, version, drag: true, tall };
+`
+
 const EXPORT_CHECK = `
-  const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Export");
-  if (!button || button.disabled) throw new Error("the Export button is " + (button ? "off: " + button.title : "missing"));
-  button.click();
+  const exporting = exportSelected("full");
   await until(() => board().dataset.export === "running", 3000, "the board didn't show the export");
-  const entry = await until(() => [...document.querySelectorAll("[data-entry=eyeoh] p")].map((p) => p.textContent).find((t) => /^(Exported|Couldn't export)/.test(t)), 60000, "the export didn't finish");
+  const entry = await exporting;
   return { entry };
 `

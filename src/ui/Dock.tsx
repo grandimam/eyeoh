@@ -1,4 +1,4 @@
-import { Captions, Pause, Play, SkipBack, SkipForward } from "lucide-react"
+import { Captions, Pause, Play, SkipBack, SkipForward, X } from "lucide-react"
 import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react"
 import { clipStarts, plays } from "../shared/edit"
 import type { VideoIndex, Word } from "../shared/media-index"
@@ -15,6 +15,8 @@ interface DockProps {
   onSelect: (s: WordSelection | null) => void
   onEdit: (kind: "cut" | "restore") => void
   onCaptions: (on: boolean) => void
+  onFraming: (mode: "fill" | "fit") => void
+  onRemoveZoom: (id: string) => void
   onToggle: () => void
   onSeek: (boardMs: number) => void
   onSeekSource: (sourceMs: number) => void
@@ -22,7 +24,7 @@ interface DockProps {
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onToggle, onSeek, onSeekSource }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onFraming, onRemoveZoom, onToggle, onSeek, onSeekSource }: DockProps) {
   const [time, tenths] = formatTimecode(clock.ms)
   const info = board.info
   const index = board.index
@@ -32,6 +34,8 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
   const total = clock.durationMs || info?.durationMs || 0
   const shortened = info && clips && clock.durationMs < info.durationMs - 50
   const words = index?.transcript === "done" ? index.words : []
+  const cut = board.cut
+  const reshaped = !!(cut && info && Math.abs(cut.output.width / cut.output.height - info.width / info.height) > 0.01)
   return (
     <section aria-label={board.video.name} className="flex h-[262px] flex-none border-t border-line bg-panel">
       <div className="flex w-[200px] flex-none flex-col gap-1 border-r border-line p-[18px]">
@@ -77,7 +81,17 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
             <Captions size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
+        {reshaped && cut && (
+          <div role="group" aria-label="Framing" className="mt-3 flex w-fit rounded-md bg-raised p-0.5 font-mono text-[11px]">
+            {(["fill", "fit"] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={cut.framing.mode === m} onClick={() => onFraming(m)} className={`h-5 rounded px-2 ${cut.framing.mode === m ? "bg-panel text-fg" : "text-fg3 hover:text-fg2"}`}>
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="mt-auto flex flex-col gap-0.5 font-mono text-[11px] text-fg3">
+          {reshaped && cut?.framing.mode === "fill" && <span>drag the video to move the crop</span>}
           <span>space plays and pauses</span>
           {words.length > 0 && <span>⌫ cuts · {undoKey} undoes</span>}
         </div>
@@ -96,6 +110,20 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
               </div>
             )}
             <Filmstrip index={index} clips={clips} source={source} current={shot} onSeekSource={onSeekSource} />
+            {cut && cut.zooms.length > 0 && (
+              <div role="list" aria-label="Zooms" className="flex flex-none flex-wrap gap-1.5 font-mono text-[11px]">
+                {cut.zooms.map((z) => (
+                  <div role="listitem" key={z.id} data-zoom={z.id} className="flex h-6 items-center rounded-md bg-raised text-fg2">
+                    <button type="button" onClick={() => onSeek(z.atMs)} className="h-full pr-1 pl-2 hover:text-fg" title="Play from this zoom">
+                      zoom {formatTimecode(z.atMs)[0]} · {z.scale}×
+                    </button>
+                    <button type="button" aria-label={`Remove the zoom at ${formatTimecode(z.atMs)[0]}`} onClick={() => onRemoveZoom(z.id)} className="grid h-full place-items-center pr-1.5 pl-0.5 text-fg3 hover:text-lava">
+                      <X size={12} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
           </>
         ) : (

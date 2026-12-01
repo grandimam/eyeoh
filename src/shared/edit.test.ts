@@ -72,6 +72,26 @@ describe("keepOnly, captions and audio", () => {
   })
 })
 
+describe("framing and zooms", () => {
+  it("changes only the framing given", () => {
+    const b = applyEdit(whole, { kind: "framing", x: 0.2 }, () => 10_000)
+    expect(b.framing).toEqual({ mode: "fill", x: 0.2, y: 0.5 })
+    expect(applyEdit(b, { kind: "framing", mode: "fit" }, () => 10_000).framing).toEqual({ mode: "fit", x: 0.2, y: 0.5 })
+    expect(applyEdit(b, { kind: "framing", x: 0.2 }, () => 10_000)).toBe(b)
+  })
+
+  it("adds zooms in time order with new ids, and removes them by id", () => {
+    let b = applyEdit(whole, { kind: "add_zoom", atMs: 3000, durationMs: 1500, x: 0.5, y: 0.5, scale: 2 }, () => 10_000)
+    b = applyEdit(b, { kind: "add_zoom", atMs: 1000, durationMs: 1500, x: 0.2, y: 0.2, scale: 1.5 }, () => 10_000)
+    expect(b.zooms.map((z) => [z.id, z.atMs])).toEqual([["z2", 1000], ["z1", 3000]])
+    b = applyEdit(b, { kind: "remove_zoom", id: "z1" }, () => 10_000)
+    expect(b.zooms.map((z) => z.id)).toEqual(["z2"])
+    expect(() => applyEdit(b, { kind: "remove_zoom", id: "z9" }, () => 10_000)).toThrow(/no zoom/)
+    expect(Edit.safeParse({ kind: "add_zoom", atMs: 0, durationMs: 100, x: 0.5, y: 0.5, scale: 2 }).success).toBe(false) // too short
+    expect(Edit.safeParse({ kind: "add_zoom", atMs: 0, durationMs: 1000, x: 0.5, y: 0.5, scale: 9 }).success).toBe(false) // too far
+  })
+})
+
 describe("applyEdit", () => {
   it("checks the range and clamps a restore to the recording", () => {
     expect(() => applyEdit(whole, { kind: "cut", source: "s", inMs: 3000, outMs: 3000 }, () => 10_000)).toThrow(/end after it starts/)

@@ -3,7 +3,7 @@
 // 3) will call the same actions. See docs/design.md, "The AI's actions".
 import { z } from "zod"
 import type { Range, Word } from "./media-index"
-import type { Clip, VideoBoard } from "./project"
+import type { Clip, VideoBoard, Zoom } from "./project"
 
 // A piece shorter than this left between two cuts is dropped: it would only
 // flash on screen.
@@ -28,6 +28,11 @@ export const Edit = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("captions"), enabled: z.boolean() }),
   // audio changes what export does to the sound; a field left out stays.
   z.object({ kind: z.literal("audio"), denoise: z.boolean().optional(), loudnessLufs: z.number().min(-70).max(0).nullable().optional() }),
+  // framing changes how the recording fills a frame of another shape.
+  z.object({ kind: z.literal("framing"), mode: z.enum(["fill", "fit"]).optional(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional() }),
+  // add_zoom moves in on a point for a while, in the board's time.
+  z.object({ kind: z.literal("add_zoom"), atMs: ms, durationMs: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
+  z.object({ kind: z.literal("remove_zoom"), id: z.string().min(1) }),
 ])
 export type Edit = z.infer<typeof Edit>
 
@@ -51,6 +56,22 @@ export function applyEdit(board: VideoBoard, edit: Edit, durationOf: (source: st
       if (edit.loudnessLufs !== undefined) audio.loudnessLufs = edit.loudnessLufs
       const same = audio.denoise === board.audio.denoise && audio.loudnessLufs === board.audio.loudnessLufs
       return same ? board : { ...board, audio }
+    }
+    case "framing": {
+      const framing = { mode: edit.mode ?? board.framing.mode, x: edit.x ?? board.framing.x, y: edit.y ?? board.framing.y }
+      const same = framing.mode === board.framing.mode && framing.x === board.framing.x && framing.y === board.framing.y
+      return same ? board : { ...board, framing }
+    }
+    case "add_zoom": {
+      const ids = new Set(board.zooms.map((z) => z.id))
+      let n = board.zooms.length + 1
+      while (ids.has(`z${n}`)) n++
+      const zoom: Zoom = { id: `z${n}`, atMs: edit.atMs, durationMs: edit.durationMs, x: edit.x, y: edit.y, scale: edit.scale }
+      return { ...board, zooms: [...board.zooms, zoom].sort((a, b) => a.atMs - b.atMs) }
+    }
+    case "remove_zoom": {
+      if (!board.zooms.some((z) => z.id === edit.id)) throw new Error(`there's no zoom "${edit.id}"`)
+      return { ...board, zooms: board.zooms.filter((z) => z.id !== edit.id) }
     }
   }
 }

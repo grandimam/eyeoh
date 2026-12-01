@@ -3,7 +3,8 @@
 // channel names; a test checks they match.
 import type { Edit } from "./edit"
 import type { ImportProgress, VideoIndex } from "./media-index"
-import type { Board, DesignSize, VideoBoard } from "./project"
+import type { ExportPreset } from "./presets"
+import type { Aspect, Board, DesignSize, VideoBoard } from "./project"
 
 export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
@@ -29,6 +30,8 @@ export const IPC = {
   showFile: "eyeoh:file:show",
   // Design boards: add one of a standard size, or remove one.
   newDesign: "eyeoh:design:new",
+  // Another version of a video board in a new shape (9:16, 1:1, 4:5).
+  newVersion: "eyeoh:board:version",
   removeBoard: "eyeoh:board:remove",
   // The AI: whether it's set up, a request about a board, and stopping one.
   // As a request goes, aiProgress says what it's doing and shows the draft.
@@ -153,8 +156,11 @@ export interface EyeohBridge {
   // undo and redo resolve to null when there's nothing to undo or redo.
   undo(): Promise<EditResult | null>
   redo(): Promise<EditResult | null>
-  // exportBoard renders a board; onExportProgress follows it.
-  exportBoard(boardId: string): Promise<Exported>
+  // exportBoard renders a board, a video in one of the presets;
+  // onExportProgress follows it.
+  exportBoard(boardId: string, preset?: ExportPreset): Promise<Exported>
+  // newVersion adds another version of a video board in a new shape.
+  newVersion(boardId: string, aspect: Aspect): Promise<EditResult>
   // newDesign adds a design board of a standard size, starting a project if
   // there isn't one.
   newDesign(size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }>

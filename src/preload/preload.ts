@@ -5,7 +5,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 import type { Edit } from "../shared/edit"
 import type { AiProgressEvent, AiStatus, AskContext, AskResult, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedVideo, ImportProgressEvent, OpenedVideo, ProbeResult } from "../shared/ipc"
-import type { DesignSize } from "../shared/project"
+import type { ExportPreset } from "../shared/presets"
+import type { Aspect, DesignSize } from "../shared/project"
 
 function arg(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -34,7 +35,8 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     edit: (boardId: string, edit: Edit, label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:project:edit", String(boardId), edit, String(label)),
     undo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:undo"),
     redo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:redo"),
-    exportBoard: (boardId: string): Promise<Exported> => ipcRenderer.invoke("eyeoh:board:export", String(boardId)),
+    exportBoard: (boardId: string, preset?: ExportPreset): Promise<Exported> => ipcRenderer.invoke("eyeoh:board:export", String(boardId), preset === undefined ? undefined : String(preset)),
+    newVersion: (boardId: string, aspect: Aspect): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:version", String(boardId), String(aspect)),
     newDesign: (size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }> => ipcRenderer.invoke("eyeoh:design:new", String(size)),
     removeBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:remove", String(boardId)),
     onExportProgress: (listener: (e: ExportProgressEvent) => void) => {

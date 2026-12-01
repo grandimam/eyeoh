@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
 import type { AiStatus, EditResult, OpenedVideo } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
-import { boardDurationMs, type Board as ProjectBoard, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
-import { CanvasView } from "./CanvasView"
+import { encodeFor, EXPORT_PRESETS, type ExportPreset } from "../shared/presets"
+import { boardDurationMs, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
+import { CanvasView, type Tool } from "./CanvasView"
 import { Chat } from "./Chat"
 import { DesignDock } from "./DesignDock"
 import { Dock } from "./Dock"
@@ -29,6 +30,7 @@ export function App() {
   const [working, setWorking] = useState<{ boardId: string; step: string } | null>(null)
   const [designs, setDesigns] = useState<DesignBoard[]>([])
   const [designExport, setDesignExport] = useState<{ id: string; at: number } | null>(null)
+  const [tool, setTool] = useState<Tool>("select")
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -178,7 +180,19 @@ export function App() {
   const showBoards = useCallback((changed: ProjectBoard[], removed: string[]) => {
     const videos = changed.filter((b): b is VideoBoard => b.kind === "video")
     const made = changed.filter((b): b is DesignBoard => b.kind === "design")
-    if (videos.length > 0) setBoards((bs) => bs.map((b) => ({ ...b, cut: videos.find((v) => v.id === b.cut?.id) ?? b.cut })))
+    if (videos.length > 0 || removed.length > 0) {
+      setBoards((bs) => {
+        let out = bs.filter((b) => !b.cut || !removed.includes(b.cut.id)).map((b) => ({ ...b, cut: videos.find((v) => v.id === b.cut?.id) ?? b.cut }))
+        // A video board that's new here is another version of a recording
+        // that's open: it shares that board's video and index.
+        for (const v of videos) {
+          if (out.some((b) => b.cut?.id === v.id)) continue
+          const parent = out.find((b) => b.sourceId && v.clips.some((c) => c.source === b.sourceId))
+          if (parent) out = [...out, { ...parent, id: v.id, cut: v, exporting: undefined }]
+        }
+        return out
+      })
+    }
     if (made.length > 0 || removed.length > 0) {
       setDesigns((list) => {
         let out = list.filter((d) => !removed.includes(d.id))
@@ -288,6 +302,100 @@ export function App() {
     [bridge, working, applied, note],
   )
 
+  const newVersion = useCallback(
+    async (aspect: Aspect) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        const r = await bridge.newVersion(sel.cut.id, aspect)
+        applied(r)
+        const made = r.boards[0]
+        if (made) {
+          setSelected(made.id)
+          setSelection(null)
+          note({ who: "you", text: `Made ${made.name}.` })
+        }
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't make the version.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
+  )
+
+  // reframe moves a fill's crop, from a drag on the stage.
+  const reframe = useCallback(
+    async (boardId: string, x: number, y: number) => {
+      if (!bridge || working) return
+      try {
+        const r = await bridge.edit(boardId, { kind: "framing", x, y }, "move the crop")
+        if (r.changed) applied(r)
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't move the crop.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, applied, note],
+  )
+
+  const setFraming = useCallback(
+    async (mode: "fill" | "fit") => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        const r = await bridge.edit(sel.cut.id, { kind: "framing", mode }, mode === "fill" ? "fill the frame" : "fit the whole picture")
+        if (!r.changed) return
+        applied(r)
+        note({ who: "you", text: mode === "fill" ? "Filled the frame." : "Fitted the whole picture." })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't change the framing.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
+  )
+
+  // zoomAt adds a zoom on a point of the recording, at the playhead, from a
+  // click with the zoom tool.
+  const zoomAt = useCallback(
+    async (boardId: string, x: number, y: number) => {
+      const uiBoard = boards.find((b) => b.cut?.id === boardId)
+      if (!bridge || !uiBoard || working) return
+      const at = players.current.get(uiBoard.id)?.state().boardMs ?? 0
+      try {
+        const r = await bridge.edit(boardId, { kind: "add_zoom", atMs: Math.max(0, Math.round(at)), durationMs: 2000, x, y, scale: 2 }, "zoom in")
+        if (!r.changed) return
+        applied(r)
+        note({ who: "you", text: `Zoomed in at ${formatTimecode(at)[0]}.`, detail: "2× for 2 s" })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't add the zoom.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, boards, working, applied, note],
+  )
+
+  const removeZoom = useCallback(
+    async (id: string) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        const r = await bridge.edit(sel.cut.id, { kind: "remove_zoom", id }, "remove a zoom")
+        if (r.changed) applied(r)
+        note({ who: "you", text: "Removed a zoom." })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't remove the zoom.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
+  )
+
+  const removeVersion = useCallback(
+    async (b: VideoBoard) => {
+      if (!bridge || working) return
+      try {
+        applied(await bridge.removeBoard(b.id))
+        note({ who: "you", text: `Removed ${b.name}.` })
+      } catch (e) {
+        note({ who: "eyeoh", text: `Couldn't remove ${b.name}.`, detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, applied, note],
+  )
+
   const removeDesign = useCallback(
     async (d: DesignBoard) => {
       if (!bridge || working) return
@@ -322,7 +430,7 @@ export function App() {
     [bridge, working, applied, note],
   )
 
-  const exportBoard = useCallback(async () => {
+  const exportBoard = useCallback(async (preset: ExportPreset = "full") => {
     if (bridge && selDesign && !designExport) {
       const d = selDesign
       setDesignExport({ id: d.id, at: 0 })
@@ -340,8 +448,8 @@ export function App() {
     const { id, cut } = sel
     update(id, { exporting: 0 })
     try {
-      const r = await bridge.exportBoard(cut.id)
-      note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${formatTimecode(r.durationMs).join("")} · ${cut.output.width}×${cut.output.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
+      const r = await bridge.exportBoard(cut.id, preset)
+      note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${formatTimecode(r.durationMs).join("")} · ${r.width}×${r.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
     } catch (e) {
       note({ who: "eyeoh", text: `Couldn't export ${cut.name}.`, detail: cleanError(e), problem: true })
     } finally {
@@ -372,13 +480,18 @@ export function App() {
       } else if ((e.key === "Backspace" || e.key === "Delete") && selDesign) {
         e.preventDefault()
         void removeDesign(selDesign)
+      } else if ((e.key === "Backspace" || e.key === "Delete") && sel?.cut && sel.id !== sel.video.path && !selection) {
+        // A version (not the board the recording opened as) can be removed.
+        e.preventDefault()
+        void removeVersion(sel.cut)
       } else if (e.key === "Escape") {
         setSelection(null)
+        setTool("select")
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggle, history, editWords, removeDesign, selection, sel, selDesign])
+  }, [toggle, history, editWords, removeDesign, removeVersion, selection, sel, selDesign])
 
   const registerPlayer = useCallback((id: string, p: CutPlayer | null) => {
     if (p) players.current.set(id, p)
@@ -398,7 +511,16 @@ export function App() {
   else if (sel?.cut && sel.cut.clips.length === 0) exportState = { why: "every part is cut" }
   else if (sel?.cut && sel.exporting !== undefined) exportState = { progress: sel.exporting }
   else if (sel?.cut && working?.boardId === sel.cut.id) exportState = { why: "the AI is working" }
-  else if (sel?.cut) exportState = { ready: true }
+  else if (sel?.cut) {
+    const cut = sel.cut
+    // The presets that make a different file: full size always, the rest
+    // only when they'd be smaller.
+    const presets = (Object.keys(EXPORT_PRESETS) as ExportPreset[])
+      .map((id) => ({ id, label: EXPORT_PRESETS[id].label, size: encodeFor(cut.output, id) }))
+      .filter((p, i, all) => p.id === "full" || p.id === "small" || p.size.width < all[0]!.size.width)
+      .map((p) => ({ id: p.id, label: p.label, detail: `${p.size.width}×${p.size.height}` }))
+    exportState = { ready: true, presets }
+  }
   return (
     <div className="flex h-full flex-col">
       <TopBar
@@ -406,7 +528,7 @@ export function App() {
         place={project ? `saved · ${project.displayDir}` : "not saved yet"}
         onOpen={onOpen}
         exportState={exportState}
-        onExport={() => void exportBoard()}
+        onExport={(preset) => void exportBoard(preset)}
         theme={theme}
         onTheme={(t) => {
           applyTheme(t)
@@ -433,6 +555,11 @@ export function App() {
             onSelect={select}
             onOpen={onOpen}
             onNewDesign={bridge ? (size) => void newDesign(size) : undefined}
+            onNewVersion={bridge && sel?.cut ? (aspect) => void newVersion(aspect) : undefined}
+            tool={tool}
+            onTool={setTool}
+            onReframe={(id, x, y) => void reframe(id, x, y)}
+            onZoomAt={(id, x, y) => void zoomAt(id, x, y)}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
@@ -446,6 +573,8 @@ export function App() {
               onSelect={setSelection}
               onEdit={(kind) => void editWords(kind)}
               onCaptions={(on) => void setCaptions(on)}
+              onFraming={(mode) => void setFraming(mode)}
+              onRemoveZoom={(id) => void removeZoom(id)}
               onToggle={toggle}
               onSeek={seek}
               onSeekSource={seekSource}

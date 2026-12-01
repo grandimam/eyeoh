@@ -1,0 +1,27 @@
+// Export presets: how big and how good the file is. Everything is drawn at
+// the board's own size and scaled at the very end, so captions and cards
+// keep their places in every preset.
+export const EXPORT_PRESETS = {
+  full: { label: "Full size", shortSide: Infinity, crf: 19, audioKbps: 192 },
+  "1080p": { label: "1080p", shortSide: 1080, crf: 20, audioKbps: 192 },
+  "720p": { label: "720p", shortSide: 720, crf: 21, audioKbps: 160 },
+  small: { label: "Small file", shortSide: 720, crf: 27, audioKbps: 96 },
+} as const
+export type ExportPreset = keyof typeof EXPORT_PRESETS
+
+export interface Encode {
+  width: number
+  height: number
+  crf: number // x264's quality: lower is better and bigger
+  audioKbps: number
+}
+
+// encodeFor is the file's size and quality for a board's output in a preset:
+// the short side at most the preset's, never larger than the board, even.
+export function encodeFor(output: { width: number; height: number }, preset: ExportPreset): Encode {
+  const p = EXPORT_PRESETS[preset]
+  const short = Math.min(output.width, output.height)
+  const k = Math.min(1, p.shortSide / short)
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
+  return { width: even(output.width * k), height: even(output.height * k), crf: p.crf, audioKbps: p.audioKbps }
+}

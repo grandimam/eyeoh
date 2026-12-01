@@ -1,7 +1,8 @@
-import { Frame, Hand, MessageCircle, MousePointer, Type, type LucideIcon } from "lucide-react"
+import { Frame, Hand, MessageCircle, MousePointer, Type, ZoomIn, type LucideIcon } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { cameraAt, type CameraSetup } from "../shared/camera"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
-import { boardDurationMs, DESIGN_SIZES, type Clip, type DesignBoard, type DesignSize, type Layer, type Output } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
 import { HtmlFrame } from "./HtmlFrame"
 import { aspectLabel, formatTimecode } from "./format"
@@ -17,13 +18,21 @@ interface CanvasProps {
   onSelect: (id: string) => void
   onOpen?: () => void
   onNewDesign?: (size: DesignSize) => void
+  onNewVersion?: (aspect: Aspect) => void // of the selected video board
+  tool: Tool
+  onTool: (tool: Tool) => void
+  onReframe: (boardId: string, x: number, y: number) => void
+  onZoomAt: (boardId: string, x: number, y: number) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
 
 // The canvas: every board in the project, side by side. Pan, zoom and the
 // other tools come later; for now boards flow left to right.
-export function CanvasView({ boards, designs, designExport, selected, onSelect, onOpen, onNewDesign, onPlayer, onPlaybackError }: CanvasProps) {
+export type Tool = "select" | "zoom"
+
+export function CanvasView({ boards, designs, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, onPlayer, onPlaybackError }: CanvasProps) {
+  const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
   return (
     <section aria-label="Canvas" className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
       <div className="absolute inset-0 overflow-auto">
@@ -32,7 +41,17 @@ export function CanvasView({ boards, designs, designExport, selected, onSelect, 
         ) : (
           <div className="flex flex-wrap items-start gap-x-10 gap-y-12 py-[30px] pr-10 pl-[84px]">
             {boards.map((b) => (
-              <VideoBoard key={b.id} board={b} selected={b.id === selected} onSelect={() => onSelect(b.id)} onPlayer={(p) => onPlayer(b.id, p)} onPlaybackError={() => onPlaybackError(b.id)} />
+              <VideoBoard
+                key={b.id}
+                board={b}
+                selected={b.id === selected}
+                tool={tool}
+                onSelect={() => onSelect(b.id)}
+                onReframe={(x, y) => b.cut && onReframe(b.cut.id, x, y)}
+                onZoomAt={(x, y) => b.cut && onZoomAt(b.cut.id, x, y)}
+                onPlayer={(p) => onPlayer(b.id, p)}
+                onPlaybackError={() => onPlaybackError(b.id)}
+              />
             ))}
             {designs.map((d) => (
               <DesignBoardView key={d.id} design={d} selected={d.id === selected} exporting={designExport?.id === d.id ? designExport.at : undefined} onSelect={() => onSelect(d.id)} />
@@ -40,7 +59,7 @@ export function CanvasView({ boards, designs, designExport, selected, onSelect, 
           </div>
         )}
       </div>
-      <ToolRail onNewDesign={onNewDesign} />
+      <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       <div className="absolute right-3.5 bottom-3 font-mono text-[11px] text-fg3">100%</div>
     </section>
   )
@@ -48,6 +67,7 @@ export function CanvasView({ boards, designs, designExport, selected, onSelect, 
 
 const TOOLS: Array<[string, LucideIcon]> = [
   ["Select", MousePointer],
+  ["Zoom", ZoomIn],
   ["Hand", Hand],
   ["New board", Frame],
   ["Text", Type],
@@ -57,7 +77,15 @@ const TOOLS: Array<[string, LucideIcon]> = [
 // SIZE_LABELS name the sizes in the New board menu.
 const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }
 
-function ToolRail({ onNewDesign }: { onNewDesign?: (size: DesignSize) => void }) {
+interface ToolRailProps {
+  onNewDesign?: (size: DesignSize) => void
+  onNewVersion?: (aspect: Aspect) => void
+  video: { name: string; width: number; height: number } | null // the selected video board
+  tool: Tool
+  onTool: (tool: Tool) => void
+}
+
+function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailProps) {
   const [menu, setMenu] = useState(false)
   useEffect(() => {
     if (!menu) return
@@ -83,6 +111,30 @@ function ToolRail({ onNewDesign }: { onNewDesign?: (size: DesignSize) => void })
             </button>
             {menu && (
               <div role="menu" aria-label="New board" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[190px] flex-col rounded-lg border border-line bg-panel p-1">
+                {video && onNewVersion && (
+                  <>
+                    <div className="truncate px-2.5 pt-1.5 pb-1 font-mono text-[11px] text-fg3">versions of {video.name}</div>
+                    {(Object.keys(ASPECTS) as Aspect[])
+                      .filter((a) => Math.abs(ASPECTS[a].width / ASPECTS[a].height - video.width / video.height) > 0.01)
+                      .map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          role="menuitem"
+                          data-aspect={a}
+                          onClick={() => {
+                            setMenu(false)
+                            onNewVersion(a)
+                          }}
+                          className="flex h-8 items-center justify-between rounded-md px-2.5 text-left text-[13px] text-fg hover:bg-raised"
+                        >
+                          {a === "9:16" ? "Vertical" : a === "1:1" ? "Square" : a === "4:5" ? "Portrait" : "Wide"}
+                          <span className="font-mono text-[11px] text-fg3">{a}</span>
+                        </button>
+                      ))}
+                    <div className="px-2.5 pt-2 pb-1 font-mono text-[11px] text-fg3">designs</div>
+                  </>
+                )}
                 {(Object.keys(DESIGN_SIZES) as DesignSize[]).map((size) => (
                   <button
                     key={size}
@@ -104,6 +156,18 @@ function ToolRail({ onNewDesign }: { onNewDesign?: (size: DesignSize) => void })
               </div>
             )}
           </div>
+        ) : label === "Select" || label === "Zoom" ? (
+          <button
+            key={label}
+            type="button"
+            aria-label={label}
+            aria-pressed={tool === (label === "Select" ? "select" : "zoom")}
+            title={label === "Zoom" ? "Zoom: click the video where it should zoom in" : label}
+            onClick={() => onTool(label === "Select" ? "select" : "zoom")}
+            className={`grid size-8 place-items-center rounded-md ${tool === (label === "Select" ? "select" : "zoom") ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg"}`}
+          >
+            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
         ) : i === 0 ? (
           <button key={label} type="button" aria-label={label} aria-pressed="true" className="grid size-8 place-items-center rounded-md bg-sulfur-soft text-sulfur-ink">
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -139,15 +203,22 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
 interface BoardProps {
   board: Board
   selected: boolean
+  tool: Tool
   onSelect: () => void
+  onReframe: (x: number, y: number) => void
+  onZoomAt: (x: number, y: number) => void
   onPlayer: (player: CutPlayer | null) => void
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: BoardProps) {
-  const w = board.info?.width || 16
-  const h = board.info?.height || 9
-  const size = h > w ? { height: 300, aspectRatio: `${w} / ${h}` } : { width: 480, aspectRatio: `${w} / ${h}` }
+function VideoBoard({ board, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
+  // The board takes its output's shape once it has one; the recording's
+  // until then.
+  const w = board.cut?.output.width || board.info?.width || 16
+  const h = board.cut?.output.height || board.info?.height || 9
+  // An explicit width and height: the column would stretch a frame sized by
+  // aspect-ratio to the width of its label.
+  const size = h > w ? { width: Math.round((300 * w) / h), height: 300 } : { width: 480, height: Math.round((480 * h) / w) }
   const state = board.importing ? "running" : board.index ? "done" : board.importError ? "failed" : "none"
   const duration = board.cut ? boardDurationMs(board.cut) : board.info?.durationMs
   let meta = board.error && !board.info ? "can't read" : "reading…"
@@ -161,8 +232,13 @@ function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: Bo
   const words = board.index?.transcript === "done" ? board.index.words : null
   const captions = useMemo(() => (board.cut?.captions.enabled && words && board.sourceId ? captionLines(words, board.cut.clips, board.sourceId) : null), [board.cut, words, board.sourceId])
   const ref = useInView(selected)
+  const cut = board.cut
+  const camera = useMemo<CameraSetup | null>(
+    () => (cut && board.info ? { framing: cut.framing, zooms: cut.zooms, source: { width: board.info.width, height: board.info.height }, output: { width: cut.output.width, height: cut.output.height } } : null),
+    [cut, board.info],
+  )
   return (
-    <div ref={ref} data-board data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
+    <div ref={ref} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
       <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
         <span className={selected ? "text-sulfur-ink" : "text-fg2"}>{board.cut?.name ?? stem(board.video.name)}</span>
         <span className={board.importError ? "text-lava" : "text-fg3"}>{meta}</span>
@@ -180,7 +256,19 @@ function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: Bo
         style={size}
         className={`relative overflow-hidden rounded-[3px] bg-black ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
       >
-        <Stage src={board.index?.proxy ?? board.video.url} clips={board.cut?.clips ?? null} captions={captions} layers={board.cut?.layers ?? []} output={board.cut?.output ?? null} onPlayer={onPlayer} onPlaybackError={onPlaybackError} />
+        <Stage
+          src={board.index?.proxy ?? board.video.url}
+          clips={board.cut?.clips ?? null}
+          captions={captions}
+          layers={board.cut?.layers ?? []}
+          output={board.cut?.output ?? null}
+          camera={camera}
+          interaction={!selected ? "none" : tool === "zoom" ? "zoom" : camera && camera.framing.mode === "fill" && Math.abs(camera.source.width / camera.source.height - camera.output.width / camera.output.height) > 0.01 ? "reframe" : "none"}
+          onReframe={onReframe}
+          onZoomAt={onZoomAt}
+          onPlayer={onPlayer}
+          onPlaybackError={onPlaybackError}
+        />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center font-mono text-[11px] text-fg3">everything is cut</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left font-mono text-[11px] text-lava">{board.error}</span>}
       </button>
@@ -194,16 +282,30 @@ interface StageProps {
   captions: CaptionLine[] | null
   layers: Layer[]
   output: Output | null
+  camera: CameraSetup | null
+  // What pressing on the stage does: drag to move a fill's crop, click to
+  // add a zoom there, or nothing (the board is just selected).
+  interaction: "none" | "reframe" | "zoom"
+  onReframe: (x: number, y: number) => void
+  onZoomAt: (x: number, y: number) => void
   onPlayer: (p: CutPlayer | null) => void
   onPlaybackError: () => void
 }
 
 // Stage plays a board's cut: two video elements of the same file, which the
 // player switches between at each cut, with the captions drawn over them.
-function Stage({ src, clips, captions, layers, output, onPlayer, onPlaybackError }: StageProps) {
+function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError }: StageProps) {
   const a = useRef<HTMLVideoElement | null>(null)
   const b = useRef<HTMLVideoElement | null>(null)
   const player = useRef<CutPlayer | null>(null)
+  const root = useRef<HTMLDivElement | null>(null)
+  const viewport = useRef<HTMLDivElement | null>(null)
+  const lens = useRef<HTMLDivElement | null>(null)
+  // The camera, and while dragging a fill's crop, the framing being dragged.
+  const setup = useRef(camera)
+  setup.current = camera
+  const dragging = useRef<{ x0: number; y0: number; from: Framing; framing: Framing; moved: boolean } | null>(null)
+  const swallowClick = useRef(false)
   const report = useRef(onPlayer)
   report.current = onPlayer
 
@@ -222,14 +324,112 @@ function Stage({ src, clips, captions, layers, output, onPlayer, onPlaybackError
     player.current?.setClips(clips)
   }, [clips])
 
+  // Every frame, put the camera's part of the recording in the frame: the
+  // same rect export uses (shared/camera.ts).
+  useEffect(() => {
+    let frame = 0
+    let last = ""
+    const tick = () => {
+      const c = setup.current
+      const box = root.current
+      if (c && box && viewport.current && lens.current) {
+        const live = dragging.current ? { ...c, framing: dragging.current.framing } : c
+        const r = cameraAt(live, player.current?.state().boardMs ?? 0)
+        const area = contentArea(live, box.clientWidth, box.clientHeight)
+        const lw = area.w / r.w
+        const lh = area.h / r.h
+        const key = `${area.x},${area.y},${area.w},${area.h},${r.x},${r.y},${lw},${lh}`
+        if (key !== last) {
+          last = key
+          Object.assign(viewport.current.style, { left: `${area.x}px`, top: `${area.y}px`, width: `${area.w}px`, height: `${area.h}px` })
+          Object.assign(lens.current.style, { left: `${-r.x * lw}px`, top: `${-r.y * lh}px`, width: `${lw}px`, height: `${lh}px` })
+        }
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  // where turns a point on the stage into a point of the recording, through
+  // the camera as it is now.
+  const where = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
+    const c = setup.current
+    const box = root.current
+    if (!c || !box) return null
+    const b = box.getBoundingClientRect()
+    const area = contentArea(c, b.width, b.height)
+    const u = (e.clientX - b.left - area.x) / area.w
+    const v = (e.clientY - b.top - area.y) / area.h
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null
+    const r = cameraAt(c, player.current?.state().boardMs ?? 0)
+    return { x: r.x + u * r.w, y: r.y + v * r.h }
+  }
+
+  const handlers =
+    interaction === "none"
+      ? {}
+      : {
+          onPointerDown: (e: React.PointerEvent) => {
+            if (interaction !== "reframe" || !setup.current) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            dragging.current = { x0: e.clientX, y0: e.clientY, from: setup.current.framing, framing: setup.current.framing, moved: false }
+          },
+          onPointerMove: (e: React.PointerEvent) => {
+            const d = dragging.current
+            const c = setup.current
+            const box = root.current
+            if (!d || !c || !box) return
+            const dx = e.clientX - d.x0
+            const dy = e.clientY - d.y0
+            if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
+            // Dragging the picture right moves the crop left.
+            const r = cameraAt({ ...c, zooms: [] }, 0)
+            const clamp = (v: number) => Math.min(1, Math.max(0, v))
+            d.framing = { ...d.from, x: clamp(d.from.x - (dx / box.clientWidth) * r.w), y: clamp(d.from.y - (dy / box.clientHeight) * r.h) }
+          },
+          onPointerUp: () => {
+            const d = dragging.current
+            dragging.current = null
+            if (d?.moved) {
+              swallowClick.current = true
+              onReframe(Number(d.framing.x.toFixed(3)), Number(d.framing.y.toFixed(3)))
+            }
+          },
+          onClickCapture: (e: React.MouseEvent) => {
+            if (swallowClick.current) {
+              swallowClick.current = false
+              e.stopPropagation()
+              return
+            }
+            if (interaction === "zoom") {
+              const p = where(e)
+              if (p) onZoomAt(Number(p.x.toFixed(3)), Number(p.y.toFixed(3)))
+            }
+          },
+        }
+
   return (
-    <>
-      <video ref={a} src={src} preload="auto" playsInline onError={onPlaybackError} className="absolute inset-0 size-full object-contain" />
-      <video ref={b} src={src} preload="auto" playsInline className="absolute inset-0 size-full object-contain" />
+    <div ref={root} data-stage className={`absolute inset-0 ${interaction === "zoom" ? "cursor-zoom-in" : interaction === "reframe" ? "cursor-grab active:cursor-grabbing" : ""}`} {...handlers}>
+      <div ref={viewport} className="absolute inset-0 overflow-hidden">
+        <div ref={lens} className="absolute inset-0">
+          <video ref={a} src={src} preload="auto" playsInline onError={onPlaybackError} className={`absolute inset-0 size-full ${camera ? "object-fill" : "object-contain"}`} />
+          <video ref={b} src={src} preload="auto" playsInline className={`absolute inset-0 size-full ${camera ? "object-fill" : "object-contain"}`} />
+        </div>
+      </div>
       {output && layers.length > 0 && <LayerFrames layers={layers} output={output} player={player} />}
       {captions && <CaptionCanvas lines={captions} player={player} />}
-    </>
+    </div>
   )
+}
+
+// contentArea is where the picture goes on a stage of width × height: all
+// of it for fill; for fit, the largest box of the recording's shape, centred.
+function contentArea(c: CameraSetup, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  if (c.framing.mode === "fill") return { x: 0, y: 0, w: width, h: height }
+  const src = c.source.width / c.source.height
+  if (width / height > src) return { x: (width - height * src) / 2, y: 0, w: height * src, h: height }
+  return { x: 0, y: (height - width / src) / 2, w: width, h: width / src }
 }
 
 // CaptionCanvas draws the caption showing at the player's moment, redrawing

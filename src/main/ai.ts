@@ -13,7 +13,7 @@ import Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
 import { applyEdit, wordsRange, type Edit } from "../shared/edit"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
-import { boardDurationMs, DESIGN_SIZES, type Board, type DesignBoard, type Layer, type Source, type VideoBoard } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, versionOf, type Board, type DesignBoard, type Layer, type Source, type VideoBoard } from "../shared/project"
 
 export const OPENROUTER_URL = "https://openrouter.ai/api"
 export const DEFAULT_MODEL = "anthropic/claude-opus-5.5"
@@ -152,6 +152,8 @@ Video boards:
 - Pauses: unless asked otherwise, shorten pauses longer than about 700 ms and keep about 250 ms of each, so the speech still breathes. Never cut into a word.
 - Filler words: um, uh, er, ah, hmm, and "like", "you know", "so" or "I mean" only when they're filler. Repeated words and false starts go only when asked for a tighter cut.
 - A layer covers the whole output frame (its size is given) with a transparent background: place what you draw yourself, in pixels. A title card usually lasts 2 to 3 seconds at the start; an end card the last 3 to 5 seconds, often over a dimmed frame.
+- Versions in other shapes (make_version): a 9:16 version of a screen recording usually fills the frame around where the action is (focus as fractions of the recording, from the top left), or fits the whole recording with bars when everything on screen matters. Layers stay with the board they were made for.
+- Zoom on click: in screen recordings, when the speaker clicks, types or points at something ("click here", "this button"), zoom 1.8 to 2.5 times on it for 1.5 to 3 seconds. Find where it is with look_at; give the point as fractions of the recording's width and height, and times in the cut's time. Don't zoom more than every few seconds.
 
 HTML and CSS, for layers and designs:
 - Scripts never run and nothing loads from the internet: no external fonts, images or links. For a picture from the recording, call grab_frame and use the URL it returns in an <img> or a CSS url().
@@ -185,6 +187,10 @@ const inputs = {
   update_layer: z.object({ id: z.string(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional(), html: markup.optional(), css: markup.optional() }),
   remove_layer: z.object({ id: z.string() }),
   create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup }),
+  make_version: z.object({ aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
+  set_framing: z.object({ mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
+  add_zoom: z.object({ at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
+  remove_zoom: z.object({ id: z.string() }),
   set_design: z.object({ name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
 }
 
@@ -209,11 +215,15 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   remove_layer: { name: "remove_layer", description: "Video: remove a layer by its id.", input_schema: obj({ id: { type: "string" } }, ["id"]) },
   create_design: { name: "create_design", description: "Make a new design board: a still image of HTML and CSS. size picks a standard size (thumbnail 1280×720, post 1080×1080, story 1080×1920, card 1920×1080), or give width and height in pixels.", input_schema: obj({ name: { type: "string" }, size: { type: "string", enum: Object.keys(DESIGN_SIZES) }, width: { type: "integer" }, height: { type: "integer" }, html, css }, ["name", "html", "css"]) },
   set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
+  make_version: { name: "make_version", description: "Video: make another version of this board in a new shape (9:16 for Reels, Shorts and TikTok; 1:1; 4:5; 16:9), with the same cut, captions and sound. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars.", input_schema: obj({ aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }, ["aspect"]) },
+  set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
+  add_zoom: { name: "add_zoom", description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.", input_schema: obj({ at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } }, ["at_ms", "duration_ms", "x", "y", "scale"]) },
+  remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ id: { type: "string" } }, ["id"]) },
 }
 
 // toolsFor lists the actions that make sense for a board.
 function toolsFor(board: Board, hasRecording: boolean): Anthropic.Tool[] {
-  const video: Array<keyof typeof inputs> = ["cut_words", "cut", "restore_words", "restore", "keep_only", "set_captions", "set_audio", "add_layer", "update_layer", "remove_layer", "look_at", "grab_frame", "create_design"]
+  const video: Array<keyof typeof inputs> = ["cut_words", "cut", "restore_words", "restore", "keep_only", "set_captions", "set_audio", "add_layer", "update_layer", "remove_layer", "add_zoom", "remove_zoom", "set_framing", "make_version", "look_at", "grab_frame", "create_design"]
   const design: Array<keyof typeof inputs> = ["set_design", "create_design", ...(hasRecording ? (["look_at", "grab_frame"] as const) : [])]
   return (board.kind === "video" ? video : design).map((n) => TOOL_DEFS[n])
 }
@@ -326,6 +336,30 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const design: DesignBoard = { id: `d${n}`, kind: "design", name: boardName, width, height, html: a.html, css: a.css }
       return put(design, `made ${boardName}`)
     }
+    case "make_version": {
+      const board = needVideo()
+      const a = parse(inputs.make_version, raw)
+      let n = 1
+      while (st.taken.ids.has(`b${n}`) || st.drafts.has(`b${n}`)) n++
+      let name = `${board.name} ${a.aspect}`
+      for (let k = 2; st.taken.names.has(name) || [...st.drafts.values()].some((b) => b.name === name); k++) name = `${board.name} ${a.aspect} ${k}`
+      const v = versionOf(board, `b${n}`, name, a.aspect)
+      return put({ ...v, framing: { mode: a.mode ?? "fill", x: a.focus_x ?? 0.5, y: a.focus_y ?? 0.5 } }, `made ${name}`)
+    }
+    case "set_framing": {
+      const a = parse(inputs.set_framing, raw)
+      return put(edit(needVideo(), { kind: "framing", ...(a.mode ? { mode: a.mode } : {}), ...(a.focus_x !== undefined ? { x: a.focus_x } : {}), ...(a.focus_y !== undefined ? { y: a.focus_y } : {}) }, null), "changed the framing")
+    }
+    case "add_zoom": {
+      const a = parse(inputs.add_zoom, raw)
+      const next = edit(needVideo(), { kind: "add_zoom", atMs: a.at_ms, durationMs: a.duration_ms, x: a.x, y: a.y, scale: a.scale }, null)
+      const added = next.zooms.find((z) => !needVideo().zooms.some((o) => o.id === z.id))
+      return put(next, "added a zoom", added ? `Its id is ${added.id}.` : undefined)
+    }
+    case "remove_zoom": {
+      const { id } = parse(inputs.remove_zoom, raw)
+      return put(edit(needVideo(), { kind: "remove_zoom", id }, null), "removed a zoom")
+    }
     case "set_design": {
       if (target.kind !== "design") throw new Error("set_design works on design boards; the selected board is a video")
       const a = parse(inputs.set_design, raw)
@@ -398,7 +432,9 @@ export function describeBoard(b: VideoBoard, s: Source | null): string {
   const audio = `denoise ${b.audio.denoise ? "on" : "off"}, loudness ${b.audio.loudnessLufs === null ? "as recorded" : `${b.audio.loudnessLufs} LUFS`}`
   const of = s ? ` of the ${secs(s.durationMs)} recording` : ""
   const layers = b.layers.length === 0 ? "No layers." : `Layers (ms of the cut): ${b.layers.map((l) => `${l.id} ${l.atMs}–${l.atMs + l.durationMs} "${textOf(l.html).slice(0, 60)}"`).join("; ")}.`
-  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${layers}`
+  const framing = `Framing: ${b.framing.mode}${b.framing.mode === "fill" ? `, focus (${b.framing.x.toFixed(2)}, ${b.framing.y.toFixed(2)})` : ""}.`
+  const zooms = b.zooms.length === 0 ? "No zooms." : `Zooms (ms of the cut): ${b.zooms.map((z) => `${z.id} ${z.atMs}–${z.atMs + z.durationMs} at (${z.x.toFixed(2)}, ${z.y.toFixed(2)}) ×${z.scale}`).join("; ")}.`
+  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${framing} ${zooms} ${layers}`
 }
 
 export function describeDesign(b: DesignBoard): string {

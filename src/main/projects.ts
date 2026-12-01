@@ -7,7 +7,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
-import { designBoardFor, DESIGN_SIZES, emptyProject, Project, videoBoardFor, type Board, type DesignBoard, type DesignSize, type Source, type VideoBoard } from "../shared/project"
+import { designBoardFor, DESIGN_SIZES, emptyProject, Project, versionOf, videoBoardFor, type Aspect, type Board, type DesignBoard, type DesignSize, type Source, type VideoBoard } from "../shared/project"
 
 // A change, kept for undo and redo: each board it touched, before and after.
 // null means the board wasn't there (made, or removed, by the change).
@@ -130,6 +130,14 @@ export class ProjectStore {
     const s = DESIGN_SIZES[size]
     const board: DesignBoard = designBoardFor(this.newBoardId("d"), this.newBoardName(nameHint || s.name), s.width, s.height)
     return this.apply([{ id: board.id, after: board }], `new ${s.name}`)
+  }
+
+  // addVersion adds another version of a video board in a new shape, such as
+  // a 9:16 cut of the 16:9 one, as a change that can be undone.
+  addVersion(boardId: string, aspect: Aspect): EditResult {
+    const b = this.videoBoard(boardId)
+    const v = versionOf(b, this.newBoardId("b"), this.newBoardName(`${b.name} ${aspect}`), aspect)
+    return this.apply([{ id: v.id, after: v }], `new ${aspect} version`)
   }
 
   // edit makes an edit to a video board and saves the project. label says
