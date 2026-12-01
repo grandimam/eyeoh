@@ -1,8 +1,8 @@
-import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, Ban, Code, Copy, MoveHorizontal, MoveVertical, Trash2 } from "lucide-react"
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, Ban, Copy, MoveHorizontal, MoveVertical, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { DESIGN_FONTS } from "../shared/fonts"
 import { DESIGN_SIZES, type DesignBoard } from "../shared/project"
-import { byPath, firstFamily, label, parseBody, toHex, type StyleProp } from "./design-dom"
+import { byPath, firstFamily, kindOf, KIND_NAMES, label, parseBody, toHex, type StyleProp } from "./design-dom"
 import type { DesignEditor, Edge } from "./DesignSurface"
 
 interface Props {
@@ -16,16 +16,15 @@ export const INSPECTOR_WIDTH = 264
 
 // DesignInspector: a design's properties, floating at the right edge of the
 // canvas while the design is selected. With an element selected: its text,
-// fill, alignment and order. Without: the board's name, size, background
-// and the HTML and CSS it's made of. Every change saves at once, one step
-// to undo.
+// fill, alignment and order. Without: the board's name, size and
+// background. Every change saves at once, one step to undo.
 export function DesignInspector({ design, selected, editor, onBoardChange }: Props) {
   const el = useMemo(() => (selected ? byPath(parseBody(design.html), selected) : null), [design.html, selected])
   return (
     <aside data-inspector aria-label="Inspector" className="absolute top-4 right-4 bottom-24 z-20 flex flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]" style={{ width: INSPECTOR_WIDTH }}>
       <div className="flex flex-none flex-col border-b border-line px-3 py-2.5">
         <div className="truncate text-[12px] font-medium">{el ? label(el) : design.name}</div>
-        <div className="text-[11px] text-fg3">{el ? el.tagName.toLowerCase() : `${design.width}×${design.height} · design`}</div>
+        <div className="text-[11px] text-fg3">{el ? KIND_NAMES[kindOf(el)] : `${design.width}×${design.height} · design`}</div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {selected && editor && el ? <Element key={`${selected}:${design.html.length}`} path={selected} editor={editor} /> : <BoardSettings key={`${design.id}:${design.width}×${design.height}:${design.name}`} design={design} editor={editor} onChange={onBoardChange} />}
@@ -209,7 +208,6 @@ function Element({ path, editor }: { path: string; editor: DesignEditor }) {
 
 // BoardSettings: the design board itself, when no element is selected.
 function BoardSettings({ design, editor, onChange }: { design: DesignBoard; editor: DesignEditor | null; onChange: (change: { name?: string; width?: number; height?: number }, label: string) => void }) {
-  const [code, setCode] = useState(false)
   const [bg, setBg] = useState(() => toHex(editor?.backgroundOf() ?? "") || "#ffffff")
   useEffect(() => setBg(toHex(editor?.backgroundOf() ?? "") || "#ffffff"), [editor, design.html, design.css])
   const size = (w: number, h: number) => (w !== design.width || h !== design.height) && onChange({ width: w, height: h }, `resize the board to ${w}×${h}`)
@@ -249,24 +247,6 @@ function BoardSettings({ design, editor, onChange }: { design: DesignBoard; edit
             }}
           />
         </Field>
-      </Section>
-      <Section title="Made of">
-        <button type="button" aria-expanded={code} onClick={() => setCode((c) => !c)} className="flex h-6 w-fit items-center gap-1.5 rounded-[5px] bg-raised px-2 text-[11.5px] text-fg2 hover:text-fg">
-          <Code size={12} strokeWidth={1.75} aria-hidden="true" />
-          {code ? "Hide the code" : "HTML and CSS"}
-        </button>
-        {code &&
-          (
-            [
-              ["html", design.html],
-              ["css", design.css],
-            ] as const
-          ).map(([label, text]) => (
-            <div key={label} className="flex flex-col gap-1">
-              <span className="text-[11px] text-fg3 uppercase">{label}</span>
-              <pre className="max-h-[220px] overflow-auto rounded-md bg-raised p-2 font-mono text-[11px] leading-[1.5] break-words whitespace-pre-wrap text-fg2">{text || " "}</pre>
-            </div>
-          ))}
       </Section>
       <p className="px-3 pt-1 pb-3 text-[11px] leading-[1.6] text-fg3">
         double-click text to edit

@@ -1,7 +1,9 @@
-import { ChevronDown, ChevronRight, Layers } from "lucide-react"
+import { ChevronDown, ChevronRight, Group, Image, Layers, Square, Type, type LucideIcon } from "lucide-react"
 import { useMemo } from "react"
 import type { DesignBoard } from "../shared/project"
-import { parseBody, tree } from "./design-dom"
+import { parseBody, tree, type LayerKind } from "./design-dom"
+
+const ICONS: Record<LayerKind, LucideIcon> = { text: Type, image: Image, shape: Square, group: Group }
 
 interface Props {
   design: DesignBoard
@@ -39,7 +41,10 @@ export function LayersPanel({ design, selected, open, onOpen, onSelect }: Props)
               className={`flex h-7 flex-none items-center gap-2 truncate pr-3 text-left text-[12px] ${it.path === selected ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg"}`}
               style={{ paddingLeft: 12 + it.depth * 14 }}
             >
-              <span className="text-[10px] text-fg3">{it.tag}</span>
+              {(() => {
+                const Icon = ICONS[it.kind]
+                return <Icon size={12} strokeWidth={1.75} aria-hidden="true" className="flex-none text-fg3" />
+              })()}
               <span className="truncate">{it.label}</span>
             </button>
           ))}

@@ -39,37 +39,43 @@ export interface TreeItem {
   path: string
   depth: number
   label: string
-  tag: string
+  kind: LayerKind
+}
+
+// A layer is text, an image, a shape or a group of layers: what it is to
+// the person working on it, not the markup it's made of.
+export type LayerKind = "text" | "image" | "shape" | "group"
+
+export function kindOf(el: Element): LayerKind {
+  const tag = el.tagName.toLowerCase()
+  if (tag === "img" || tag === "svg" || tag === "picture" || tag === "video" || tag === "canvas") return "image"
+  if (isText(el)) return "text"
+  return el.children.length === 0 ? "shape" : "group"
 }
 
 // tree lists a design's elements for the layers panel, outermost first.
 export function tree(body: HTMLElement, maxDepth = 6): TreeItem[] {
   const out: TreeItem[] = []
   const walk = (el: Element, path: string, depth: number) => {
-    out.push({ path, depth, tag: el.tagName.toLowerCase(), label: label(el) })
+    out.push({ path, depth, kind: kindOf(el), label: label(el) })
     if (depth < maxDepth) Array.from(el.children).forEach((c, i) => walk(c, `${path}.${i}`, depth + 1))
   }
   Array.from(body.children).forEach((c, i) => walk(c, String(i), 0))
   return out
 }
 
-// label names an element in a word or two: its text, or its picture, or its
-// class.
+// label names a layer as a person would: a text layer by its words, the
+// rest by what they are.
 export function label(el: Element): string {
-  const tag = el.tagName.toLowerCase()
-  if (tag === "img") return "image"
-  const own = Array.from(el.childNodes)
-    .filter((n) => n.nodeType === 3)
-    .map((n) => n.textContent ?? "")
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (own) return `“${own.length > 28 ? `${own.slice(0, 28)}…` : own}”`
-  const cls = el.getAttribute("class")?.trim().split(/\s+/)[0]
-  if (cls) return `.${cls}`
-  // An empty box is a shape: what the shape tool draws.
-  return tag === "div" && el.children.length === 0 && !(el.textContent ?? "").trim() ? "shape" : tag
+  const kind = kindOf(el)
+  if (kind === "text") {
+    const words = (el.textContent ?? "").replace(/\s+/g, " ").trim()
+    return words.length > 32 ? `${words.slice(0, 32)}…` : words
+  }
+  return kind === "image" ? "Image" : kind === "shape" ? "Shape" : "Group"
 }
+
+export const KIND_NAMES: Record<LayerKind, string> = { text: "Text", image: "Image", shape: "Shape", group: "Group" }
 
 // parseBody parses a design's HTML the way its frame does.
 export function parseBody(html: string): HTMLElement {

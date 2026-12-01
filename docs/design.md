@@ -308,9 +308,10 @@ inspector, at the canvas's right edge, shows the selected element in
 sections: text (font, size, weight, line height, letter spacing, colour,
 alignment), fill (colour, corner radius, opacity), align to the board, and
 arrange (forward, back, duplicate, delete). With nothing selected in the
-design, it shows the board: its name, size (or a standard one), background,
-and its HTML and CSS. The scale the design is shown at is at the bottom
-left. ⌘D duplicates the selected element,
+design, it shows the board: its name, size (or a standard one) and
+background. Never the markup: layers are text, images, shapes and groups,
+named by their words or what they are, not by tags. The scale the design is shown
+at is at the bottom left. ⌘D duplicates the selected element,
 or the board when nothing is; ⌘C and ⌘V copy and paste elements, between
 designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
