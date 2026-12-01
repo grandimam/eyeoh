@@ -2,18 +2,23 @@ import { Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type Lu
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Page } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
+import { PagePicker } from "./PagePicker"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
 import { CutPlayer } from "./player"
 import { stem, type Board } from "./types"
 
 interface CanvasProps {
-  boards: Board[]
+  boards: Board[] // the ones on the page
   designs: DesignBoard[]
+  pages: Page[]
+  page: string | null
+  onPage: (id: string) => void
+  onPageAction: (what: "new" | "rename" | "remove" | "move", a?: string, b?: string) => void
   designExport: { id: string; at: number } | null
   selected: string | null
   onSelect: (id: string) => void
@@ -37,15 +42,17 @@ interface CanvasProps {
 // other tools come later; for now boards flow left to right.
 export type Tool = "select" | "zoom" | "text" | "shape"
 
-export function CanvasView({ boards, designs, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onPlayer, onPlaybackError }: CanvasProps) {
   const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
+  const selectedDesign = designs.find((d) => d.id === selected) ?? null
+  const movable = selectedVideo ? { id: selectedVideo.id, name: selectedVideo.name } : selectedDesign ? { id: selectedDesign.id, name: selectedDesign.name } : null
   return (
     <section aria-label="Canvas" className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
       <div className="absolute inset-0 overflow-auto">
         {boards.length === 0 && designs.length === 0 ? (
           <Empty onOpen={onOpen} />
         ) : (
-          <div className="flex flex-wrap items-start gap-x-10 gap-y-12 py-[30px] pr-10 pl-[84px]">
+          <div className="flex flex-wrap items-start gap-x-10 gap-y-12 pt-[64px] pr-10 pb-[30px] pl-[84px]">
             {boards.map((b) => (
               <VideoBoard
                 key={b.id}
@@ -78,6 +85,18 @@ export function CanvasView({ boards, designs, designExport, selected, onSelect, 
           </div>
         )}
       </div>
+      {pages.length > 0 && (
+        <PagePicker
+          pages={pages}
+          page={page}
+          selected={movable}
+          onPage={onPage}
+          onNew={() => onPageAction("new")}
+          onRename={(id, name) => onPageAction("rename", id, name)}
+          onRemove={(id) => onPageAction("remove", id)}
+          onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)}
+        />
+      )}
       <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       <div className="absolute right-3.5 bottom-3 font-mono text-[11px] text-fg3">100%</div>
     </section>
@@ -126,7 +145,7 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
     }
   }, [menu])
   return (
-    <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="absolute top-3.5 left-3.5 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
+    <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="absolute top-[58px] left-3.5 z-10 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
       {TOOLS.map(([label, Icon], i) =>
         label === "New board" && onNewDesign ? (
           <div key={label} data-new-board className="relative">

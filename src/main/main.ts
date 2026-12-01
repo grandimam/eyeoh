@@ -215,6 +215,7 @@ function start() {
       project: { name: projects.project!.name, dir, displayDir: tildify(dir) },
       sourceId,
       board: projects.videoBoard(boardId),
+      pages: projects.pages,
       index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) },
     }
   })
@@ -299,13 +300,39 @@ function start() {
     return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width: encode.width, height: encode.height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
   })
 
-  ipcMain.handle(IPC.newDesign, (e, size: unknown) => {
+  ipcMain.handle(IPC.newDesign, (e, size: unknown, page: unknown) => {
     checkSender(e)
     if (typeof size !== "string" || !(size in DESIGN_SIZES)) throw new Error("there's no such size")
-    const r = store().addDesign(size as DesignSize)
+    const r = store().addDesign(size as DesignSize, typeof page === "string" ? page : undefined)
     const dir = projects!.dir!
     access.allowDir(dir)
     return { ...r, project: { name: projects!.project!.name, dir, displayDir: tildify(dir) } }
+  })
+
+  ipcMain.handle(IPC.newPage, (e, name: unknown): EditResult => {
+    checkSender(e)
+    const r = store().addPage(typeof name === "string" ? name : undefined)
+    access.allowDir(projects!.dir!)
+    return r
+  })
+
+  ipcMain.handle(IPC.renamePage, (e, pageId: unknown, name: unknown): EditResult => {
+    checkSender(e)
+    if (typeof pageId !== "string" || typeof name !== "string" || !projects) throw new Error("there's no such page")
+    return projects.renamePage(pageId, name)
+  })
+
+  ipcMain.handle(IPC.removePage, (e, pageId: unknown): EditResult => {
+    checkSender(e)
+    if (typeof pageId !== "string" || !projects) throw new Error("there's no such page")
+    return projects.removePage(pageId)
+  })
+
+  ipcMain.handle(IPC.moveBoard, (e, boardId: unknown, pageId: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || typeof pageId !== "string" || !projects) throw new Error("there's no such board")
+    if (asking.has(boardId)) throw new Error("the AI is working on this board")
+    return projects.moveBoard(boardId, pageId)
   })
 
   ipcMain.handle(IPC.newVersion, (e, boardId: unknown, aspect: unknown): EditResult => {
@@ -402,6 +429,9 @@ function start() {
     const playheadMs = typeof ctx.playheadMs === "number" && Number.isFinite(ctx.playheadMs) ? Math.max(0, Math.round(ctx.playheadMs)) : null
     const el = (ctx as { element?: { path?: unknown; html?: unknown } | null }).element
     const element = el && typeof el.path === "string" && typeof el.html === "string" ? { path: el.path.slice(0, 100), html: el.html.slice(0, 4000) } : null
+    const chat = typeof (ctx as { chat?: unknown }).chat === "string" ? String((ctx as { chat: string }).chat).slice(0, 80) : boardId
+    const pageArg = (ctx as { page?: unknown }).page
+    const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
 
     assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
     const controller = new AbortController()
@@ -414,7 +444,7 @@ function start() {
     try {
       const r = await assistant.ask(
         request.slice(0, 4000),
-        { board, recording, selection, playheadMs, element, takenIds: project.boards.map((b) => b.id), takenNames: project.boards.map((b) => b.name) },
+        { board, recording, selection, playheadMs, element, takenIds: project.boards.map((b) => b.id), takenNames: project.boards.map((b) => b.name), pages: project.pages, page },
         {
           step: (step) => send({ step }),
           draft: (boards) => send({ boards }),
@@ -431,10 +461,11 @@ function start() {
           },
           signal: controller.signal,
         },
+        chat,
       )
       // Someone may have edited the board by hand meanwhile; don't undo that.
       if (JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
-      const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: b })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit")
+      const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: b })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit", r.pages ?? undefined)
       // A version the AI made plays the same recording.
       for (const b of result.boards) if (b.kind === "video" && !boardSources.has(b.id) && recording) boardSources.set(b.id, recording.source.id)
       return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd }
@@ -443,6 +474,11 @@ function start() {
     } finally {
       asking.delete(boardId)
     }
+  })
+
+  ipcMain.handle(IPC.forgetChat, (e, chat: unknown) => {
+    checkSender(e)
+    if (typeof chat === "string") assistant?.forget(chat)
   })
 
   ipcMain.handle(IPC.stopAsking, (e, boardId: unknown) => {

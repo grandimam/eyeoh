@@ -5,11 +5,11 @@ import { plays, wordsRange } from "../shared/edit"
 import type { AiStatus, EditResult, OpenedVideo } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
-import { boardDurationMs, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
+import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
 import { CanvasView, type Tool } from "./CanvasView"
 import { byPath, parseBody } from "./design-dom"
 import type { DesignEditor } from "./DesignSurface"
-import { Chat } from "./Chat"
+import { Chat, type ChatSession } from "./Chat"
 import { DesignDock } from "./DesignDock"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
@@ -24,7 +24,15 @@ export function App() {
   const [boards, setBoards] = useState<Board[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [selection, setSelection] = useState<WordSelection | null>(null)
-  const [log, setLog] = useState<LogEntry[]>([])
+  // Chats, as in Claude: each its own conversation with the AI and its own
+  // log of what happened while it was open.
+  const [chats, setChats] = useState<ChatSession[]>(() => [freshChat()])
+  const [chat, setChat] = useState(() => chats[0]!.id)
+  const chatNow = useRef(chat)
+  chatNow.current = chat
+  // The project's pages, and the one on the canvas.
+  const [pages, setPages] = useState<Page[]>([])
+  const [page, setPage] = useState<string | null>(null)
   const [clock, setClock] = useState<Clock>({ ms: 0, sourceMs: 0, playing: false, durationMs: 0 })
   const [project, setProject] = useState<{ name: string; displayDir: string } | null>(null)
   const [ai, setAi] = useState<AiStatus | null>(null)
@@ -43,9 +51,41 @@ export function App() {
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
 
+  // note adds to the open chat's log; the first thing you do names it.
   const note = useCallback((entry: Omit<LogEntry, "id">) => {
-    setLog((l) => [...l, { ...entry, id: nextLogId.current++ }])
+    const id = chatNow.current
+    setChats((cs) =>
+      cs.map((c) =>
+        c.id === id
+          ? { ...c, log: [...c.log, { ...entry, id: nextLogId.current++ }], updatedAt: Date.now(), title: c.title === NEW_CHAT && entry.who === "you" ? titleFrom(entry.text) : c.title }
+          : c,
+      ),
+    )
   }, [])
+
+  const newChat = useCallback(() => {
+    const current = chats.find((c) => c.id === chat)
+    if (current && current.log.length === 0) return // already a new one
+    const c = freshChat()
+    setChats((cs) => [...cs, c])
+    setChat(c.id)
+  }, [chats, chat])
+
+  const removeChat = useCallback(
+    (id: string) => {
+      void bridge?.forgetChat(id)
+      const rest = chats.filter((c) => c.id !== id)
+      if (rest.length === 0) {
+        const c = freshChat()
+        setChats([c])
+        setChat(c.id)
+        return
+      }
+      setChats(rest)
+      if (id === chat) setChat([...rest].sort((a, b) => b.updatedAt - a.updatedAt)[0]!.id)
+    },
+    [bridge, chats, chat],
+  )
 
   const update = useCallback((id: string, change: Partial<Board>) => {
     setBoards((bs) => bs.map((b) => (b.id === id ? { ...b, ...change } : b)))
@@ -60,6 +100,8 @@ export function App() {
       try {
         const r = await bridge.importVideo(video.path)
         setProject(r.project)
+        setPages(r.pages)
+        if (r.board.page) setPage(r.board.page) // the recording's own page
         update(id, { index: r.index, sourceId: r.sourceId, cut: r.board, importing: undefined, error: undefined, importError: undefined })
         note({ who: "eyeoh", text: `Imported ${video.name}.`, detail: summary(r.index) })
         if (r.index.transcript === "unavailable") note({ who: "eyeoh", text: "No transcript for it yet.", detail: r.index.transcriptNote })
@@ -183,6 +225,31 @@ export function App() {
 
   const sel = boards.find((b) => b.id === selected) ?? null
   const selDesign = designs.find((d) => d.id === selected) ?? null
+  const currentPage = page && pages.some((p) => p.id === page) ? page : (pages[0]?.id ?? null)
+
+  // A selected board that leaves the page (moved, or an undo) is let go.
+  useEffect(() => {
+    const b = selDesign ?? sel?.cut
+    if (b && currentPage && pageOf(pages, b) !== currentPage) {
+      setSelected(null)
+      setDesignElement(null)
+    }
+  }, [selDesign, sel, pages, currentPage])
+
+  // showPage puts a page on the canvas, letting go of a board that isn't on it.
+  const showPage = useCallback(
+    (id: string) => {
+      setPage(id)
+      const onIt = (b: { page?: string }) => pageOf(pages, b) === id
+      if (sel?.cut && !onIt(sel.cut)) setSelected(null)
+      if (selDesign && !onIt(selDesign)) setSelected(null)
+      setDesignElement(null)
+      setSelection(null)
+      players.current.forEach((p) => p.pause())
+    },
+    [pages, sel, selDesign],
+  )
+
 
   // showBoards puts changed boards on the canvas: a video board's cut, a
   // design added or changed; and takes removed designs off it.
@@ -212,8 +279,34 @@ export function App() {
     if (removed.length > 0) setSelected((s) => (s && removed.includes(s) ? null : s))
   }, [])
 
-  // applied shows what an edit, an undo or a redo changed.
-  const applied = useCallback((r: EditResult) => showBoards(r.boards, r.removed), [showBoards])
+  // applied shows what an edit, an undo or a redo changed, pages too.
+  const applied = useCallback(
+    (r: EditResult) => {
+      showBoards(r.boards, r.removed)
+      setPages(r.pages)
+      setPage((p) => (p && r.pages.some((x) => x.id === p) ? p : (r.pages[0]?.id ?? null)))
+    },
+    [showBoards],
+  )
+
+  const pageAction = useCallback(
+    async (what: "new" | "rename" | "remove" | "move", a?: string, b?: string) => {
+      if (!bridge || working) return
+      try {
+        const before = new Set(pages.map((p) => p.id))
+        const r = what === "new" ? await bridge.newPage() : what === "rename" ? await bridge.renamePage(a!, b!) : what === "remove" ? await bridge.removePage(a!) : await bridge.moveBoard(a!, b!)
+        applied(r)
+        if (what === "new") {
+          const made = r.pages.find((p) => !before.has(p.id))
+          if (made) showPage(made.id)
+        }
+        if (what === "move") note({ who: "you", text: `Moved it to ${r.pages.find((p) => p.id === b)?.name ?? "another page"}.` })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't change the pages.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, pages, applied, showPage, note],
+  )
 
   // The AI's progress: what it's doing, and the boards as it changes them.
   useEffect(() => {
@@ -275,8 +368,12 @@ export function App() {
       setWorking({ boardId: target.id, step: "reading the board" })
       try {
         const el = selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
-        const r = await bridge.ask(target.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null })
+        const r = await bridge.ask(target.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
         applied(r.result)
+        // Boards it made on another page: go there to see them.
+        const made = r.result.boards.find((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id))
+        const where = made ? pageOf(r.result.pages, made) : null
+        if (where && where !== currentPage) showPage(where)
         setSelection(null)
         note({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
       } catch (e) {
@@ -289,14 +386,14 @@ export function App() {
         setWorking(null)
       }
     },
-    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, applied, note],
+    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, note],
   )
 
   const newDesign = useCallback(
     async (size: DesignSize) => {
       if (!bridge || working) return
       try {
-        const r = await bridge.newDesign(size)
+        const r = await bridge.newDesign(size, currentPage ?? undefined)
         applied(r)
         setProject(r.project)
         const made = r.boards[0]
@@ -309,7 +406,7 @@ export function App() {
         note({ who: "eyeoh", text: "Couldn't make the board.", detail: cleanError(e), problem: true })
       }
     },
-    [bridge, working, applied, note],
+    [bridge, working, currentPage, applied, note],
   )
 
   const newVersion = useCallback(
@@ -619,7 +716,12 @@ export function App() {
       />
       <div className="flex min-h-0 flex-1">
         <Chat
-          log={log}
+          chats={chats}
+          chat={chat}
+          onChat={setChat}
+          onNewChat={newChat}
+          onRemoveChat={removeChat}
+          log={chats.find((c) => c.id === chat)?.log ?? []}
           selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
           canAsk={!!ai?.ready && !!(sel?.cut || selDesign) && !working}
           footer={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
@@ -630,8 +732,12 @@ export function App() {
         />
         <main className="flex min-w-0 flex-1 flex-col">
           <CanvasView
-            boards={boards}
-            designs={designs}
+            boards={boards.filter((b) => !b.cut || !currentPage || pageOf(pages, b.cut) === currentPage)}
+            designs={designs.filter((d) => !currentPage || pageOf(pages, d) === currentPage)}
+            pages={pages}
+            page={currentPage}
+            onPage={showPage}
+            onPageAction={(what, a, b) => void pageAction(what, a, b)}
             designExport={designExport}
             selected={selected}
             onSelect={select}
@@ -674,6 +780,18 @@ export function App() {
       </div>
     </div>
   )
+}
+
+const NEW_CHAT = "New chat"
+
+function freshChat(): ChatSession {
+  return { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title: NEW_CHAT, log: [], updatedAt: Date.now() }
+}
+
+// titleFrom names a chat after the first thing you did in it.
+function titleFrom(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim().replace(/\.$/, "")
+  return t.length > 40 ? `${t.slice(0, 40)}…` : t || NEW_CHAT
 }
 
 // chip says what travels with a request: the selected words, or the board

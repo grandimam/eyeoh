@@ -41,7 +41,11 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     duplicateBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:duplicate", String(boardId)),
     importImage: (file: string): Promise<ImportedImage> => ipcRenderer.invoke("eyeoh:image:import", String(file)),
     pathForFile: (file: File): string => webUtils.getPathForFile(file),
-    newDesign: (size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }> => ipcRenderer.invoke("eyeoh:design:new", String(size)),
+    newDesign: (size: DesignSize, page?: string): Promise<EditResult & { project: ImportedVideo["project"] }> => ipcRenderer.invoke("eyeoh:design:new", String(size), page === undefined ? undefined : String(page)),
+    newPage: (name?: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:page:new", name === undefined ? undefined : String(name)),
+    renamePage: (pageId: string, name: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:page:rename", String(pageId), String(name)),
+    removePage: (pageId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:page:remove", String(pageId)),
+    moveBoard: (boardId: string, pageId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:move", String(boardId), String(pageId)),
     removeBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:remove", String(boardId)),
     onExportProgress: (listener: (e: ExportProgressEvent) => void) => {
       const handler = (_e: IpcRendererEvent, ev: ExportProgressEvent) => listener(ev)
@@ -54,6 +58,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     aiStatus: (): Promise<AiStatus> => ipcRenderer.invoke("eyeoh:ai:status"),
     ask: (boardId: string, request: string, context: AskContext): Promise<AskResult> => ipcRenderer.invoke("eyeoh:ai:ask", String(boardId), String(request), context),
     stopAsking: (boardId: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:stop", String(boardId)),
+    forgetChat: (chat: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:forget", String(chat)),
     onAiProgress: (listener: (e: AiProgressEvent) => void) => {
       const handler = (_e: IpcRendererEvent, ev: AiProgressEvent) => listener(ev)
       ipcRenderer.on("eyeoh:ai:progress", handler)

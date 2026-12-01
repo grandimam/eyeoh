@@ -302,6 +302,20 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
+Pages and chats. A project has pages, as in Figma: the pill at the top left
+of the canvas shows the page you're on, and its menu switches pages, makes,
+renames (double-click, or the pencil) and removes them (the boards move to
+the page before), and moves the selected board to another. Opening a
+recording gives it a page named after it; new boards go on the page you're
+on, versions beside their original; the AI files designs onto a page by name
+("three thumbnails on a new page called Thumbnails"), and the canvas follows.
+Pages are in `project.json` and changes to them undo like any other. The chat
+is separate conversations, as in Claude: the menu at its top lists them,
+newest first, and New chat starts another. Each has its own memory with the
+AI (it's told about a recording the first time a chat touches it) and its
+own log, where what you do by hand while it's open is noted too. A chat is
+named after the first thing you do in it. Chats last for the session for now.
+
 How hand edits are kept: a moved element gets the CSS `translate` property,
 which leaves the design's own layout and transforms alone; restyling writes
 inline styles; text is edited in place. Elements are named by their path, the
@@ -462,6 +476,7 @@ eyeoh.app
 | 5 | Versions in 9:16, 1:1 and 4:5, with fill and fit; zoom on click; export presets | ✅ |
 | · | Design by hand: select, move, retype and restyle elements, layers and properties, bundled fonts, images, duplicate, PNG @2x and JPEG | ✅ |
 | · | Design tools: text and shape tools, resize handles, snapping with guides, align to the board, layer order, copy and paste, the board's name, size and background | ✅ |
+| · | Pages, as in Figma, and separate chats, as in Claude | ✅ |
 | 6 | Versions side by side, and comments pinned to a moment | |
 | · | Later: hosted sharing of exports, generated footage, more tracks | |
 

@@ -4,7 +4,7 @@
 import type { Edit } from "./edit"
 import type { ImportProgress, VideoIndex } from "./media-index"
 import type { DesignExport, ExportPreset } from "./presets"
-import type { Aspect, Board, DesignSize, VideoBoard } from "./project"
+import type { Aspect, Board, DesignSize, Page, VideoBoard } from "./project"
 
 export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
@@ -36,6 +36,11 @@ export const IPC = {
   updateDesign: "eyeoh:design:update",
   // A copy of a board beside it.
   duplicateBoard: "eyeoh:board:duplicate",
+  // Pages: add, rename, remove, and move a board to one.
+  newPage: "eyeoh:page:new",
+  renamePage: "eyeoh:page:rename",
+  removePage: "eyeoh:page:remove",
+  moveBoard: "eyeoh:board:move",
   // An image file dropped on a design: copied into the project.
   importImage: "eyeoh:image:import",
   removeBoard: "eyeoh:board:remove",
@@ -44,6 +49,8 @@ export const IPC = {
   aiStatus: "eyeoh:ai:status",
   ask: "eyeoh:ai:ask",
   stopAsking: "eyeoh:ai:stop",
+  // A chat that's gone: the AI forgets its conversation.
+  forgetChat: "eyeoh:ai:forget",
   aiProgress: "eyeoh:ai:progress",
 } as const
 
@@ -72,6 +79,7 @@ export interface ImportedVideo {
   project: { name: string; dir: string; displayDir: string }
   sourceId: string
   board: VideoBoard
+  pages: Page[] // the project's pages, with the recording's own
   index: VideoIndex
 }
 
@@ -81,6 +89,7 @@ export interface ImportedVideo {
 export interface EditResult {
   boards: Board[]
   removed: string[]
+  pages: Page[] // the project's pages, as they are now
   label: string
   changed: boolean
   canUndo: boolean
@@ -128,6 +137,8 @@ export interface AskContext {
   selection: { first: number; last: number } | null // words in the script
   playheadMs: number | null // in the recording
   element?: { path: string; html: string } | null // selected in a design
+  chat: string // the chat it's asked in: each chat is its own conversation
+  page: string | null // the page on the canvas
 }
 
 // AskResult is a request's outcome. result is the board after it, as one
@@ -191,9 +202,14 @@ export interface EyeohBridge {
   importImage(path: string): Promise<ImportedImage>
   // pathForFile is where a dropped file is on disk.
   pathForFile(file: File): string
-  // newDesign adds a design board of a standard size, starting a project if
-  // there isn't one.
-  newDesign(size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }>
+  // newDesign adds a design board of a standard size to a page, starting a
+  // project if there isn't one.
+  newDesign(size: DesignSize, page?: string): Promise<EditResult & { project: ImportedVideo["project"] }>
+  newPage(name?: string): Promise<EditResult>
+  renamePage(pageId: string, name: string): Promise<EditResult>
+  // removePage moves the page's boards to the page before it.
+  removePage(pageId: string): Promise<EditResult>
+  moveBoard(boardId: string, pageId: string): Promise<EditResult>
   // removeBoard removes a design board, as a change that can be undone.
   removeBoard(boardId: string): Promise<EditResult>
   onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
@@ -203,5 +219,6 @@ export interface EyeohBridge {
   // ask sends a request about a board to the AI; onAiProgress follows it.
   ask(boardId: string, request: string, context: AskContext): Promise<AskResult>
   stopAsking(boardId: string): Promise<void>
+  forgetChat(chat: string): Promise<void>
   onAiProgress(listener: (e: AiProgressEvent) => void): () => void
 }

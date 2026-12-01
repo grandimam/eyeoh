@@ -90,6 +90,15 @@ export const Zoom = z.object({
 })
 export type Zoom = z.infer<typeof Zoom>
 
+// A page: one canvas of boards in the project, like Figma's pages. A board
+// names the page it's on; a board on no page (or a page that's gone) shows
+// on the first.
+export const Page = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(60),
+})
+export type Page = z.infer<typeof Page>
+
 // A video board: one cut of the project, like the 16:9 launch cut or a 9:16
 // teaser.
 export const VideoBoard = z
@@ -104,6 +113,7 @@ export const VideoBoard = z
     audio: Audio,
     framing: Framing.default({ mode: "fill", x: 0.5, y: 0.5 }),
     zooms: z.array(Zoom).default([]),
+    page: z.string().optional(),
   })
   .superRefine((b, ctx) => {
     for (const [what, items] of [["layer", b.layers], ["zoom", b.zooms]] as const) {
@@ -126,6 +136,7 @@ export const DesignBoard = z.object({
   height: z.number().int().min(16).max(8192),
   html: z.string().max(200_000),
   css: z.string().max(200_000),
+  page: z.string().optional(),
 })
 export type DesignBoard = z.infer<typeof DesignBoard>
 
@@ -138,11 +149,13 @@ export const Project = z
     name: z.string().min(1),
     sources: z.array(Source),
     boards: z.array(Board),
+    pages: z.array(Page).default([]),
   })
   .superRefine((p, ctx) => {
     const sources = new Map(p.sources.map((s) => [s.id, s]))
     if (sources.size !== p.sources.length) ctx.addIssue({ code: "custom", path: ["sources"], message: "source ids must be unique" })
     if (new Set(p.boards.map((b) => b.id)).size !== p.boards.length) ctx.addIssue({ code: "custom", path: ["boards"], message: "board ids must be unique" })
+    if (new Set(p.pages.map((pg) => pg.id)).size !== p.pages.length) ctx.addIssue({ code: "custom", path: ["pages"], message: "page ids must be unique" })
     p.boards.forEach((b, bi) =>
       (b.kind === "video" ? b.clips : []).forEach((c, ci) => {
         const s = sources.get(c.source)
@@ -155,7 +168,13 @@ export const Project = z
 export type Project = z.infer<typeof Project>
 
 export function emptyProject(name: string): Project {
-  return { format: PROJECT_FORMAT, name, sources: [], boards: [] }
+  return { format: PROJECT_FORMAT, name, sources: [], boards: [], pages: [] }
+}
+
+// pageOf is the page a board shows on: its own, if that page is there, else
+// the first.
+export function pageOf(pages: Page[], board: { page?: string }): string | null {
+  return board.page && pages.some((p) => p.id === board.page) ? board.page : (pages[0]?.id ?? null)
 }
 
 // videoBoardFor makes a board that plays a whole source as it was recorded.

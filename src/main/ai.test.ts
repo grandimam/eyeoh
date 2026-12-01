@@ -20,6 +20,8 @@ const ctx = (over: Partial<BoardContext> = {}): BoardContext => ({
   playheadMs: null,
   takenIds: ["b1"],
   takenNames: ["demo"],
+  pages: [{ id: "p1", name: "demo" }],
+  page: "p1",
   ...over,
 })
 
@@ -170,7 +172,7 @@ describe("layers and designs", () => {
     ])
     const r = await new Assistant(call, "m").ask("make a thumbnail", ctx(), hooks().h)
     // "demo" is taken by the video board, so the design gets "demo 2"; its id is new.
-    expect(r.boards).toEqual([{ id: "d1", kind: "design", name: "demo 2", width: 1280, height: 720, html: '<img src="eyeoh-media://file/frame-1200.jpg">', css: "img{width:100%}" }])
+    expect(r.boards).toEqual([{ id: "d1", kind: "design", name: "demo 2", width: 1280, height: 720, html: '<img src="eyeoh-media://file/frame-1200.jpg">', css: "img{width:100%}", page: "p1" }])
     const grabbed = (requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[])[0]!
     expect(JSON.stringify(grabbed.content)).toContain("Its URL: eyeoh-media://file/frame-1200.jpg")
   })
@@ -206,6 +208,36 @@ describe("versions and zooms", () => {
     expect(vertical).toMatchObject({ name: "demo 9:16", output: { width: 1080, height: 1920 }, framing: { mode: "fill", x: 0.7, y: 0.5 }, layers: [] })
     expect(vertical.zooms).toHaveLength(1) // made after the zoom, so it has it
     expect(r.actions).toEqual(["added a zoom", "made demo 9:16", "changed the framing"])
+  })
+})
+
+describe("chats and pages", () => {
+  it("keeps each chat's conversation apart, and tells each about the recording once", async () => {
+    const { call, requests } = scripted([
+      { content: [text("one")], stop: "end_turn" },
+      { content: [text("two")], stop: "end_turn" },
+      { content: [text("three")], stop: "end_turn" },
+    ])
+    const a = new Assistant(call, "m")
+    await a.ask("first, in chat A", ctx(), hooks().h, "A")
+    await a.ask("first, in chat B", ctx(), hooks().h, "B")
+    await a.ask("second, in chat A", ctx(), hooks().h, "A")
+    // Chat B starts afresh, with the recording; chat A's second request has
+    // its first in it, and no second copy of the recording.
+    expect(requests[1]!.messages).toHaveLength(1)
+    expect((requests[1]!.messages[0]!.content as Anthropic.TextBlockParam[])[0]!.text).toContain("The recording:")
+    expect(requests[2]!.messages).toHaveLength(3)
+    expect((requests[2]!.messages[2]!.content as Anthropic.TextBlockParam[]).map((b) => b.text).join(" ")).not.toContain("The recording:")
+  })
+
+  it("puts designs on a page by name, making it if it's new", async () => {
+    const { call } = scripted([
+      { content: [tool("t1", "create_design", { name: "A", html: "<p>a</p>", css: "", page: "Thumbnails" }), tool("t2", "create_design", { name: "B", html: "<p>b</p>", css: "", page: "thumbnails" }), tool("t3", "create_design", { name: "C", html: "<p>c</p>", css: "" })], stop: "tool_use" },
+      { content: [text("Made three.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("three thumbnails on a new page", ctx(), hooks().h, "A")
+    expect(r.pages).toEqual([{ id: "p1", name: "demo" }, { id: "p2", name: "Thumbnails" }])
+    expect(r.boards.map((b) => [b.name, b.page])).toEqual([["A", "p2"], ["B", "p2"], ["C", "p1"]])
   })
 })
 

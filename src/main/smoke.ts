@@ -316,6 +316,23 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (problems.length === 0) done.push("added text and a shape with the tools, resized it from a handle, snapped the text to the centre, aligned, reordered, duplicated, copied and pasted, renamed, recoloured and resized the board")
     }
 
+    // 11. Pages and chats.
+    if (problems.length === 0) {
+      const pc = await page<{ first: string; emptyPage: boolean; moved: boolean; renamed: string; back: boolean; undone: boolean; freshChat: boolean; oldLog: boolean; chatsAfterDelete: number }>(PAGES_CHECK)
+      saved = savedProject(projects)
+      if (pc.first !== "smoke test") problems.push(`the recording's page is "${pc.first}", not "smoke test"`)
+      if (!pc.emptyPage) problems.push("a new page wasn't empty")
+      if (!pc.moved) problems.push("moving the design to the new page didn't move it")
+      if (pc.renamed !== "Covers") problems.push(`renaming the page left it "${pc.renamed}"`)
+      if (!pc.back) problems.push("removing the page didn't bring its design back to the first page")
+      if (!pc.undone) problems.push("⌘Z didn't bring the removed page back with its design")
+      if (!saved?.project.pages.some((p) => p.name === "Covers")) problems.push(`project.json's pages are ${JSON.stringify(saved?.project.pages)}`)
+      if (!pc.freshChat) problems.push("a new chat didn't start with an empty log")
+      if (!pc.oldLog) problems.push("switching back didn't show the first chat's log")
+      if (pc.chatsAfterDelete !== 1) problems.push(`after deleting the new chat there are ${pc.chatsAfterDelete} chats`)
+      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; started a new chat, switched back to the first, deleted the new one")
+    }
+
     const shot = process.env.EYEOH_SCREENSHOT
     if (shot && problems.length === 0) {
       await new Promise((r) => setTimeout(r, 400))
@@ -784,6 +801,71 @@ const TOOLS_CHECK = `
   await sleep(400);
   const widthShown = document.querySelector("[data-board-panel] input[aria-label='Board width']").value;
   return { snapped, guide, right, shapeIndex: [before, after], shapes, name: card.querySelector("span").textContent, widthShown };
+`
+
+// Pages from the pill at the top left; chats from the chat panel's menu.
+const PAGES_CHECK = `
+  const pill = () => document.querySelector("button[aria-label=Pages]");
+  const pageName = () => document.querySelector("[data-current-page]").textContent;
+  const open = async () => { if (!document.querySelector("[role=menu][aria-label=Pages]")) pill().click(); return await until(() => document.querySelector("[role=menu][aria-label=Pages]"), 2000, "the pages menu didn't open"); };
+  const first = pageName();
+  // A new page, which is empty; then back.
+  (await open()).querySelector("button[role=menuitem]:not([data-move-to])").click();
+  await until(() => pageName() !== first, 3000, "New page didn't switch pages");
+  await sleep(200);
+  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]");
+  (await open()).querySelector("[data-page=p1]").click();
+  await until(() => pageName() === first, 3000, "couldn't switch back");
+  await sleep(200);
+  // Move the cover design to the new page.
+  const cover = [...document.querySelectorAll("[data-design]")].find((d) => d.querySelector("span").textContent === "cover");
+  cover.querySelector("[role=button]").click();
+  await sleep(150);
+  const target = (await open()).querySelector("[data-move-to]");
+  const to = target.dataset.moveTo;
+  target.click();
+  await sleep(300);
+  const goneHere = ![...document.querySelectorAll("[data-design]")].some((d) => d.querySelector("span").textContent === "cover");
+  (await open()).querySelector("[data-page=" + to + "]").click();
+  await sleep(300);
+  const moved = goneHere && [...document.querySelectorAll("[data-design]")].some((d) => d.querySelector("span").textContent === "cover");
+  // Rename it.
+  const menu = await open();
+  menu.querySelector("[data-page=" + to + "] button[aria-label^=Rename]").click();
+  const input = await until(() => document.querySelector("input[aria-label='Page name']"), 2000, "no rename box");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Covers");
+  input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  await sleep(300);
+  const renamed = pageName();
+  // Remove it: the cover goes back to the first page. Then undo.
+  (await open()).querySelector("[data-page=" + to + "] button[aria-label^=Remove]").click();
+  await until(() => pageName() === first, 3000, "removing the page didn't go back to the first");
+  await sleep(300);
+  const back = [...document.querySelectorAll("[data-design]")].some((d) => d.querySelector("span").textContent === "cover");
+  key("Escape"); key("z", { metaKey: true });
+  await sleep(400);
+  const pagesNow = [...(await open()).querySelectorAll("[data-page]")].map((x) => x.textContent);
+  const undone = pagesNow.some((t) => t.includes("Covers")) && !document.querySelector("[data-design-dock]"); // and the cover, gone back to its page, isn't still selected
+  key("Escape");
+  // Chats: a new one starts empty; the first keeps its log; delete the new one.
+  const titleBefore = document.querySelector("[data-current-chat]").textContent;
+  document.querySelector("button[aria-label='New chat']").click();
+  await sleep(200);
+  const freshChat = document.querySelector("[data-current-chat]").textContent === "New chat" && document.querySelectorAll("[role=log] [data-entry]").length === 0;
+  document.querySelector("button[aria-label=Chats]").click();
+  const first2 = await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((c) => c.textContent.startsWith(titleBefore.slice(0, 10))), 2000, "the first chat isn't in the menu");
+  first2.click();
+  await sleep(200);
+  const oldLog = [...document.querySelectorAll("[role=log] [data-entry] p")].some((p) => /^Exported/.test(p.textContent));
+  document.querySelector("button[aria-label=Chats]").click();
+  const fresh = await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((c) => c.textContent.startsWith("New chat")), 2000, "the new chat isn't in the menu");
+  fresh.querySelector("button[aria-label^=Delete]").click();
+  await sleep(200);
+  if (!document.querySelector("[role=menu][aria-label=Chats]")) document.querySelector("button[aria-label=Chats]").click();
+  await sleep(100);
+  const chatsAfterDelete = document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]").length;
+  key("Escape");
+  return { first, emptyPage, moved, renamed, back, undone, freshChat, oldLog, chatsAfterDelete };
 `
 
 const EXPORT_CHECK = `

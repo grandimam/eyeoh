@@ -149,6 +149,54 @@ describe("ProjectStore", () => {
     expect(read(store.dir!).boards.map((b) => b.id)).toEqual([a.boardId])
   })
 
+  it("gives each recording a page, and puts designs on the page asked for", () => {
+    const store = new ProjectStore(root)
+    const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    const b = store.addVideo(path.join(videos, "teaser.mp4"), info)
+    expect(store.pages).toEqual([{ id: "p1", name: "launch demo" }, { id: "p2", name: "teaser" }])
+    expect(store.board(a.boardId).page).toBe("p1")
+    expect(store.board(b.boardId).page).toBe("p2")
+    expect(store.addDesign("thumbnail", "p2").boards[0]!.page).toBe("p2")
+    expect(store.addDesign("post", "nope").boards[0]!.page).toBe("p1") // the first, for a page that isn't there
+    expect(store.addVersion(b.boardId, "9:16").boards[0]!.page).toBe("p2") // beside its original
+  })
+
+  it("starts a design-first project with a page", () => {
+    const store = new ProjectStore(root)
+    const r = store.addDesign("thumbnail")
+    expect(r.pages).toEqual([{ id: "p1", name: "Page 1" }])
+    expect(r.boards[0]!.page).toBe("p1")
+  })
+
+  it("adds, renames and removes pages, moving boards off a removed one, all undoable", () => {
+    const store = new ProjectStore(root)
+    const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    expect(store.addPage().pages.map((p) => p.name)).toEqual(["launch demo", "Page 2"])
+    expect(store.addPage("Thumbnails").pages.map((p) => p.id)).toEqual(["p1", "p2", "p3"])
+    const d = store.addDesign("thumbnail", "p3").boards[0]!
+    expect(store.renamePage("p3", "  Thumbs  ").pages.find((p) => p.id === "p3")!.name).toBe("Thumbs")
+    expect(store.moveBoard(a.boardId, "p2").boards[0]!.page).toBe("p2")
+    // Remove Thumbs: its design moves to the page before it.
+    const r = store.removePage("p3")
+    expect(r.pages.map((p) => p.id)).toEqual(["p1", "p2"])
+    expect(store.board(d.id).page).toBe("p2")
+    expect(() => store.removePage("nope")).toThrow(/no such page/)
+    // Undo brings the page back, and the design onto it.
+    store.undo()
+    expect(store.pages.map((p) => p.name)).toEqual(["launch demo", "Page 2", "Thumbs"])
+    expect(store.board(d.id).page).toBe("p3")
+    store.undo() // the move
+    store.undo() // the rename
+    expect(store.pages.find((p) => p.id === "p3")!.name).toBe("Thumbnails")
+    expect(read(store.dir!).pages).toEqual(store.pages)
+  })
+
+  it("keeps at least one page", () => {
+    const store = new ProjectStore(root)
+    store.addVideo(path.join(videos, "launch demo.mov"), info)
+    expect(() => store.removePage("p1")).toThrow(/at least one page/)
+  })
+
   it("names exports after the board and never overwrites one", () => {
     const store = new ProjectStore(root)
     store.addVideo(path.join(videos, "launch demo.mov"), info)

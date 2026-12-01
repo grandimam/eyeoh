@@ -14,7 +14,7 @@ import { z } from "zod"
 import { applyEdit, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, versionOf, type Board, type DesignBoard, type Layer, type Source, type VideoBoard } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 
 export const OPENROUTER_URL = "https://openrouter.ai/api"
 export const DEFAULT_MODEL = "anthropic/claude-opus-5.5"
@@ -57,6 +57,8 @@ export interface BoardContext {
   element?: { path: string; html: string } | null // selected in a design
   takenIds: string[] // board ids in the project, so new boards get new ones
   takenNames: string[]
+  pages: Page[] // the project's pages
+  page: string | null // the page on the canvas, where new boards go
 }
 
 export interface AskHooks {
@@ -69,34 +71,44 @@ export interface AskHooks {
 
 export interface AskResult {
   boards: Board[] // every board it changed or made, as drafts
+  pages: Page[] | null // the project's pages, if it added one
   reply: string // what the model said it did
   actions: string[] // what it did, in short: "cut 9 pauses"
   costUsd: number | null // what OpenRouter charged, when it says
 }
 
 export class Assistant {
-  // The conversation so far about each board, so "now tighten it more" works.
+  // Each chat is its own conversation, as in Claude: what was said, and which
+  // recordings it has been told about, so "now tighten it more" works.
   private readonly histories = new Map<string, Anthropic.MessageParam[]>()
+  private readonly told = new Map<string, Set<string>>()
 
   constructor(
     private readonly call: ModelCaller,
     private readonly model: string,
   ) {}
 
-  forget(boardId: string) {
-    this.histories.delete(boardId)
+  forget(chat: string) {
+    this.histories.delete(chat)
+    this.told.delete(chat)
   }
 
-  async ask(request: string, ctx: BoardContext, hooks: AskHooks): Promise<AskResult> {
+  // ask runs a request in a chat: chat names the conversation it belongs to.
+  async ask(request: string, ctx: BoardContext, hooks: AskHooks, chat = ctx.board.id): Promise<AskResult> {
     const target = ctx.board
-    const history = this.histories.get(target.id) ?? []
+    const history = this.histories.get(chat) ?? []
+    const told = new Set(this.told.get(chat))
     const content: Anthropic.ContentBlockParam[] = []
-    if (history.length === 0 && ctx.recording) content.push({ type: "text", text: describeRecording(ctx.recording), cache_control: { type: "ephemeral" } })
+    // The recording's index, the first time this chat is about it.
+    if (ctx.recording && !told.has(ctx.recording.source.id)) {
+      content.push({ type: "text", text: describeRecording(ctx.recording), cache_control: { type: "ephemeral" } })
+      told.add(ctx.recording.source.id)
+    }
     content.push({ type: "text", text: `${describe(target, ctx.recording?.source ?? null)}\n${describeFocus(ctx)}\n\nThe request: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
 
     const drafts = new Map<string, Board>([[target.id, target]])
-    const state: ToolState = { ctx, drafts, target: target.id, hooks, taken: { ids: new Set(ctx.takenIds), names: new Set(ctx.takenNames) } }
+    const state: ToolState = { ctx, drafts, target: target.id, hooks, taken: { ids: new Set(ctx.takenIds), names: new Set(ctx.takenNames) }, pages: [...ctx.pages] }
     const tools = toolsFor(target, ctx.recording !== null)
     const actions: string[] = []
     let cost: number | null = null
@@ -132,8 +144,10 @@ export class Assistant {
       }
       messages.push({ role: "user", content: results })
     }
-    this.histories.set(target.id, messages)
-    return { boards: changedDrafts(drafts, ctx.board), reply: reply || "Done.", actions, costUsd: cost }
+    this.histories.set(chat, messages)
+    this.told.set(chat, told)
+    const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
+    return { boards: changedDrafts(drafts, ctx.board), pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost }
   }
 }
 
@@ -163,6 +177,7 @@ HTML and CSS, for layers and designs:
 - Design with care: one clear message, a strong hierarchy, generous margins, few colours, type large enough to read at a glance. Thumbnails need big, short titles and a face or a striking frame.
 - The person edits designs by hand too: they move elements (the CSS translate property), retype text and change styles inline. Keep their changes unless asked otherwise, and keep the structure simple, so hand edits are easy: absolutely positioned or flex blocks, one element per piece of text.
 - Asked for options, variants or a few directions, make three design boards (create_design) that differ in idea, not just colour: a different layout, type and focus each. Name them for their idea.
+- The project has pages, like Figma's: new boards go on the page the person is looking at, unless they ask for another; create_design takes a page name, and makes the page if it's new.
 - "This" in a design means the element selected in it, when there is one.
 
 Always:
@@ -191,7 +206,7 @@ const inputs = {
   add_layer: z.object({ at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().positive(), html: markup, css: markup }),
   update_layer: z.object({ id: z.string(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional(), html: markup.optional(), css: markup.optional() }),
   remove_layer: z.object({ id: z.string() }),
-  create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup }),
+  create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup, page: z.string().min(1).max(60).optional() }),
   make_version: z.object({ aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
   set_framing: z.object({ mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
   add_zoom: z.object({ at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
@@ -218,7 +233,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   add_layer: { name: "add_layer", description: "Video: draw HTML and CSS over the video for a while, such as a title card or an end card. at_ms and duration_ms are in the cut's time. The layer covers the whole output frame with a transparent background.", input_schema: obj({ at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["at_ms", "duration_ms", "html", "css"]) },
   update_layer: { name: "update_layer", description: "Video: change a layer by its id. Fields left out stay as they are.", input_schema: obj({ id: { type: "string" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["id"]) },
   remove_layer: { name: "remove_layer", description: "Video: remove a layer by its id.", input_schema: obj({ id: { type: "string" } }, ["id"]) },
-  create_design: { name: "create_design", description: "Make a new design board: a still image of HTML and CSS. size picks a standard size (thumbnail 1280×720, post 1080×1080, story 1080×1920, card 1920×1080), or give width and height in pixels.", input_schema: obj({ name: { type: "string" }, size: { type: "string", enum: Object.keys(DESIGN_SIZES) }, width: { type: "integer" }, height: { type: "integer" }, html, css }, ["name", "html", "css"]) },
+  create_design: { name: "create_design", description: "Make a new design board: a still image of HTML and CSS. size picks a standard size (thumbnail 1280×720, post 1080×1080, story 1080×1920, card 1920×1080), or give width and height in pixels. page puts it on the page of that name, made if it's new; without it, the board goes on the page the person is looking at.", input_schema: obj({ name: { type: "string" }, size: { type: "string", enum: Object.keys(DESIGN_SIZES) }, width: { type: "integer" }, height: { type: "integer" }, html, css, page: { type: "string", description: "a page name" } }, ["name", "html", "css"]) },
   set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
   make_version: { name: "make_version", description: "Video: make another version of this board in a new shape (9:16 for Reels, Shorts and TikTok; 1:1; 4:5; 16:9), with the same cut, captions and sound. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars.", input_schema: obj({ aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }, ["aspect"]) },
   set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
@@ -239,6 +254,7 @@ interface ToolState {
   target: string
   hooks: AskHooks
   taken: { ids: Set<string>; names: Set<string> }
+  pages: Page[] // as the request leaves them: create_design can add one
 }
 
 interface ToolResult {
@@ -338,8 +354,21 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       while (st.taken.ids.has(`d${n}`) || st.drafts.has(`d${n}`)) n++
       let boardName = a.name
       for (let k = 2; st.taken.names.has(boardName) || [...st.drafts.values()].some((b) => b.name === boardName); k++) boardName = `${a.name} ${k}`
-      const design: DesignBoard = { id: `d${n}`, kind: "design", name: boardName, width, height, html: a.html, css: a.css }
-      return put(design, `made ${boardName}`)
+      // On the page asked for (made if it's new), else the one on the canvas.
+      let page = st.ctx.page ?? st.pages[0]?.id
+      if (a.page) {
+        const found = st.pages.find((p) => p.name.toLowerCase() === a.page!.trim().toLowerCase())
+        if (found) page = found.id
+        else {
+          let k = 1
+          while (st.pages.some((p) => p.id === `p${k}`)) k++
+          st.pages.push({ id: `p${k}`, name: a.page.trim() })
+          page = `p${k}`
+        }
+      }
+      const design: DesignBoard = { id: `d${n}`, kind: "design", name: boardName, width, height, html: a.html, css: a.css, ...(page ? { page } : {}) }
+      const where = st.pages.find((p) => p.id === page)?.name
+      return put(design, `made ${boardName}`, where ? `It's on the page "${where}".` : undefined)
     }
     case "make_version": {
       const board = needVideo()
@@ -349,7 +378,8 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       let name = `${board.name} ${a.aspect}`
       for (let k = 2; st.taken.names.has(name) || [...st.drafts.values()].some((b) => b.name === name); k++) name = `${board.name} ${a.aspect} ${k}`
       const v = versionOf(board, `b${n}`, name, a.aspect)
-      return put({ ...v, framing: { mode: a.mode ?? "fill", x: a.focus_x ?? 0.5, y: a.focus_y ?? 0.5 } }, `made ${name}`)
+      const page = pageOf(st.pages, board)
+      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", x: a.focus_x ?? 0.5, y: a.focus_y ?? 0.5 } }, `made ${name}`)
     }
     case "set_framing": {
       const a = parse(inputs.set_framing, raw)
@@ -458,6 +488,7 @@ function describeFocus(ctx: BoardContext): string {
     parts.push(`Selected in the script: words ${first}–${last} ("${text.length > 200 ? `${text.slice(0, 200)}…` : text}").`)
   }
   if (ctx.playheadMs !== null && ctx.board.kind === "video") parts.push(`The playhead is at ${ctx.playheadMs} ms of the recording.`)
+  if (ctx.pages.length > 0) parts.push(`Pages: ${ctx.pages.map((p) => `"${p.name}"${p.id === ctx.page ? " (on the canvas now)" : ""}`).join(", ")}.`)
   if (ctx.element && ctx.board.kind === "design") parts.push(`Selected in the design: the element at path ${ctx.element.path} (child indexes from <body>): ${ctx.element.html.length > 800 ? `${ctx.element.html.slice(0, 800)}…` : ctx.element.html}`)
   return parts.join(" ")
 }

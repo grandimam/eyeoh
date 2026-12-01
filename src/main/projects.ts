@@ -7,12 +7,13 @@ import fs from "node:fs"
 import path from "node:path"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
-import { designBoardFor, DESIGN_SIZES, emptyProject, Project, versionOf, videoBoardFor, type Aspect, type Board, type DesignBoard, type DesignSize, type Source, type VideoBoard } from "../shared/project"
+import { designBoardFor, DESIGN_SIZES, emptyProject, pageOf, Project, versionOf, videoBoardFor, type Aspect, type Board, type DesignBoard, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
 
 // A change, kept for undo and redo: each board it touched, before and after.
 // null means the board wasn't there (made, or removed, by the change).
 interface Change {
   boards: Array<{ id: string; before: Board | null; after: Board | null }>
+  pages?: { before: Page[]; after: Page[] }
   label: string
 }
 
@@ -79,10 +80,13 @@ export class ProjectStore {
     for (let n = p.boards.length + 2; p.boards.some((b) => b.id === boardId); n++) boardId = `b${n}`
     let name = stem || "video"
     for (let n = 2; p.boards.some((b) => b.name === name); n++) name = `${stem} ${n}`
+    // The recording gets a page of its own, named after it.
+    const page: Page = { id: this.newPageId(), name: this.newPageName(stem || "video") }
     const next: Project = {
       ...p,
       sources: p.sources.some((s) => s.id === id) ? p.sources : [...p.sources, source],
-      boards: [...p.boards, videoBoardFor(boardId, name, source)],
+      boards: [...p.boards, { ...videoBoardFor(boardId, name, source), page: page.id }],
+      pages: [...p.pages, page],
     }
     this.current!.project = Project.parse(next)
     this.save()
@@ -123,13 +127,77 @@ export class ProjectStore {
     return out
   }
 
-  // addDesign adds a design board of one of the standard sizes, as a change
-  // that can be undone.
-  addDesign(size: DesignSize, nameHint?: string): EditResult {
+  get pages(): Page[] {
+    return this.current?.project.pages ?? []
+  }
+
+  newPageId(): string {
+    const taken = new Set(this.pages.map((p) => p.id))
+    let n = 1
+    while (taken.has(`p${n}`)) n++
+    return `p${n}`
+  }
+
+  newPageName(name: string): string {
+    const taken = new Set(this.pages.map((p) => p.name))
+    let out = name
+    for (let n = 2; taken.has(out); n++) out = `${name} ${n}`
+    return out
+  }
+
+  // pageFor is the page a new board goes on: the one asked for, if it's
+  // there, else the first, else a new "Page 1".
+  private pageFor(pageId?: string): { id: string; pages?: Page[] } {
+    if (pageId && this.pages.some((p) => p.id === pageId)) return { id: pageId }
+    if (this.pages[0]) return { id: this.pages[0].id }
+    const page = { id: this.newPageId(), name: "Page 1" }
+    return { id: page.id, pages: [...this.pages, page] }
+  }
+
+  // addDesign adds a design board of one of the standard sizes to a page, as
+  // a change that can be undone.
+  addDesign(size: DesignSize, pageId?: string): EditResult {
     this.ensure("untitled")
     const s = DESIGN_SIZES[size]
-    const board: DesignBoard = designBoardFor(this.newBoardId("d"), this.newBoardName(nameHint || s.name), s.width, s.height)
-    return this.apply([{ id: board.id, after: board }], `new ${s.name}`)
+    const page = this.pageFor(pageId)
+    const board: DesignBoard = { ...designBoardFor(this.newBoardId("d"), this.newBoardName(s.name), s.width, s.height), page: page.id }
+    return this.apply([{ id: board.id, after: board }], `new ${s.name}`, page.pages)
+  }
+
+  addPage(name?: string): EditResult {
+    this.ensure("untitled")
+    const page = { id: this.newPageId(), name: this.newPageName(name?.trim() || `Page ${this.pages.length + 1}`) }
+    return this.apply([], `new page ${page.name}`, [...this.pages, page])
+  }
+
+  renamePage(pageId: string, name: string): EditResult {
+    const page = this.pages.find((p) => p.id === pageId)
+    if (!page) throw new Error("there's no such page")
+    const clean = name.trim().slice(0, 60)
+    if (!clean || clean === page.name) return this.result([], "rename", false)
+    return this.apply([], `rename ${page.name}`, this.pages.map((p) => (p.id === pageId ? { ...p, name: clean } : p)))
+  }
+
+  // removePage takes a page away; its boards move to the page before it (or
+  // after, for the first), so nothing is lost.
+  removePage(pageId: string): EditResult {
+    const i = this.pages.findIndex((p) => p.id === pageId)
+    if (i < 0) throw new Error("there's no such page")
+    if (this.pages.length === 1) throw new Error("a project needs at least one page")
+    const to = this.pages[i === 0 ? 1 : i - 1]!.id
+    const boards = this.current!.project.boards.filter((b) => pageOf(this.pages, b) === pageId)
+    return this.apply(
+      boards.map((b) => ({ id: b.id, after: { ...b, page: to } })),
+      `remove page ${this.pages[i]!.name}`,
+      this.pages.filter((p) => p.id !== pageId),
+    )
+  }
+
+  moveBoard(boardId: string, pageId: string): EditResult {
+    const b = this.board(boardId)
+    const page = this.pages.find((p) => p.id === pageId)
+    if (!page) throw new Error("there's no such page")
+    return this.apply([{ id: boardId, after: { ...b, page: pageId } }], `move ${b.name} to ${page.name}`)
   }
 
   // duplicate adds a copy of a board beside it: a variant to try something
@@ -144,7 +212,7 @@ export class ProjectStore {
   // a 9:16 cut of the 16:9 one, as a change that can be undone.
   addVersion(boardId: string, aspect: Aspect): EditResult {
     const b = this.videoBoard(boardId)
-    const v = versionOf(b, this.newBoardId("b"), this.newBoardName(`${b.name} ${aspect}`), aspect)
+    const v = { ...versionOf(b, this.newBoardId("b"), this.newBoardName(`${b.name} ${aspect}`), aspect), page: pageOf(this.pages, b) ?? undefined }
     return this.apply([{ id: v.id, after: v }], `new ${aspect} version`)
   }
 
@@ -165,7 +233,9 @@ export class ProjectStore {
   // apply makes changes to several boards as one step to undo: how the AI's
   // edits from one request, which may cut a video and make a thumbnail,
   // become one change. Boards that come out the same aren't counted.
-  apply(changes: BoardChange[], label: string): EditResult {
+  // pages, if given, is the project's new list of pages, part of the same
+  // change.
+  apply(changes: BoardChange[], label: string, pages?: Page[]): EditResult {
     const p = this.current?.project
     if (!p) throw new Error("open a recording first")
     const touched: Change["boards"] = []
@@ -175,9 +245,10 @@ export class ProjectStore {
       if (JSON.stringify(before) === JSON.stringify(c.after)) continue
       touched.push({ id: c.id, before, after: c.after })
     }
-    if (touched.length === 0) return this.result([], label, false)
-    this.set(touched.map((t) => ({ id: t.id, after: t.after })))
-    this.done.push({ boards: touched, label })
+    const pageChange = pages && JSON.stringify(pages) !== JSON.stringify(p.pages) ? { before: p.pages, after: pages } : undefined
+    if (touched.length === 0 && !pageChange) return this.result([], label, false)
+    this.set(touched.map((t) => ({ id: t.id, after: t.after })), pageChange?.after)
+    this.done.push({ boards: touched, ...(pageChange ? { pages: pageChange } : {}), label })
     if (this.done.length > MAX_UNDO) this.done.shift()
     this.undone = []
     return this.result(touched, label, true)
@@ -188,7 +259,7 @@ export class ProjectStore {
   undo(): EditResult | null {
     const c = this.done.pop()
     if (!c) return null
-    this.set(c.boards.map((b) => ({ id: b.id, after: b.before })))
+    this.set(c.boards.map((b) => ({ id: b.id, after: b.before })), c.pages?.before)
     this.undone.push(c)
     return this.result(c.boards.map((b) => ({ ...b, after: b.before })), c.label, true)
   }
@@ -196,7 +267,7 @@ export class ProjectStore {
   redo(): EditResult | null {
     const c = this.undone.pop()
     if (!c) return null
-    this.set(c.boards.map((b) => ({ id: b.id, after: b.after })))
+    this.set(c.boards.map((b) => ({ id: b.id, after: b.after })), c.pages?.after)
     this.done.push(c)
     return this.result(c.boards, c.label, true)
   }
@@ -214,8 +285,9 @@ export class ProjectStore {
 
   // set puts boards in place, adds new ones at the end and removes those
   // whose after is null, then checks and saves the whole project.
-  private set(changes: BoardChange[]) {
-    const p = this.current!.project
+  private set(changes: BoardChange[], pages?: Page[]) {
+    const p0 = this.current!.project
+    const p = pages ? { ...p0, pages } : p0
     let boards = [...p.boards]
     for (const c of changes) {
       const i = boards.findIndex((b) => b.id === c.id)
@@ -231,6 +303,7 @@ export class ProjectStore {
     return {
       boards: boards.flatMap((b) => (b.after ? [b.after] : [])),
       removed: boards.filter((b) => !b.after).map((b) => b.id),
+      pages: this.pages,
       label,
       changed,
       canUndo: this.done.length > 0,
