@@ -7,7 +7,7 @@ import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
-import { ASSET_MIME, type DraggedAsset } from "./AssetsPanel"
+import { ASSET_MIME, type DraggedAsset } from "./FilesDrawer"
 import { INSPECTOR_WIDTH } from "./DesignInspector"
 import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
@@ -29,7 +29,11 @@ interface CanvasProps {
   onEnter: (id: string) => void // a double-click on a design: go inside
   onDeselect: () => void // a click on empty canvas
   onMoveBoard: (boardId: string, x: number, y: number) => Promise<void>
-  onOpen?: () => void
+  onOpen?: () => void // open a project folder
+  project: boolean // one is open
+  recent: Array<{ dir: string; name: string; displayDir: string }>
+  onNewProject?: () => void
+  onOpenRecent?: (dir: string) => void
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void // of the selected video board
   tool: Tool
@@ -78,7 +82,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -351,7 +355,9 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
           if (it?.kind === "design" && tool !== "hand") onEnter(it.id)
         }}
       >
-        {items.length === 0 ? (
+        {!project ? (
+          <Welcome onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
+        ) : items.length === 0 ? (
           <Empty onOpen={onOpen} onNewDesign={onNewDesign} />
         ) : (
           (
@@ -555,6 +561,42 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
   )
 }
 
+// Welcome: no project open. A project is a folder, as a repo is for Claude
+// Code: open one, make one, or pick up a recent one.
+function Welcome({ onOpen, onNewProject, recent, onOpenRecent }: { onOpen?: () => void; onNewProject?: () => void; recent: Array<{ dir: string; name: string; displayDir: string }>; onOpenRecent?: (dir: string) => void }) {
+  return (
+    <div data-welcome className="grid h-full place-items-center pb-24">
+      <div className="flex w-[380px] flex-col items-center gap-6">
+        <Mark size={44} />
+        <p className="text-center text-[12.5px] leading-[1.55] text-fg2">A project is a folder: your recordings, images, music and notes, organised however you like. eyeoh works inside it.</p>
+        <div className="flex gap-2">
+          {onOpen && (
+            <button type="button" onClick={onOpen} className="h-8 rounded-md bg-primary px-4 text-[12px] font-medium text-on-primary hover:brightness-110">
+              Open a folder
+            </button>
+          )}
+          {onNewProject && (
+            <button type="button" onClick={onNewProject} className="h-8 rounded-md border border-line px-4 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+              New project
+            </button>
+          )}
+        </div>
+        {recent.length > 0 && onOpenRecent && (
+          <div className="flex w-full flex-col">
+            <div className="t-label px-2 pb-1">Recent</div>
+            {recent.slice(0, 6).map((r) => (
+              <button key={r.dir} type="button" data-recent={r.dir} onClick={() => onOpenRecent(r.dir)} className="flex h-8 items-center justify-between gap-3 rounded-md px-2 text-left hover:bg-raised">
+                <span className="truncate text-[12px] text-fg">{r.name}</span>
+                <span className="truncate text-[11px] text-fg3">{r.displayDir}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // Empty: a page with nothing on it yet. Start with anything: a design of a
 // standard size, a video or an image, a file dropped here, or a request.
 function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (size: DesignSize) => void }) {
@@ -588,10 +630,7 @@ function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (si
             })}
           </div>
         )}
-        <p className="max-w-[340px] text-center text-[12px] leading-[1.5] text-fg2">Drag an asset here to work on it, start a design of a standard size, or ask eyeoh below.</p>
-        <button type="button" onClick={onOpen} className="h-8 rounded-md border border-line px-4 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-          Import files
-        </button>
+        <p className="max-w-[360px] text-center text-[12px] leading-[1.5] text-fg2">Drag a file here from Files (⌘B), start a design of a standard size, or ask eyeoh below. Put files in the project folder with Finder, or drop them on the window.</p>
       </div>
     </div>
   )

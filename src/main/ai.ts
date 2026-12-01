@@ -60,7 +60,7 @@ export interface BoardContext {
   recordings?: Recording[] // every imported recording (the selected one's, if left out)
   sourceOf?: Record<string, string> // which recording each video board plays
   notes?: string // EYEOH.md
-  assets?: Asset[] // what's in the assets folder
+  assets?: Asset[] // the files in the project folder
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
   element?: { path: string; html: string } | null // selected in a design
@@ -197,16 +197,16 @@ function changedDrafts(drafts: Map<string, Board>, originals: Map<string, Board>
   return [...drafts.values()].filter((b) => originals.get(b.id) !== b)
 }
 
-const SYSTEM = `You are eyeoh, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is their recordings, their boards on the canvas, their assets folder and their notes (EYEOH.md). You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
+const SYSTEM = `You are eyeoh, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (EYEOH.md), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
 
 How to work:
 - The notes (EYEOH.md) say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. When the creator tells you something lasting about the channel, the audience or their preferences, save it with remember.
-- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the creator's files.
+- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the other files in the folder.
 - For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
 - Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board. Recordings are assets: to cut one that has no board yet, make one with new_video_board.
 - Check your work: after making or changing a design, look at it with look_at_board, and fix what doesn't read well (text too small, crowded, off-brand) before you finish.
 - Ask with ask_creator when a decision is the creator's: taste between real alternatives, anything that cuts a lot, anything you can't tell from the notes. Offer short options. Don't ask about what you can work out yourself.
-- Use the creator's assets when they fit (their logo, their fonts, their past thumbnails as a guide to the style): use_asset gives an image's URL for a design.
+- Use the creator's files when they fit (their logo, their fonts, their past thumbnails as a guide to the style): use_asset gives an image's URL for a design.
 
 A video board is a cut of a recording: clips, ranges of the recording that play back to back, plus captions, sound settings and layers (title cards, end cards) drawn over the video. A design board is a still image, such as a thumbnail or a post, made of HTML and CSS at its own size.
 
@@ -307,8 +307,8 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
   search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
   look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms; captions and layers aren't drawn).", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
-  look_at_asset: { name: "look_at_asset", description: "Look at a file in the creator's assets folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the assets folder, as listed" } }, ["file"]) },
-  use_asset: { name: "use_asset", description: "Get the URL of an image in the assets folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string" } }, ["file"]) },
+  look_at_asset: { name: "look_at_asset", description: "Look at a file in the project folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the project folder, as listed" } }, ["file"]) },
+  use_asset: { name: "use_asset", description: "Get the URL of an image in the project folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string", description: "its path in the project folder" } }, ["file"]) },
   remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to EYEOH.md, so every later task knows it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
   write_notes: { name: "write_notes", description: "Write EYEOH.md whole, in Markdown, keeping its headings (The channel, The audience, Style, Rules, Notes). For /init, or when the creator asks to rewrite the notes.", input_schema: obj({ text: { type: "string" } }, ["text"]) },
   ask_creator: { name: "ask_creator", description: "Ask the creator something and wait for the answer: a decision that's theirs. Give up to five short options when you can; they can also answer in their own words.", input_schema: obj({ question: { type: "string" }, options: { type: "array", maxItems: 5, items: { type: "string" } } }, ["question"]) },
@@ -362,8 +362,11 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
   // A recording by name; without one, the selected board's, or the first.
   const recNamed = (which?: string): Recording => {
     if (which) {
-      const k = which.trim().toLowerCase()
-      const r = st.recordings.find((x) => recordingName(x.source).toLowerCase() === k || x.source.id === which.trim())
+      const k = which.trim().replace(/^@/, "").toLowerCase()
+      const r = st.recordings.find((x) => {
+        const file = x.source.file.toLowerCase()
+        return recordingName(x.source).toLowerCase() === k || x.source.id === which.trim() || file.endsWith(`/${k}`) || file === k
+      })
       if (!r) throw new Error(`there's no recording "${which}"; the recordings are ${st.recordings.map((x) => `"${recordingName(x.source)}"`).join(", ") || "none"}`)
       return r
     }
@@ -569,7 +572,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     }
     case "look_at_asset": {
       const a = parse(inputs.look_at_asset, raw)
-      if (!st.hooks.lookAtAsset) throw new Error("the assets folder can't be read here")
+      if (!st.hooks.lookAtAsset) throw new Error("the project folder can't be read here")
       st.hooks.step(`looking at ${a.file}`)
       const r = await st.hooks.lookAtAsset(a.file)
       if (r.data) return { content: [image(r.data), { type: "text", text: r.about }] }
@@ -644,7 +647,7 @@ export function describeProject(boards: Board[], selected: Board | null, recordi
   }
   lines.push(recordings.length === 0 ? "No recordings imported." : "Recordings:")
   for (const r of recordings) lines.push(`- "${recordingName(r.source)}", ${secs(r.source.durationMs)}, ${r.index.transcript === "done" ? `transcript of ${r.index.words.length} words` : "no transcript"}`)
-  lines.push(assets.length === 0 ? "The assets folder is empty." : "In the assets folder:")
+  lines.push(assets.length === 0 ? "The project folder has no other files." : "Files in the project folder:")
   for (const a of assets.slice(0, 80)) lines.push(`- ${a.path} (${a.kind})`)
   if (assets.length > 80) lines.push(`- and ${assets.length - 80} more`)
   return lines.join("\n")

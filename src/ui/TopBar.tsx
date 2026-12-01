@@ -1,4 +1,4 @@
-import { ChevronDown, FileText, Library, Moon, Plus, Sun } from "lucide-react"
+import { ChevronDown, FileText, FolderOpen, FolderTree, Moon, Sun } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Mark } from "./Mark"
 import type { Theme } from "./theme"
@@ -12,7 +12,8 @@ interface TopBarProps {
   place: string
   onOpen?: () => void
   onNotes?: () => void // EYEOH.md, in the person's editor
-  onAssets?: () => void // the assets folder
+  onFiles?: () => void // the Files drawer, open or closed
+  filesOpen?: boolean
   exportState: ExportState
   onExport: (preset?: string) => void
   theme: Theme
@@ -21,7 +22,7 @@ interface TopBarProps {
 
 // The top bar: the mark and the project on the left, actions on the right.
 // It's also the window's drag strip (no title bar on macOS).
-export function TopBar({ title, place, onOpen, onNotes, onAssets, exportState, onExport, theme, onTheme }: TopBarProps) {
+export function TopBar({ title, place, onOpen, onNotes, onFiles, filesOpen, exportState, onExport, theme, onTheme }: TopBarProps) {
   const running = "progress" in exportState
   const presets = "ready" in exportState ? exportState.presets : undefined
   const [menu, setMenu] = useState(false)
@@ -60,16 +61,16 @@ export function TopBar({ title, place, onOpen, onNotes, onAssets, exportState, o
             EYEOH.md
           </button>
         )}
-        {onAssets && (
-          <button type="button" onClick={onAssets} title="The project's assets folder: drop in logos, fonts, music, past thumbnails, notes" className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-            <Library size={14} strokeWidth={1.75} aria-hidden="true" />
-            Assets
+        {onFiles && (
+          <button type="button" onClick={onFiles} aria-pressed={!!filesOpen} title="The project folder's files (⌘B)" className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] hover:bg-raised hover:text-fg ${filesOpen ? "bg-raised text-fg" : "text-fg2"}`}>
+            <FolderTree size={14} strokeWidth={1.75} aria-hidden="true" />
+            Files
           </button>
         )}
         {onOpen && (
-          <button type="button" onClick={onOpen} className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-            <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-            Import
+          <button type="button" onClick={onOpen} title="Open a project folder" className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+            <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />
+            Open
           </button>
         )}
         <div data-export-menu className="relative">

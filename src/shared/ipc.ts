@@ -13,11 +13,18 @@ export const IPC = {
   // The import flow: pick files (any kind), import a recording (analysed:
   // transcript, shots, pauses) or any other file (copied into assets/), list
   // what's there, and make a board from an asset.
-  chooseFiles: "eyeoh:import:choose",
-  pickPath: "eyeoh:import:pick",
-  importRecording: "eyeoh:import:recording",
-  importFile: "eyeoh:import:file",
-  listAssets: "eyeoh:assets:list",
+  // Projects are folders: open one, make one, reopen a recent one; its state
+  // for the window; files copied in (a drop); and events as it changes.
+  openFolder: "eyeoh:project:open-folder",
+  newProject: "eyeoh:project:new",
+  openRecent: "eyeoh:project:open-recent",
+  projectState: "eyeoh:project:state",
+  copyIn: "eyeoh:project:copy-in",
+  listFiles: "eyeoh:project:files",
+  projectChanged: "eyeoh:project:changed",
+  filesChanged: "eyeoh:project:files-changed",
+  recordingReady: "eyeoh:project:recording-ready",
+  recordingFailed: "eyeoh:project:recording-failed",
   boardFromRecording: "eyeoh:assets:board-from-recording",
   boardFromAsset: "eyeoh:assets:board-from-asset",
   importProgress: "eyeoh:import:progress",
@@ -87,25 +94,37 @@ export interface OpenedVideo {
 // design board.
 export type OpenResult = { video: OpenedVideo } | { design: EditResult & { project: ImportedVideo["project"] } }
 
-// ImportPick is a file chosen to import: a video is a recording, anything
-// else goes into the assets folder.
-export interface ImportPick {
-  path: string
+export interface ProjectInfo {
+  name: string
+  dir: string
+  displayDir: string
+}
+
+// A recording in the project: a video in its folder, read in the
+// background (transcript, shots, pauses) once it's there.
+export interface RecordingState {
+  path: string // where it is
+  rel: string // its path in the folder (or where it is, outside it)
   name: string
   url: string
-  kind: "video" | "file"
+  sourceId?: string // once read
+  info?: ProbeResult
+  index?: VideoIndex // proxy and frames as eyeoh-media: URLs
+  error?: string
 }
 
-// ImportedRecording is a recording once it's in the project and analysed.
-export interface ImportedRecording {
-  project: { name: string; dir: string; displayDir: string }
-  sourceId: string
-  info: ProbeResult
-  index: VideoIndex
+// ProjectState is everything the window shows of the open project.
+export interface ProjectState {
+  project: ProjectInfo | null
+  boards: Board[]
+  pages: Page[]
+  recordings: RecordingState[]
+  files: AssetEntry[]
+  recent: Array<{ dir: string; name: string; displayDir: string }>
 }
 
-// AssetEntry is a file in the project's assets folder, as the panel shows
-// it: an image comes with a URL for its thumbnail.
+// AssetEntry is a file in the project folder: an image comes with a URL for
+// its thumbnail.
 export interface AssetEntry {
   path: string
   kind: "image" | "video" | "audio" | "font" | "text" | "other"
@@ -248,11 +267,16 @@ export interface EyeohBridge {
   probe(path: string): Promise<ProbeResult>
   // importVideo brings an opened video into the project.
   importVideo(path: string): Promise<ImportedVideo>
-  chooseFiles(): Promise<ImportPick[]>
-  pickPath(path: string): Promise<ImportPick>
-  importRecording(path: string): Promise<ImportedRecording>
-  importFile(path: string): Promise<AssetEntry>
-  listAssets(): Promise<AssetEntry[]>
+  openFolder(): Promise<boolean>
+  newProject(): Promise<boolean>
+  openRecent(dir: string): Promise<void>
+  projectState(): Promise<ProjectState>
+  copyIn(path: string): Promise<string> // a dropped file, copied into the folder
+  listFiles(): Promise<AssetEntry[]>
+  onProjectChanged(listener: () => void): () => void
+  onFilesChanged(listener: () => void): () => void
+  onRecordingReady(listener: (r: RecordingState) => void): () => void
+  onRecordingFailed(listener: (r: { path: string; error: string }) => void): () => void
   // A board from an asset, on a page, where it was dropped (if it was).
   boardFromRecording(sourceId: string, page?: string, at?: { x: number; y: number }): Promise<EditResult & { project: ImportedVideo["project"] }>
   boardFromAsset(file: string, page?: string, at?: { x: number; y: number }): Promise<EditResult & { project: ImportedVideo["project"] }>

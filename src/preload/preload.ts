@@ -4,7 +4,7 @@
 // imported for checking only.
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
 import type { Edit } from "../shared/edit"
-import type { AssetEntry, ImportedRecording, ImportPick, AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, OpenResult, ProbeResult } from "../shared/ipc"
+import type { AssetEntry, ProjectState, RecordingState, AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, OpenResult, ProbeResult } from "../shared/ipc"
 import type { DesignExport, ExportPreset } from "../shared/presets"
 import type { Aspect, DesignSize } from "../shared/project"
 
@@ -26,11 +26,32 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     placeBoards: (moves: Array<{ id: string; x: number; y: number }>): Promise<EditResult> => ipcRenderer.invoke("eyeoh:boards:place", moves.map((m) => ({ id: String(m.id), x: Number(m.x), y: Number(m.y) }))),
     probe: (file: string): Promise<ProbeResult> => ipcRenderer.invoke("eyeoh:video:probe", String(file)),
     takeOpened: (): Promise<OpenedVideo[]> => ipcRenderer.invoke("eyeoh:video:take-opened"),
-    chooseFiles: (): Promise<ImportPick[]> => ipcRenderer.invoke("eyeoh:import:choose"),
-    pickPath: (file: string): Promise<ImportPick> => ipcRenderer.invoke("eyeoh:import:pick", String(file)),
-    importRecording: (file: string): Promise<ImportedRecording> => ipcRenderer.invoke("eyeoh:import:recording", String(file)),
-    importFile: (file: string): Promise<AssetEntry> => ipcRenderer.invoke("eyeoh:import:file", String(file)),
-    listAssets: (): Promise<AssetEntry[]> => ipcRenderer.invoke("eyeoh:assets:list"),
+    openFolder: (): Promise<boolean> => ipcRenderer.invoke("eyeoh:project:open-folder"),
+    newProject: (): Promise<boolean> => ipcRenderer.invoke("eyeoh:project:new"),
+    openRecent: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-recent", String(dir)),
+    projectState: (): Promise<ProjectState> => ipcRenderer.invoke("eyeoh:project:state"),
+    copyIn: (file: string): Promise<string> => ipcRenderer.invoke("eyeoh:project:copy-in", String(file)),
+    listFiles: (): Promise<AssetEntry[]> => ipcRenderer.invoke("eyeoh:project:files"),
+    onProjectChanged: (listener: () => void) => {
+      const handler = () => listener()
+      ipcRenderer.on("eyeoh:project:changed", handler)
+      return () => void ipcRenderer.removeListener("eyeoh:project:changed", handler)
+    },
+    onFilesChanged: (listener: () => void) => {
+      const handler = () => listener()
+      ipcRenderer.on("eyeoh:project:files-changed", handler)
+      return () => void ipcRenderer.removeListener("eyeoh:project:files-changed", handler)
+    },
+    onRecordingReady: (listener: (r: RecordingState) => void) => {
+      const handler = (_e: IpcRendererEvent, r: RecordingState) => listener(r)
+      ipcRenderer.on("eyeoh:project:recording-ready", handler)
+      return () => void ipcRenderer.removeListener("eyeoh:project:recording-ready", handler)
+    },
+    onRecordingFailed: (listener: (r: { path: string; error: string }) => void) => {
+      const handler = (_e: IpcRendererEvent, r: { path: string; error: string }) => listener(r)
+      ipcRenderer.on("eyeoh:project:recording-failed", handler)
+      return () => void ipcRenderer.removeListener("eyeoh:project:recording-failed", handler)
+    },
     boardFromRecording: (sourceId: string, page?: string, at?: { x: number; y: number }) => ipcRenderer.invoke("eyeoh:assets:board-from-recording", String(sourceId), page === undefined ? undefined : String(page), at ? { x: Number(at.x), y: Number(at.y) } : undefined),
     boardFromAsset: (file: string, page?: string, at?: { x: number; y: number }) => ipcRenderer.invoke("eyeoh:assets:board-from-asset", String(file), page === undefined ? undefined : String(page), at ? { x: Number(at.x), y: Number(at.y) } : undefined),
     importVideo: (file: string): Promise<ImportedVideo> => ipcRenderer.invoke("eyeoh:video:import", String(file)),

@@ -17,3 +17,21 @@ function isFile(p: string): boolean {
     return false
   }
 }
+
+// projectFolderIn is the folder arguments ask to open as the project: a
+// folder named (not eyeoh's own), or the folder a named file is in, as
+// `claude` works in the folder it's started in.
+export function projectFolderIn(args: readonly string[], appDir: string): string | null {
+  for (const a of args) {
+    if (a.startsWith("-")) continue
+    try {
+      const st = fs.statSync(a)
+      const abs = path.resolve(a)
+      if (st.isFile() && VIDEO_EXTENSIONS.includes(path.extname(a).slice(1).toLowerCase())) return path.dirname(abs)
+      if (st.isDirectory() && abs !== path.resolve(appDir) && !abs.endsWith(".app")) return abs
+    } catch {
+      // not a path
+    }
+  }
+  return null
+}

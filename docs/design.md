@@ -353,21 +353,24 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
-Importing. What a video is made of comes in first, as assets, not as
-boards: Import (the top bar or the assets panel), any kind of file, several
-at once, or files dropped anywhere in the window. A recording is analysed
-(transcript, shots, pauses, loudness) and listed under Recordings with its
-progress; anything else (images, music, fonts, notes) is copied into the
-project's assets folder and listed by kind. The assets panel, at the left
-of the canvas, shows everything the project has. Nothing lands on the
-canvas by itself: drag an asset onto it, or double-click one, to make a
-board of it where it's wanted (a recording as a video board, at its own
-shape from the start; an image as a design), one step to undo. The agent
-sees every asset, and makes a video board from a recording with
-new_video_board when a task needs one. An empty page offers a design of a
-standard size, or Import. Clicking empty canvas lets go of the selection;
-esc steps back a level at a time (what's picked in a design, the tool, out
-of the design, then the board).
+The project is a folder. As a repo is for Claude Code: eyeoh opens a
+folder (Open, New project, or a recent one; `eyeoh <folder or file>` opens
+that folder; with nothing given, the last project), and the creator's files
+stay in it, organised however they like. EYEOH.md is at the top, exports/
+holds what eyeoh renders, and eyeoh's own files are hidden in .eyeoh/ (the
+edit, working copies, what it knows about each recording), so reopening a
+project picks up where it left off. There's no import: files go in with
+Finder, or by dropping them on the window (copied in). eyeoh watches the
+folder and reads every video in it in the background (transcript, shots,
+pauses), cached in .eyeoh/index. Nothing lands on the canvas by itself.
+Files (⌘B, or the top bar), hidden until wanted, shows the folder as it is,
+with how far each video has been read: drag a file onto the canvas (or
+double-click it) to make a board of it, a recording as a video board at its
+own shape from the start, an image as a design; drag it into the ask box to
+mention it. In the ask box, @ mentions a file with autocomplete, and the
+project's name sits there as an identifier. The agent sees the folder's
+files, and makes a video board from a recording with new_video_board when a
+task needs one. Without a project, eyeoh offers to open or make one.
 
 The AI, in one place. There's no chat column: the ask bar sits at the
 bottom of the canvas and never moves. It knows what's selected and offers

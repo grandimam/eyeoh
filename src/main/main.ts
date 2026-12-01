@@ -10,18 +10,18 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedRecording, type ImportedVideo, type ImportPick, type OpenedVideo, type OpenResult } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
 import { cleanHtml } from "../shared/layer-doc"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Source } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
-import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
+import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
-import { NOTES_TEMPLATE, notesEmpty, ProjectStore } from "./projects"
+import { EYEOH_DIR, NOTES_TEMPLATE, notesEmpty, ProjectStore } from "./projects"
 import { renderCaptionTrack, renderHtml } from "./render"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
@@ -96,7 +96,7 @@ function copyImage(file: string): ImportedImage {
   const st = fs.statSync(file)
   if (!st.isFile() || st.size > 50 << 20) throw new Error("that image is too big (50 MB at most)")
   const data = fs.readFileSync(file)
-  const dest = path.join(projects!.dir!, "media", "images", `${createHash("sha1").update(data).digest("hex").slice(0, 12)}.${ext === "jpeg" ? "jpg" : ext}`)
+  const dest = path.join(projects!.mediaDir, "images", `${createHash("sha1").update(data).digest("hex").slice(0, 12)}.${ext === "jpeg" ? "jpg" : ext}`)
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   if (!fs.existsSync(dest)) fs.writeFileSync(dest, data)
   const size = nativeImage.createFromPath(dest).getSize()
@@ -118,7 +118,7 @@ function smallJpeg(img: Electron.NativeImage): string {
 // picture, text as text, a video by its first second; anything else, what
 // it is.
 async function lookAtAsset(file: string): Promise<{ data?: string; text?: string; about: string }> {
-  const full = projects!.assetPath(file)
+  const full = projects!.filePath(file)
   const ext = path.extname(full).slice(1).toLowerCase()
   const bytes = fs.statSync(full).size
   if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) {
@@ -138,18 +138,164 @@ async function lookAtAsset(file: string): Promise<{ data?: string; text?: string
   return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which eyeoh can't show you.` }
 }
 
-// pick grants a chosen file and says what it is to import.
-function pick(file: string): ImportPick {
-  const g = grant(file)
-  return { ...g, kind: VIDEO_EXTENSIONS.includes(path.extname(g.path).slice(1).toLowerCase()) ? "video" : "file" }
+// The open project: a folder, watched, its recordings read in the background
+// one at a time, so a video dropped into it in Finder becomes a recording.
+let watcher: fs.FSWatcher | null = null
+let scanTimer: ReturnType<typeof setTimeout> | null = null
+const readQueue: string[] = []
+const reading = new Set<string>()
+const failed = new Map<string, string>()
+const probes = new Map<string, ProbeResult>()
+let pumping = false
+
+function toUI(channel: string, payload?: unknown) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+function openProject(dir: string) {
+  const s = store()
+  s.open(dir)
+  access.allowDir(s.dir!)
+  indexes.clear()
+  boardSources.clear()
+  reading.clear()
+  readQueue.length = 0
+  failed.clear()
+  for (const b of s.project!.boards) if (b.kind === "video" && b.clips[0]) boardSources.set(b.id, b.clips[0].source)
+  rememberRecent(s.dir!, s.project!.name)
+  watcher?.close()
+  try {
+    watcher = fs.watch(s.dir!, { recursive: true }, (_ev, name) => {
+      if (name && (String(name).startsWith(EYEOH_DIR) || path.basename(String(name)).startsWith("."))) return
+      scheduleScan()
+    })
+  } catch {
+    watcher = null
+  }
+  toUI(IPC.projectChanged)
+  scheduleScan(0)
+}
+
+function scheduleScan(ms = 400) {
+  if (scanTimer) clearTimeout(scanTimer)
+  scanTimer = setTimeout(scan, ms)
+}
+
+// scan lists the folder for the window, and queues every video in it (but
+// not exports) that isn't read yet.
+function scan() {
+  const s = projects
+  if (!s?.dir || !s.project) return
+  toUI(IPC.filesChanged)
+  const files = s
+    .listFiles()
+    .filter((f) => f.kind === "video" && !f.path.startsWith("exports/"))
+    .map((f) => path.join(s.dir!, f.path))
+  for (const src of s.project.sources) if (fs.existsSync(src.file) && !files.includes(src.file)) files.push(src.file)
+  for (const file of files) {
+    if (reading.has(file) || failed.has(file)) continue
+    if ([...indexes.keys()].some((id) => s.project!.sources.find((x) => x.id === id)?.file === file)) continue
+    reading.add(file)
+    readQueue.push(file)
+  }
+  void pump()
+}
+
+async function pump() {
+  if (pumping) return
+  pumping = true
+  try {
+    while (readQueue.length > 0) {
+      const file = readQueue.shift()!
+      const dir = projects?.dir
+      try {
+        await readRecording(file, dir!)
+      } catch (err) {
+        if (projects?.dir === dir) {
+          failed.set(file, err instanceof Error ? err.message : String(err))
+          toUI(IPC.recordingFailed, { path: file, error: failed.get(file) })
+        }
+      } finally {
+        reading.delete(file)
+      }
+    }
+  } finally {
+    pumping = false
+  }
+}
+
+// readRecording reads a video in the folder: its details, then its working
+// copy, transcript, shots and pauses (cached in .eyeoh/index, so reopening
+// a project is quick).
+async function readRecording(file: string, dir: string) {
+  const info = await worker!.call("probe", { file })
+  if (projects?.dir !== dir) return
+  const { sourceId } = projects.addSource(file, info)
+  probes.set(sourceId, info)
+  access.allowFile(file)
+  const index = await worker!.call(
+    "import",
+    { source: file, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath() },
+    (progress) => toUI(IPC.importProgress, { path: file, progress }),
+  )
+  if (projects?.dir !== dir) return
+  indexes.set(sourceId, index)
+  toUI(IPC.recordingReady, recordingState(projects.source(sourceId)))
+}
+
+function recordingState(src: Source): RecordingState {
+  const s = projects!
+  const index = indexes.get(src.id)
+  return {
+    path: src.file,
+    rel: s.inside(src.file) ? path.relative(s.dir!, src.file).split(path.sep).join("/") : src.file,
+    name: path.basename(src.file),
+    url: mediaURL(src.file),
+    sourceId: src.id,
+    info: probes.get(src.id),
+    ...(index ? { index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((sh) => ({ ...sh, frame: mediaURL(sh.frame) })) } } : {}),
+    ...(failed.has(src.file) ? { error: failed.get(src.file) } : {}),
+  }
+}
+
+// projectState is the open project, for the window: its boards, pages,
+// recordings (read, being read, or failed) and files.
+function projectState(): ProjectState {
+  const s = projects
+  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], recordings: [], files: [], recent: recentProjects() }
+  const known = s.project.sources.map((src) => recordingState(src))
+  const waiting = [...reading, ...failed.keys()]
+    .filter((f) => !known.some((r) => r.path === f))
+    .map((f): RecordingState => ({ path: f, rel: s.inside(f) ? path.relative(s.dir!, f).split(path.sep).join("/") : f, name: path.basename(f), url: mediaURL(f), ...(failed.has(f) ? { error: failed.get(f) } : {}) }))
+  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects() }
+}
+
+// Recent projects, newest first, kept in eyeoh's own folder.
+function recentFile(): string {
+  return path.join(app.getPath("userData"), "recent.json")
+}
+
+function recentProjects(): Array<{ dir: string; name: string; displayDir: string }> {
+  try {
+    const list = JSON.parse(fs.readFileSync(recentFile(), "utf8")) as Array<{ dir: string; name: string }>
+    return list.filter((p) => typeof p.dir === "string" && fs.existsSync(path.join(p.dir, EYEOH_DIR))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir) }))
+  } catch {
+    return []
+  }
+}
+
+function rememberRecent(dir: string, name: string) {
+  const list = [{ dir, name }, ...recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name: n }) => ({ dir: d, name: n }))].slice(0, 12)
+  fs.mkdirSync(path.dirname(recentFile()), { recursive: true })
+  fs.writeFileSync(recentFile(), JSON.stringify(list, null, 2))
 }
 
 // assetEntry is an asset as the panel shows it: an image with its URL.
 function assetEntry(a: { path: string; kind: AssetEntry["kind"]; bytes: number }): AssetEntry {
-  return a.kind === "image" ? { ...a, url: mediaURL(projects!.assetPath(a.path)) } : a
+  return a.kind === "image" ? { ...a, url: mediaURL(projects!.filePath(a.path)) } : a
 }
 
-function projectInfo(): ImportedRecording["project"] {
+function projectInfo(): ProjectInfo {
   const dir = projects!.dir!
   return { name: projects!.project!.name, dir, displayDir: tildify(dir) }
 }
@@ -339,62 +485,53 @@ function start() {
     }
   })
 
-  // The import flow. Pick files of any kind; each is granted, and named a
-  // recording (a video) or a file (anything else).
-  ipcMain.handle(IPC.chooseFiles, async (e): Promise<ImportPick[]> => {
+  // Projects are folders: open one, make one (a new folder), reopen one.
+  ipcMain.handle(IPC.openFolder, async (e): Promise<boolean> => {
     checkSender(e)
-    const options: OpenDialogOptions = { title: "Import into the project", buttonLabel: "Import", properties: ["openFile", "multiSelections"] }
+    const options: OpenDialogOptions = { title: "Open a project folder", buttonLabel: "Open", properties: ["openDirectory", "createDirectory"] }
     const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    if (r.canceled) return []
-    return r.filePaths.map((f) => pick(f))
+    const dir = r.filePaths[0]
+    if (r.canceled || !dir) return false
+    openProject(dir)
+    return true
   })
 
-  // A file dropped on the window: chosen as much as from the dialog.
-  ipcMain.handle(IPC.pickPath, (e, file: unknown): ImportPick => {
+  ipcMain.handle(IPC.newProject, async (e): Promise<boolean> => {
+    checkSender(e)
+    const options = { title: "New project", buttonLabel: "Create", nameFieldLabel: "Project", defaultPath: path.join(store().root, "untitled") }
+    const r = win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (r.canceled || !r.filePath) return false
+    fs.mkdirSync(r.filePath, { recursive: true })
+    openProject(r.filePath)
+    return true
+  })
+
+  ipcMain.handle(IPC.openRecent, (e, dir: unknown) => {
+    checkSender(e)
+    if (typeof dir !== "string" || !recentProjects().some((p) => p.dir === dir)) throw new Error("that isn't a recent project")
+    openProject(dir)
+  })
+
+  ipcMain.handle(IPC.projectState, (e): ProjectState => {
+    checkSender(e)
+    return projectState()
+  })
+
+  // A file dropped on the window: copied into the folder, where the watch
+  // finds it (and a recording gets read).
+  ipcMain.handle(IPC.copyIn, (e, file: unknown): string => {
     checkSender(e)
     if (typeof file !== "string" || !fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error("there's no such file")
-    return pick(file)
+    const fresh = !projects?.project
+    const rel = store().copyIn(file)
+    if (fresh) openProject(projects!.dir!)
+    else scheduleScan(50)
+    return rel
   })
 
-  // A recording, into the project and analysed, with no board: an asset to
-  // make boards from. Progress arrives on importProgress, by path.
-  ipcMain.handle(IPC.importRecording, async (e, file: unknown): Promise<ImportedRecording> => {
+  ipcMain.handle(IPC.listFiles, (e): AssetEntry[] => {
     checkSender(e)
-    const p = openedFile(file)
-    const info = await worker!.call("probe", { file: p })
-    const store_ = store()
-    const { sourceId } = store_.addSource(p, info)
-    const dir = store_.dir!
-    access.allowDir(dir)
-    const sender = e.sender
-    const index =
-      indexes.get(sourceId) ??
-      (await worker!.call(
-        "import",
-        { source: p, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: store_.proxyPath(sourceId), indexDir: store_.indexDir(sourceId), modelPath: modelPath() },
-        (progress) => {
-          if (!sender.isDestroyed()) sender.send(IPC.importProgress, { path: p, progress })
-        },
-      ))
-    indexes.set(sourceId, index)
-    return { project: { name: store_.project!.name, dir, displayDir: tildify(dir) }, sourceId, info, index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) } }
-  })
-
-  // Any other file, copied into the assets folder.
-  ipcMain.handle(IPC.importFile, (e, file: unknown): AssetEntry => {
-    checkSender(e)
-    const p = openedFile(file)
-    const store_ = store()
-    const rel = store_.copyAsset(p)
-    access.allowDir(store_.dir!)
-    return assetEntry(store_.listAssets().find((a) => a.path === rel) ?? { path: rel, kind: "other", bytes: fs.statSync(p).size })
-  })
-
-  ipcMain.handle(IPC.listAssets, (e): AssetEntry[] => {
-    checkSender(e)
-    if (!projects?.dir) return []
-    access.allowDir(projects.dir)
-    return projects.listAssets().map(assetEntry)
+    return projects?.dir ? projects.listFiles().map(assetEntry) : []
   })
 
   ipcMain.handle(IPC.boardFromRecording, (e, sourceId: unknown, page: unknown, at: unknown) => {
@@ -406,13 +543,13 @@ function start() {
     return { ...r, project: projectInfo() }
   })
 
-  // An image in the assets folder, as a design board at its own size (at
-  // most 4096 px on the long side), with no fill behind it.
+  // An image in the folder, as a design board at its own size (at most
+  // 4096 px on the long side), with no fill behind it.
   ipcMain.handle(IPC.boardFromAsset, (e, file: unknown, page: unknown, at: unknown) => {
     checkSender(e)
     if (typeof file !== "string") throw new Error("this needs an asset")
     const s = store()
-    const full = s.assetPath(file)
+    const full = s.filePath(file)
     const img = nativeImage.createFromPath(full)
     if (img.isEmpty()) throw new Error("only images can become boards; ask eyeoh to use the others")
     const size = img.getSize()
@@ -657,7 +794,7 @@ function start() {
           recordings,
           sourceOf: Object.fromEntries(boardSources),
           notes: projects.readNotes(),
-          assets: projects.listAssets(),
+          assets: projects.listFiles(),
           selection,
           playheadMs,
           element,
@@ -676,7 +813,7 @@ function start() {
             return smallJpeg(nativeImage.createFromBuffer(png))
           },
           lookAtAsset: (file) => lookAtAsset(file),
-          assetUrl: (file) => mediaURL(projects!.assetPath(file)),
+          assetUrl: (file) => mediaURL(projects!.filePath(file)),
           remember: (note) => projects!.remember(note),
           writeNotes: (text) => projects!.writeNotes(text),
           askCreator: (question, options) =>
@@ -703,7 +840,7 @@ function start() {
             // canvas and export can load it.
             const src = sid ? projects!.source(sid) : recording!.source
             const data = await worker!.call("frame", { file: src.file, atMs, width: Math.min(1920, src.width - (src.width % 2)) })
-            const file = path.join(projects!.dir!, "media", "frames", `${src.id}-${atMs}.jpg`)
+            const file = path.join(projects!.mediaDir, "frames", `${src.id}-${atMs}.jpg`)
             fs.mkdirSync(path.dirname(file), { recursive: true })
             fs.writeFileSync(file, Buffer.from(data, "base64"))
             return { url: mediaURL(file), data }
@@ -767,8 +904,7 @@ function start() {
   ipcMain.handle(IPC.openAssets, async (e) => {
     checkSender(e)
     store().ensure("untitled")
-    fs.mkdirSync(projects!.assetsDir, { recursive: true })
-    const err = await shell.openPath(projects!.assetsDir)
+    const err = await shell.openPath(projects!.dir!)
     if (err) throw new Error(err)
   })
 
@@ -789,8 +925,13 @@ function start() {
   // Electron's icon in the Dock: show eyeoh's. A packaged app has its own.
   else if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "..", "resources", "icon.png"))
   createWindow()
-  if (smoke) void runSmoke({ win: win!, open: openFile, binDir: binDir(), modelPath: modelPath() })
-  else for (const file of videoFilesIn(process.argv)) openFile(file)
+  if (smoke) void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath() })
+  else {
+    // The folder it's started on (or the folder of a file it's given), as
+    // `claude` works where it's started; else the last project.
+    const dir = projectFolderIn(process.argv.slice(1), app.getAppPath()) ?? recentProjects()[0]?.dir
+    if (dir) openProject(dir)
+  }
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -839,7 +980,8 @@ function createWindow() {
 
 // `eyeoh demo.mov` while eyeoh is open: the running copy opens the file.
 app.on("second-instance", (_e, argv) => {
-  for (const file of videoFilesIn(argv)) openFile(file)
+  const dir = projectFolderIn(argv.slice(1), app.getAppPath())
+  if (dir && dir !== projects?.dir) openProject(dir)
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore()
     win.show()
@@ -850,7 +992,8 @@ app.on("second-instance", (_e, argv) => {
 // macOS: a video dropped on the Dock icon or opened with "Open With".
 app.on("open-file", (e, file) => {
   e.preventDefault()
-  if (videoFilesIn([file]).length > 0) openFile(file)
+  const dir = projectFolderIn([file], app.getAppPath())
+  if (dir && dir !== projects?.dir) app.isReady() ? openProject(dir) : app.once("ready", () => openProject(dir))
 })
 
 app.on("window-all-closed", () => {

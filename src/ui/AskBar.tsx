@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, History, Minus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Minus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { AgentQuestion, PlanItem } from "../shared/ipc"
 import type { Suggestion } from "./suggestions"
@@ -18,6 +18,8 @@ interface Props {
   onChat: (id: string) => void
   onNewChat: () => void
   onRemoveChat: (id: string) => void
+  project: { name: string; path: string } | null // the folder it works in, as an identifier
+  files: string[] // the folder's files, for @mentions
   selection: string | null // what travels with a request, shown at the bottom
   suggestions: Suggestion[]
   canAsk: boolean
@@ -35,10 +37,12 @@ interface Props {
 // ⌘K or / focuses it. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection, suggestions, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, files, selection, suggestions, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
+  // @mentions: the file names that match what's typed after an @.
+  const [mention, setMention] = useState<{ query: string; at: number; pick: number } | null>(null)
   const root = useRef<HTMLDivElement | null>(null)
   const box = useRef<HTMLTextAreaElement | null>(null)
   const end = useRef<HTMLDivElement | null>(null)
@@ -83,6 +87,25 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
   }, [working])
 
   const question = run?.question ?? null
+  const matches = mention ? files.filter((f) => f.toLowerCase().includes(mention.query.toLowerCase())).slice(0, 8) : []
+  // insert puts @path in place of what's being typed after the @ (quoted if
+  // it has a space).
+  const insert = (file: string) => {
+    if (!mention) return
+    const token = /\s/.test(file) ? `@"${file}" ` : `@${file} `
+    const next = draft.slice(0, mention.at) + token + draft.slice(mention.at + 1 + mention.query.length)
+    setDraft(next)
+    setMention(null)
+    requestAnimationFrame(() => {
+      const caret = mention.at + token.length
+      box.current?.focus()
+      box.current?.setSelectionRange(caret, caret)
+    })
+  }
+  const watchMention = (text: string, caret: number) => {
+    const m = /(^|\s)@([^\s@"]*)$/.exec(text.slice(0, caret))
+    setMention(m && files.length > 0 ? { query: m[2]!, at: caret - m[2]!.length - 1, pick: 0 } : null)
+  }
   const ask = (text: string) => {
     if (!text.trim()) return
     // While the agent waits on a question, what's typed is the answer.
@@ -202,11 +225,38 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
           )}
         </div>
       )}
+      {mention && matches.length > 0 && (
+        <div role="listbox" aria-label="Files" className={`absolute right-0 bottom-[calc(100%+8px)] left-0 z-10 flex max-h-[260px] flex-col overflow-y-auto p-1 ${card}`}>
+          {matches.map((f, i) => (
+            <button
+              key={f}
+              type="button"
+              role="option"
+              aria-selected={i === mention.pick}
+              data-mention={f}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                insert(f)
+              }}
+              className={`flex h-7 items-center gap-2 rounded-md px-2 text-left text-[12px] ${i === mention.pick ? "bg-raised text-fg" : "text-fg2"}`}
+            >
+              <span className="text-fg3">@</span>
+              <span className="truncate">{f}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className={card}>
         <div className="flex items-end gap-1.5 p-1.5">
           <button type="button" aria-label="Chat history" title="Chats" disabled={!!working} onClick={() => setMenu((m) => !m)} className="grid size-8 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
             <History size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
+          {project && (
+            <span data-project title={project.path} className="mb-1.5 flex max-w-[160px] flex-none items-center gap-1 truncate px-1 py-0.5 text-[11px] text-fg3">
+              <Folder size={11} strokeWidth={1.75} aria-hidden="true" className="flex-none" />
+              <span className="truncate">{project.name}</span>
+            </span>
+          )}
           {selection && <span className="mb-1.5 max-w-[180px] flex-none truncate rounded bg-sulfur-soft px-1.5 py-0.5 text-[11px] text-sulfur-ink">{selection}</span>}
           <label htmlFor="ask" className="sr-only">
             Ask eyeoh
@@ -220,10 +270,40 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
             onFocus={() => setOpen(true)}
             onChange={(e) => {
               setDraft(e.target.value)
+              watchMention(e.target.value, e.target.selectionStart ?? e.target.value.length)
               e.target.style.height = "auto"
               e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`
             }}
+            // A file dragged from the Files drawer: mentioned where it's dropped.
+            onDragOver={(e) => e.dataTransfer.types.includes("text/plain") && e.preventDefault()}
+            onDrop={(e) => {
+              const text = e.dataTransfer.getData("text/plain")
+              if (!text.startsWith("@")) return
+              e.preventDefault()
+              const file = text.slice(1)
+              const token = /\s/.test(file) ? `@"${file}" ` : `@${file} `
+              setDraft((d) => (d && !d.endsWith(" ") ? `${d} ${token}` : `${d}${token}`))
+              box.current?.focus()
+            }}
             onKeyDown={(e) => {
+              if (mention && matches.length > 0) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault()
+                  const n = matches.length
+                  setMention({ ...mention, pick: (mention.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n })
+                  return
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault()
+                  insert(matches[mention.pick]!)
+                  return
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault()
+                  setMention(null)
+                  return
+                }
+              }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 ask(draft)

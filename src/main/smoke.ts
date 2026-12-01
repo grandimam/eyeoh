@@ -33,7 +33,7 @@ const run = promisify(execFile)
 
 interface SmokeOptions {
   win: BrowserWindow
-  open: (file: string) => OpenedVideo
+  open: (file: string) => void // opens the file's folder as the project
   binDir: string
   modelPath: string
 }
@@ -83,12 +83,14 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
     // 1. Import.
-    // The import flow: the recording shows in the assets panel while it's
-    // imported, with nothing on the canvas; a double-click makes a board.
-    const flow = await page<{ name: string; emptyCanvas: boolean; state: string }>(ASSET_IMPORT_CHECK)
-    if (flow.state !== "done") problems.push(`the recording's import in the assets panel ended "${flow.state}"`)
-    else if (!flow.emptyCanvas) problems.push("importing put something on the canvas; it should only list the recording in the assets")
-    else done.push(`imported ${flow.name} into the assets, nothing on the canvas until it was double-clicked`)
+    // The project is the folder the video is in: eyeoh reads the recording
+    // on its own, with nothing on the canvas; Files (⌘B) shows it, and a
+    // double-click makes a board.
+    const flow = await page<{ name: string; emptyCanvas: boolean; state: string; project: string }>(FOLDER_CHECK)
+    if (flow.project !== path.basename(dir)) problems.push(`the ask bar names the project "${flow.project}", not the folder "${path.basename(dir)}"`)
+    else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
+    else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
+    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); eyeoh read ${flow.name} on its own, and nothing was on the canvas until it was double-clicked in Files`)
 
     // (A picture of the first pass's card, while it shows.)
     if (process.env.EYEOH_SCREENSHOT) {
@@ -113,22 +115,22 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     } else if (imp.transcript === "done") {
       problems.push("a transcript appeared without whisper.cpp set up")
     }
-    let saved = savedProject(projects)
+    let saved = savedProject(dir)
     if (!saved) problems.push("no project.json was saved")
     else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
     if (!imp.pass) problems.push("eyeoh didn't tidy the new recording on its own (no first pass)")
     else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
     else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
-    // The project folder: notes (EYEOH.md) and an assets folder; the top bar
-    // opens the notes, the assets panel the folder.
-    if (saved && (!fs.existsSync(path.join(saved.dir, "EYEOH.md")) || !fs.existsSync(path.join(saved.dir, "assets")))) problems.push("the project has no EYEOH.md or assets folder")
-    if (!(await page<boolean>(`return !![...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "EYEOH.md") && !!document.querySelector("[data-assets] button[aria-label='Show the assets folder']");`))) problems.push("there's no EYEOH.md button in the top bar, or no assets folder button in the assets panel")
+    // The project folder: EYEOH.md at the top, eyeoh's own files in .eyeoh;
+    // the top bar opens the notes and the Files drawer.
+    if (!fs.existsSync(path.join(dir, "EYEOH.md")) || !fs.existsSync(path.join(dir, ".eyeoh", "index"))) problems.push("the project folder has no EYEOH.md, or no .eyeoh with its index")
+    if (!(await page<boolean>(`return ["EYEOH.md", "Files"].every((t) => [...document.querySelectorAll("header button")].some((b) => b.textContent.trim() === t));`))) problems.push("the top bar has no EYEOH.md or Files button")
     if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); eyeoh tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
 
     // 2. Cut three words, play across the cut, undo and redo.
     if (transcribes && problems.length === 0) {
       const cut = await page<{ selection: string; duration: number; struck: string }>(CUT_CHECK)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const clips = videoOf(saved)?.clips ?? []
       if (cut.struck.toLowerCase().replace(/[^a-z ]/g, "") !== CUT_WORDS.join(" ")) problems.push(`struck through "${cut.struck}" after cutting ${CUT_WORDS.join(" ")}`)
       if (clips.length !== 2) problems.push(`project.json has ${clips.length} clips after one cut`)
@@ -155,7 +157,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     let captions = false
     if (transcribes && problems.length === 0) {
       const cc = await page<{ showing: string }>(CAPTIONS_CHECK)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       if (!videoOf(saved)?.captions.enabled) problems.push("project.json doesn't have captions on")
       if (!/write/i.test(cc.showing)) problems.push(`the stage's captions show "${cc.showing}"`)
       if (problems.length === 0) {
@@ -166,9 +168,9 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
 
     // 4. The AI, when asked to try it: a real request.
     if (transcribes && problems.length === 0 && process.env.EYEOH_SMOKE_AI === "1" && process.env.OPENROUTER_API_KEY) {
-      const before = videoOf(savedProject(projects))!
+      const before = videoOf(savedProject(dir))!
       const ai = await page<{ reply: string; detail: string; struck: string; duration: number }>(AI_CHECK)
-      const after = videoOf(savedProject(projects))!
+      const after = videoOf(savedProject(dir))!
       if (!/shared/i.test(ai.struck)) problems.push(`after asking to cut "shared", the struck words are "${ai.struck}" (the AI said "${ai.reply}")`)
       if (boardDurationMs(after) >= boardDurationMs(before)) problems.push(`the AI's cut didn't shorten the board (${boardDurationMs(before)} → ${boardDurationMs(after)} ms)`)
       if (!/\$/.test(ai.detail)) problems.push(`the log doesn't show what the request cost: "${ai.detail}"`)
@@ -177,7 +179,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
 
     // 5. Export.
     if (problems.length === 0) {
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const expected = saved ? boardDurationMs(videoOf(saved)!) : 0
       const exp = await page<{ entry: string }>(EXPORT_CHECK)
       const exports = saved ? path.join(saved.dir, "exports") : ""
@@ -214,7 +216,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // 6. A design board, by hand.
     if (problems.length === 0) {
       const d = await page<{ srcdoc: string; entry: string; removed: boolean; back: boolean }>(DESIGN_CHECK)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const png = saved ? path.join(saved.dir, "exports", "thumbnail.png") : ""
       if (!d.srcdoc.includes("Your title")) problems.push("the new design board doesn't show its starting title")
       if (!d.entry.startsWith("Exported thumbnail.png")) problems.push(`exporting the design said "${d.entry}"`)
@@ -236,7 +238,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // 7. The AI makes a title card and a thumbnail: real requests.
     if (transcribes && problems.length === 0 && process.env.EYEOH_SMOKE_AI === "1" && process.env.OPENROUTER_API_KEY) {
       const ai = await page<{ reply: string; detail: string; video: string; design: string; designEntry: string }>(AI_DESIGN_CHECK)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const v = videoOf(saved)
       const designs = saved?.project.boards.filter((b) => b.kind === "design") ?? []
       if (!v || v.layers.length === 0) problems.push(`the AI added no layer (it said "${ai.reply}")`)
@@ -282,7 +284,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
           })()
         }
         const ag = await page<{ question: string; options: string[]; captions: boolean }>(AI_AGENT_CHECK)
-        const notes = fs.readFileSync(path.join(savedProject(projects)!.dir, "EYEOH.md"), "utf8")
+        const notes = fs.readFileSync(path.join(savedProject(dir)!.dir, "EYEOH.md"), "utf8")
         if (!/beginner/i.test(notes)) problems.push(`told to remember the audience, the agent didn't note it in EYEOH.md:\n${notes.slice(-300)}`)
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
@@ -297,7 +299,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // 8. Zoom on click, and a 9:16 version.
     if (problems.length === 0) {
       const m = await page<{ before: string; after: string; zoom: string; version: string; drag: boolean; tall: boolean | string }>(VERSION_CHECK)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const videos = saved?.project.boards.filter((b): b is VideoBoard => b.kind === "video") ?? []
       const original = videos[0]
       const vertical = videos.find((b) => b.output.height > b.output.width)
@@ -332,7 +334,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       const image = path.join(dir, "logo.png")
       await run(binPath("ffmpeg", binDir), ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=#f2b33d:size=200x100", "-frames:v", "1", image])
       const d = await page<{ name: string; outline: boolean; layer: boolean; exported: string; copies: number; afterUndo: number; image: string }>(HAND_DESIGN_CHECK.replace("__IMAGE__", JSON.stringify(image)))
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const design = saved?.project.boards.find((b) => b.kind === "design" && b.name === d.name)
       const html = design && design.kind === "design" ? design.html : ""
       if (!d.outline) problems.push("clicking the title didn't outline it")
@@ -364,7 +366,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (problems.length === 0) {
       const t = await page<{ snapped: number; guide: boolean; right: number; shapeIndex: [number, number]; shapes: number; name: string; widthShown: string }>(TOOLS_CHECK)
       if (t.widthShown !== "1080") problems.push(`after picking the post size, the board panel shows width ${t.widthShown}`)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const design = saved?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.name === "cover")
       const html = design?.html ?? ""
       if (!design) problems.push(`renaming the board to "cover" didn't save (the board is "${t.name}")`)
@@ -399,7 +401,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // 11. Pages and chats.
     if (problems.length === 0) {
       const pc = await page<{ first: string; emptyPage: boolean; moved: boolean; renamed: string; back: boolean; undone: boolean; freshChat: boolean; oldLog: boolean; chatsAfterDelete: number }>(PAGES_CHECK)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       if (pc.first !== "Page 1") problems.push(`the first board's page is "${pc.first}", not "Page 1"`)
       if (!pc.emptyPage) problems.push("a new page wasn't empty, with a way to start")
       if (!pc.moved) problems.push("moving the design to the new page didn't move it")
@@ -418,9 +420,9 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (problems.length === 0) {
       const image = path.join(dir, "photo.png")
       await run(binPath("ffmpeg", binDir), ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=#2b6cb0:size=200x100", "-frames:v", "1", image])
-      const before = savedProject(projects)?.project.boards.length ?? 0
+      const before = savedProject(dir)?.project.boards.length ?? 0
       const r = await page<{ name: string; width: number; height: number }>(`const r = await window.eyeoh.openPath(${JSON.stringify(image)}); const b = r.design.boards[0]; return { name: b.name, width: b.width, height: b.height };`)
-      saved = savedProject(projects)
+      saved = savedProject(dir)
       const board = saved?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.name === r.name)
       if ((saved?.project.boards.length ?? 0) !== before + 1 || !board) problems.push("opening an image didn't add a design board")
       else if (board.width !== 200 || board.height !== 100 || !board.html.includes("eyeoh-media://")) problems.push(`the image's board is ${board.width}×${board.height}: ${board.html.slice(0, 120)}`)
@@ -529,12 +531,11 @@ function videoOf(saved: { project: Project } | null | undefined): VideoBoard | u
   return saved?.project.boards.find((b): b is VideoBoard => b.kind === "video")
 }
 
-function savedProject(root: string): { dir: string; project: Project } | null {
+// savedProject reads the project saved in a folder: .eyeoh/project.json.
+function savedProject(dir: string): { dir: string; project: Project } | null {
   try {
-    for (const name of fs.readdirSync(root)) {
-      const file = path.join(root, name, "project.json")
-      if (fs.existsSync(file)) return { dir: path.join(root, name), project: Project.parse(JSON.parse(fs.readFileSync(file, "utf8"))) }
-    }
+    const file = path.join(dir, ".eyeoh", "project.json")
+    if (fs.existsSync(file)) return { dir, project: Project.parse(JSON.parse(fs.readFileSync(file, "utf8"))) }
   } catch {
     // fall through
   }
@@ -585,17 +586,20 @@ const HELPERS = `
   const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
 `
 
-const ASSET_IMPORT_CHECK = `
-  const rec = await until(() => document.querySelector("[data-asset-recording]"), 10000, "the recording didn't show in the assets panel");
-  const name = rec.dataset.assetRecording;
+const FOLDER_CHECK = `
+  const project = (await until(() => document.querySelector("[data-project]"), 10000, "the ask bar doesn't name the project")).textContent.trim();
+  if (!document.querySelector("[data-files]")) key("b", { metaKey: true });
+  const file = await until(() => document.querySelector("[data-file='smoke test.mp4']"), 10000, "the recording isn't in Files");
   const emptyCanvas = !document.querySelector("[data-board]") && !document.querySelector("[data-design]");
-  const state = await until(() => (rec.dataset.import === "done" || rec.dataset.import === "failed" ? rec.dataset.import : null), 90000, "the import didn't finish");
+  const state = await until(() => { const f = document.querySelector("[data-file='smoke test.mp4']"); return f && (f.dataset.read === "done" || f.dataset.read === "failed") ? f.dataset.read : null; }, 90000, "reading the recording didn't finish");
   const stillEmpty = emptyCanvas && !document.querySelector("[data-board]");
   if (state === "done") {
-    rec.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    document.querySelector("[data-file='smoke test.mp4']").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await until(() => document.querySelector("[data-board]"), 5000, "double-clicking the recording didn't put a board on the canvas");
   }
-  return { name, emptyCanvas: stillEmpty, state };
+  key("b", { metaKey: true }); // Files closed again
+  await sleep(100);
+  return { name: file.dataset.file, emptyCanvas: stillEmpty, state, project };
 `
 
 const IMPORT_CHECK = `

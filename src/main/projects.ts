@@ -1,9 +1,11 @@
-// Projects live in folders: project.json (the edit), media/ (working copies),
-// index/ (what eyeoh knows about each recording), assets/ (anything the
-// creator drops in: logos, fonts, music, past thumbnails, notes) and EYEOH.md
-// (what eyeoh should know about the channel, read before every task, as
-// Claude Code reads CLAUDE.md). A session starts a project the first time
-// something is opened, named after it.
+// A project is a folder, as a repo is for Claude Code: the creator's files,
+// organised however they like (recordings, logos, music, notes), EYEOH.md
+// at the top (what eyeoh should know about the channel, read before every
+// task, as Claude Code reads CLAUDE.md), exports/ for what eyeoh renders, and
+// eyeoh's own working files hidden in .eyeoh/, as git keeps .git: the edit
+// (project.json), working copies (media/) and what eyeoh knows about each
+// recording (index/). Recordings inside the folder are saved by their path
+// in it, so the folder can move.
 // Pure Node, so it's tested without Electron.
 import { createHash } from "node:crypto"
 import fs from "node:fs"
@@ -34,7 +36,7 @@ export class ProjectStore {
   private undone: Change[] = []
   private done: Change[] = []
 
-  constructor(private readonly root: string) {}
+  constructor(readonly root: string) {}
 
   get dir(): string | null {
     return this.current?.dir ?? null
@@ -44,22 +46,42 @@ export class ProjectStore {
     return this.current?.project ?? null
   }
 
-  // ensure returns the session's project folder, creating one named after
-  // nameHint if there isn't one yet.
+  // ensure returns the open project's folder, making a new one (named
+  // after nameHint, in the default place) if none is open.
   ensure(nameHint: string): string {
     if (this.current) return this.current.dir
     const base = folderName(nameHint)
     fs.mkdirSync(this.root, { recursive: true })
     let name = base
     for (let n = 2; fs.existsSync(path.join(this.root, name)); n++) name = `${base} ${n}`
-    const dir = path.join(this.root, name)
-    fs.mkdirSync(path.join(dir, "media"), { recursive: true })
-    fs.mkdirSync(path.join(dir, "index"), { recursive: true })
-    fs.mkdirSync(path.join(dir, "assets"), { recursive: true })
-    fs.writeFileSync(path.join(dir, NOTES_FILE), NOTES_TEMPLATE)
-    this.current = { dir, project: emptyProject(name) }
+    this.open(path.join(this.root, name))
+    return this.current!.dir
+  }
+
+  // open opens a folder as the project: the one saved in it, or a new one
+  // named after it. Undo starts afresh.
+  open(dir: string): Project {
+    const abs = path.resolve(dir)
+    fs.mkdirSync(path.join(abs, EYEOH_DIR, "media"), { recursive: true })
+    fs.mkdirSync(path.join(abs, EYEOH_DIR, "index"), { recursive: true })
+    if (!fs.existsSync(path.join(abs, NOTES_FILE))) fs.writeFileSync(path.join(abs, NOTES_FILE), NOTES_TEMPLATE)
+    const file = path.join(abs, EYEOH_DIR, "project.json")
+    let project = emptyProject(path.basename(abs) || "untitled")
+    if (fs.existsSync(file)) {
+      const saved = Project.parse(JSON.parse(fs.readFileSync(file, "utf8")))
+      project = { ...saved, sources: saved.sources.map((s) => ({ ...s, file: path.isAbsolute(s.file) ? s.file : path.join(abs, s.file) })) }
+    }
+    this.current = { dir: abs, project }
+    this.done = []
+    this.undone = []
     this.save()
-    return dir
+    return project
+  }
+
+  close() {
+    this.current = null
+    this.done = []
+    this.undone = []
   }
 
   // The notes: EYEOH.md, what eyeoh should know about the channel.
@@ -91,13 +113,10 @@ export class ProjectStore {
     this.writeNotes(`${text.slice(0, end).trimEnd()}\n${line}\n${next < 0 ? "" : `\n${text.slice(next + 1)}`}`)
   }
 
-  get assetsDir(): string {
-    return path.join(this.need(), "assets")
-  }
-
-  // listAssets lists what's in assets/, a few levels down.
-  listAssets(): Asset[] {
-    const root = this.assetsDir
+  // The folder's own files, as the creator sees them: everything but what's
+  // hidden (.eyeoh, dotfiles), a few levels down.
+  listFiles(): Asset[] {
+    const root = this.need()
     const out: Asset[] = []
     const walk = (dir: string, depth: number) => {
       let entries: fs.Dirent[] = []
@@ -107,7 +126,7 @@ export class ProjectStore {
         return
       }
       for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-        if (out.length >= 300 || e.name.startsWith(".")) continue
+        if (out.length >= 500 || e.name.startsWith(".")) continue
         const full = path.join(dir, e.name)
         if (e.isDirectory()) {
           if (depth < 3) walk(full, depth + 1)
@@ -120,13 +139,25 @@ export class ProjectStore {
     return out
   }
 
-  // assetPath is a file in assets/, refusing anything outside it.
-  assetPath(rel: string): string {
-    const root = this.assetsDir
-    const full = path.resolve(root, rel)
-    if (full !== root && !full.startsWith(root + path.sep)) throw new Error(`"${rel}" isn't in the assets folder`)
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`there's no "${rel}" in the assets folder`)
+  // filePath is a file in the folder, by its path there, refusing anything
+  // outside it or in eyeoh's hidden files.
+  filePath(rel: string): string {
+    const root = this.need()
+    const full = path.resolve(root, rel.replace(/^@/, ""))
+    if (!full.startsWith(root + path.sep) || full.startsWith(path.join(root, EYEOH_DIR) + path.sep)) throw new Error(`"${rel}" isn't in the project folder`)
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`there's no "${rel}" in the project folder`)
     return full
+  }
+
+  // inside says whether a file is in the folder (not in .eyeoh).
+  inside(file: string): boolean {
+    const root = this.current?.dir
+    const full = path.resolve(file)
+    return !!root && full.startsWith(root + path.sep) && !full.startsWith(path.join(root, EYEOH_DIR) + path.sep)
+  }
+
+  get mediaDir(): string {
+    return path.join(this.need(), EYEOH_DIR, "media")
   }
 
   // addVideo adds a recording as a source with a board that plays it whole.
@@ -189,19 +220,18 @@ export class ProjectStore {
     return this.apply([{ id: board.id, after: board }], `new ${board.name}`, page.pages)
   }
 
-  // copyAsset copies a file into assets/, under its own name (numbered if
-  // that's taken), and returns its path there.
-  copyAsset(file: string): string {
-    this.ensure(path.basename(file, path.extname(file)))
-    const dir = this.assetsDir
-    fs.mkdirSync(dir, { recursive: true })
+  // copyIn copies a file into the folder, under its own name (numbered if
+  // that's taken), and returns its path there; one already in it stays put.
+  copyIn(file: string): string {
+    const dir = this.ensure(path.basename(file, path.extname(file)))
+    const rel = (f: string) => path.relative(dir, f).split(path.sep).join("/")
+    if (this.inside(file)) return rel(path.resolve(file))
     const ext = path.extname(file)
     const base = path.basename(file, ext)
     let dest = path.join(dir, `${base}${ext}`)
-    if (path.resolve(file).startsWith(dir + path.sep)) return path.relative(dir, path.resolve(file)).split(path.sep).join("/")
     for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${base} ${n}${ext}`)
     fs.copyFileSync(file, dest)
-    return path.relative(dir, dest).split(path.sep).join("/")
+    return rel(dest)
   }
 
   board(id: string): Board {
@@ -475,11 +505,11 @@ export class ProjectStore {
   }
 
   proxyPath(id: string): string {
-    return path.join(this.need(), "media", `${id}.mp4`)
+    return path.join(this.need(), EYEOH_DIR, "media", `${id}.mp4`)
   }
 
   indexDir(id: string): string {
-    return path.join(this.need(), "index", id)
+    return path.join(this.need(), EYEOH_DIR, "index", id)
   }
 
   private need(): string {
@@ -487,16 +517,20 @@ export class ProjectStore {
     return this.current.dir
   }
 
-  // save writes project.json whole or not at all.
+  // save writes .eyeoh/project.json whole or not at all, with recordings in
+  // the folder saved by their path in it.
   private save() {
     const { dir, project } = this.current!
-    const file = path.join(dir, "project.json")
-    fs.writeFileSync(`${file}.part`, JSON.stringify(Project.parse(project), null, 2) + "\n")
+    const file = path.join(dir, EYEOH_DIR, "project.json")
+    const portable = { ...project, sources: project.sources.map((s) => ({ ...s, file: this.inside(s.file) ? path.relative(dir, s.file).split(path.sep).join("/") : s.file })) }
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(`${file}.part`, JSON.stringify(Project.parse(portable), null, 2) + "\n")
     fs.renameSync(`${file}.part`, file)
   }
 }
 
 export const NOTES_FILE = "EYEOH.md"
+export const EYEOH_DIR = ".eyeoh" // eyeoh's own files in a project folder, hidden
 
 // What a new project's notes start as: headings to fill in, by hand or by
 // /init.
