@@ -56,6 +56,12 @@ export const IPC = {
   stopAsking: "eyeoh:ai:stop",
   // A chat that's gone: the AI forgets its conversation.
   forgetChat: "eyeoh:ai:forget",
+  // The agent's questions, answered from the window.
+  answerAgent: "eyeoh:ai:answer",
+  // The project's notes (EYEOH.md) and assets folder.
+  projectNotes: "eyeoh:project:notes",
+  openNotes: "eyeoh:project:open-notes",
+  openAssets: "eyeoh:project:open-assets",
   aiProgress: "eyeoh:ai:progress",
 } as const
 
@@ -157,12 +163,28 @@ export interface AskResult {
   reply: string
   actions: string[]
   costUsd: number | null
+  plan: PlanItem[] // the agent's plan, as it left it
+}
+
+// A step of the agent's plan, as the creator sees it.
+export interface PlanItem {
+  text: string
+  status: "pending" | "doing" | "done"
+}
+
+// A question the agent is waiting on.
+export interface AgentQuestion {
+  id: string
+  text: string
+  options: string[]
 }
 
 export interface AiProgressEvent {
   boardId: string
   step?: string // "cut 4 words"
   boards?: Board[] // drafts of the boards it's changing or made, as it goes
+  plan?: PlanItem[] // its plan, when it sets or updates one
+  question?: AgentQuestion | null // a question it's waiting on; null when answered
 }
 
 export interface ExportProgressEvent {
@@ -236,5 +258,10 @@ export interface EyeohBridge {
   ask(boardId: string, request: string, context: AskContext): Promise<AskResult>
   stopAsking(boardId: string): Promise<void>
   forgetChat(chat: string): Promise<void>
+  answerAgent(id: string, answer: string): Promise<void>
+  // projectNotes says whether EYEOH.md says anything yet.
+  projectNotes(): Promise<{ project: boolean; empty: boolean }>
+  openNotes(): Promise<void>
+  openAssets(): Promise<void>
   onAiProgress(listener: (e: AiProgressEvent) => void): () => void
 }

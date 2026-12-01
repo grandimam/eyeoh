@@ -13,8 +13,10 @@ const s = (label: string, request: string): Suggestion => ({ label, request })
 
 // done lists the labels of suggestions already true of the selection (the
 // captions on, the pauses cut), so they aren't offered again.
-export function suggestionsFor(kind: SelectionKind, hasRecording: boolean, done: string[] = []): Suggestion[] {
-  return offers(kind, hasRecording).filter((s) => !done.includes(s.label))
+// setup says EYEOH.md is still empty, so eyeoh offers to set it up first.
+export function suggestionsFor(kind: SelectionKind, hasRecording: boolean, done: string[] = [], setup = false): Suggestion[] {
+  const all = offers(kind, hasRecording).filter((s) => !done.includes(s.label))
+  return setup && kind === "none" ? [s("Set up EYEOH.md", "/init"), ...all] : all
 }
 
 function offers(kind: SelectionKind, hasRecording: boolean): Suggestion[] {

@@ -21,7 +21,7 @@ import type { VideoIndex } from "../shared/media-index"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
 import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
-import { ProjectStore } from "./projects"
+import { NOTES_TEMPLATE, notesEmpty, ProjectStore } from "./projects"
 import { renderCaptionTrack, renderHtml } from "./render"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
@@ -76,6 +76,9 @@ const boardSources = new Map<string, string>()
 // The AI, once there's a key; and the requests running, by board.
 let assistant: Assistant | undefined
 const asking = new Map<string, AbortController>()
+// The agent's questions, waiting on the creator's answers.
+const questions = new Map<string, (answer: string) => void>()
+let questionCount = 0
 const model = () => process.env.EYEOH_MODEL || DEFAULT_MODEL
 
 function aiStatus(): AiStatus {
@@ -103,6 +106,38 @@ function copyImage(file: string): ImportedImage {
 // openAny opens a video or an image: a video is granted, for the UI to
 // import; an image becomes a design board at its own size (at most 4096 px
 // on the long side), on the given page.
+// smallJpeg is a picture for the AI to look at: at most 1024 px on its long
+// side, as a JPEG, base64.
+function smallJpeg(img: Electron.NativeImage): string {
+  const { width, height } = img.getSize()
+  const k = Math.min(1, 1024 / Math.max(width || 1, height || 1))
+  return (k < 1 ? img.resize({ width: Math.round(width * k), quality: "good" }) : img).toJPEG(82).toString("base64")
+}
+
+// lookAtAsset shows the AI a file from the assets folder: an image as a
+// picture, text as text, a video by its first second; anything else, what
+// it is.
+async function lookAtAsset(file: string): Promise<{ data?: string; text?: string; about: string }> {
+  const full = projects!.assetPath(file)
+  const ext = path.extname(full).slice(1).toLowerCase()
+  const bytes = fs.statSync(full).size
+  if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) {
+    const img = nativeImage.createFromPath(full)
+    if (img.isEmpty()) return { about: `${file}: an image eyeoh can't read (${ext})` }
+    const { width, height } = img.getSize()
+    return { data: smallJpeg(img), about: `${file}, ${width}×${height}. To use it in a design: use_asset.` }
+  }
+  if (["md", "txt", "csv", "json", "srt", "vtt"].includes(ext)) {
+    const text = fs.readFileSync(full, "utf8")
+    return { text: text.length > 20_000 ? `${text.slice(0, 20_000)}\n…` : text, about: `${file}, ${bytes} bytes:` }
+  }
+  if (VIDEO_EXTENSIONS.includes(ext)) {
+    const data = await worker!.call("frame", { file: full, atMs: 1000, width: 768 })
+    return { data, about: `${file}: a video, ${bytes} bytes; its frame at one second. To edit it, open it in eyeoh.` }
+  }
+  return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which eyeoh can't show you.` }
+}
+
 // point is a spot on the canvas, if v is one.
 function point(v: unknown): { x: number; y: number } | undefined {
   if (!v || typeof v !== "object") return undefined
@@ -476,11 +511,14 @@ function start() {
     // starts for them if there isn't one.
     if (!boardId) access.allowDir(store().ensure("untitled"))
     if (!projects?.project) throw new Error("open something first")
-    if (asking.has(boardId)) throw new Error("the AI is already working on this board")
+    // One task at a time: the agent works on the whole project.
+    if (asking.size > 0) throw new Error("the AI is already working on something; wait, or stop it")
+    access.allowDir(projects.dir!)
     const board = boardId ? projects.board(boardId) : null
-    // The recording a video board plays; for a design, the project's first
-    // imported one, for frames.
-    const sourceId = board?.kind === "video" ? boardSources.get(boardId) : projects.project.sources.find((s) => indexes.has(s.id))?.id
+    // Every recording that's imported; the one a video board plays, or the
+    // project's first, is the one "this" means.
+    const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id)).map((s) => ({ source: s, index: indexes.get(s.id)! }))
+    const sourceId = board?.kind === "video" ? boardSources.get(boardId) : recordings[0]?.source.id
     const index = sourceId ? indexes.get(sourceId) : undefined
     if (board?.kind === "video" && (!sourceId || !index)) throw new Error("this recording hasn't been imported yet")
     const recording: Recording | null = sourceId && index ? { source: projects.source(sourceId), index } : null
@@ -499,22 +537,65 @@ function start() {
     const controller = new AbortController()
     asking.set(boardId, controller)
     const sender = e.sender
-    const send = (ev: { step?: string; boards?: unknown }) => {
+    const send = (ev: { step?: string; boards?: unknown; plan?: unknown; question?: unknown }) => {
       if (!sender.isDestroyed()) sender.send(IPC.aiProgress, { boardId, ...ev })
     }
     const project = projects.project
     try {
       const r = await assistant.ask(
         request.slice(0, 4000),
-        { board, recording, selection, playheadMs, element, takenIds: project.boards.map((b) => b.id), takenNames: project.boards.map((b) => b.name), pages: project.pages, page },
+        {
+          board,
+          recording,
+          boards: project.boards,
+          recordings,
+          sourceOf: Object.fromEntries(boardSources),
+          notes: projects.readNotes(),
+          assets: projects.listAssets(),
+          selection,
+          playheadMs,
+          element,
+          takenIds: project.boards.map((b) => b.id),
+          takenNames: project.boards.map((b) => b.name),
+          pages: project.pages,
+          page,
+        },
         {
           step: (step) => send({ step }),
           draft: (boards) => send({ boards }),
-          lookAt: (atMs) => worker!.call("frame", { file: projects!.proxyPath(recording!.source.id), atMs, width: 768 }),
-          grabFrame: async (atMs) => {
+          plan: (plan) => send({ plan }),
+          lookAt: (atMs, sid) => worker!.call("frame", { file: projects!.proxyPath(sid ?? recording!.source.id), atMs, width: 768 }),
+          render: async (d) => {
+            const png = await renderHtml(layerDocument(d.html, d.css, d.width, d.height, false, inlineFonts(d.html, d.css)), d.width, d.height)
+            return smallJpeg(nativeImage.createFromBuffer(png))
+          },
+          lookAtAsset: (file) => lookAtAsset(file),
+          assetUrl: (file) => mediaURL(projects!.assetPath(file)),
+          remember: (note) => projects!.remember(note),
+          writeNotes: (text) => projects!.writeNotes(text),
+          askCreator: (question, options) =>
+            new Promise<string>((resolve, reject) => {
+              const id = `q${++questionCount}`
+              questions.set(id, (answer) => {
+                questions.delete(id)
+                send({ question: null })
+                resolve(answer)
+              })
+              controller.signal.addEventListener(
+                "abort",
+                () => {
+                  if (!questions.delete(id)) return
+                  send({ question: null })
+                  reject(new Error("stopped"))
+                },
+                { once: true },
+              )
+              send({ question: { id, text: question, options } })
+            }),
+          grabFrame: async (atMs, sid) => {
             // Full size from the recording itself, into the project, where the
             // canvas and export can load it.
-            const src = recording!.source
+            const src = sid ? projects!.source(sid) : recording!.source
             const data = await worker!.call("frame", { file: src.file, atMs, width: Math.min(1920, src.width - (src.width % 2)) })
             const file = path.join(projects!.dir!, "media", "frames", `${src.id}-${atMs}.jpg`)
             fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -525,15 +606,20 @@ function start() {
         },
         chat,
       )
-      // Someone may have edited the board by hand meanwhile; don't undo that.
-      // (Moving it on the canvas doesn't count, and stays.)
+      // Someone may have edited a board it changed by hand meanwhile; don't
+      // undo that. (Moving it on the canvas doesn't count, and stays.)
       const unplaced = (b: Board) => JSON.stringify({ ...b, at: undefined })
-      if (board && unplaced(projects.board(boardId)) !== unplaced(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
+      for (const b of r.boards) {
+        const before = project.boards.find((x) => x.id === b.id)
+        const now = projects.project?.boards.find((x) => x.id === b.id)
+        if (before && (!now || unplaced(now) !== unplaced(before))) throw new Error(`"${before.name}" changed while the AI worked, so its edit wasn't applied; ask again`)
+      }
       const where = (id: string) => projects!.project!.boards.find((x) => x.id === id)?.at
       const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: { ...b, at: where(b.id) ?? b.at } })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit", r.pages ?? undefined)
       // A version the AI made plays the same recording.
+      for (const [id, src] of Object.entries(r.sourceOf)) boardSources.set(id, src)
       for (const b of result.boards) if (b.kind === "video" && !boardSources.has(b.id) && recording) boardSources.set(b.id, recording.source.id)
-      return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd }
+      return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan }
     } catch (err) {
       throw new Error(aiError(err, controller.signal.aborted))
     } finally {
@@ -549,6 +635,35 @@ function start() {
   ipcMain.handle(IPC.stopAsking, (e, boardId: unknown) => {
     checkSender(e)
     if (typeof boardId === "string") asking.get(boardId)?.abort()
+  })
+
+  ipcMain.handle(IPC.answerAgent, (e, id: unknown, answer: unknown) => {
+    checkSender(e)
+    if (typeof id === "string" && typeof answer === "string") questions.get(id)?.(answer.slice(0, 2000))
+  })
+
+  ipcMain.handle(IPC.projectNotes, (e) => {
+    checkSender(e)
+    if (!projects?.dir) return { project: false, empty: true }
+    return { project: true, empty: notesEmpty(projects.readNotes()) }
+  })
+
+  // EYEOH.md in the person's own editor, and the assets folder in Finder.
+  ipcMain.handle(IPC.openNotes, async (e) => {
+    checkSender(e)
+    const dir = store().ensure("untitled")
+    access.allowDir(dir)
+    if (!fs.existsSync(projects!.notesPath)) projects!.writeNotes(NOTES_TEMPLATE)
+    const err = await shell.openPath(projects!.notesPath)
+    if (err) throw new Error(err)
+  })
+
+  ipcMain.handle(IPC.openAssets, async (e) => {
+    checkSender(e)
+    store().ensure("untitled")
+    fs.mkdirSync(projects!.assetsDir, { recursive: true })
+    const err = await shell.openPath(projects!.assetsDir)
+    if (err) throw new Error(err)
   })
 
   ipcMain.handle(IPC.showFile, (e, file: unknown) => {

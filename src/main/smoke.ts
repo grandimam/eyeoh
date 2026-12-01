@@ -112,6 +112,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (!imp.pass) problems.push("eyeoh didn't tidy the new recording on its own (no first pass)")
     else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
     else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
+    // The project folder: notes (EYEOH.md) and an assets folder, and the
+    // top bar opens both.
+    if (saved && (!fs.existsSync(path.join(saved.dir, "EYEOH.md")) || !fs.existsSync(path.join(saved.dir, "assets")))) problems.push("the project has no EYEOH.md or assets folder")
+    if (!(await page<boolean>(`return !![...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "EYEOH.md") && !![...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Assets");`))) problems.push("the top bar has no EYEOH.md or Assets button")
     if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); eyeoh tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
 
     // 2. Cut three words, play across the cut, undo and redo.
@@ -253,6 +257,29 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         if (!n.made) problems.push("asking with nothing selected made nothing")
         else if (!n.selected) problems.push("what the AI made with nothing selected wasn't selected")
         else done.push(`with nothing selected, asked for a post: made "${n.made}"`)
+        // The agent: told something lasting, it notes it in EYEOH.md; asked to
+        // ask, it waits for the answer and does what it says.
+        // (A picture of the agent waiting on its question, while it shows.)
+        const shooting = process.env.EYEOH_SCREENSHOT
+        if (shooting) {
+          await page<boolean>("window.__eyeohShot = true; return true;")
+          void (async () => {
+            for (let i = 0; i < 600; i++) {
+              await new Promise((r) => setTimeout(r, 200))
+              if (await win.webContents.executeJavaScript("!!window.__eyeohAsked")) {
+                await new Promise((r) => setTimeout(r, 500))
+                fs.writeFileSync(shooting.replace(/\.png$/, "-question.png"), (await win.webContents.capturePage()).toPNG())
+                return
+              }
+            }
+          })()
+        }
+        const ag = await page<{ question: string; options: string[]; captions: boolean }>(AI_AGENT_CHECK)
+        const notes = fs.readFileSync(path.join(savedProject(projects)!.dir, "EYEOH.md"), "utf8")
+        if (!/beginner/i.test(notes)) problems.push(`told to remember the audience, the agent didn't note it in EYEOH.md:\n${notes.slice(-300)}`)
+        else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
+        else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
+        else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
         // A suggestion at the selection: pick a title, click Bigger.
         const g = await page<{ before: number; after: number }>(AI_CHIP_CHECK)
         if (!(g.after > g.before)) problems.push(`clicking Bigger on a picked title left it at ${g.after}px (was ${g.before}px)`)
@@ -714,7 +741,7 @@ const AI_DESIGN_CHECK = `
   const box = document.querySelector("#ask");
   await until(() => !box.disabled, 5000, "the chat box stayed off");
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-  set.call(box, "Add a title card that says “eyeoh” in big white letters for the first two seconds, and make a thumbnail for this video with a frame from it and a short title.");
+  set.call(box, "Add a title card that says “eyeoh” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
   box.dispatchEvent(new Event("input", { bubbles: true }));
   const before = document.querySelectorAll("[data-entry=eyeoh]").length;
   await sleep(50);
@@ -1045,6 +1072,38 @@ const CANVAS_CHECK = `
   const atBottom = fixed() === bottom0;
   const freeChips = chips();
   return { id, moved, undone, panned, zoomed, inside, out, designChips, atBottom, freeChips, canAsk };
+`
+
+// The agent remembers, and asks: with the video selected, tell it the
+// audience, then have it ask about captions and answer Yes.
+const AI_AGENT_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  board().querySelector("[aria-label^=Select]").click(); await sleep(200);
+  const send = async (text) => {
+    const box = document.querySelector("#ask");
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    set.call(box, text); box.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(50);
+    document.querySelector("button[aria-label=Send]").click();
+    await until(() => document.querySelector("[data-working]") || document.querySelector("[data-question]"), 5000, "the AI didn't start");
+  };
+  await send("Remember this about my channel: my audience is beginner programmers.");
+  await until(() => !document.querySelector("[data-run]"), 120000, "the AI didn't answer");
+  await sleep(300);
+  // Captions off first, so turning them on is the agent's doing.
+  const capButton = document.querySelector("button[aria-label=Captions], button[aria-label*=aption]");
+  if (capButton && capButton.getAttribute("aria-pressed") === "true") { capButton.click(); await sleep(400); }
+  await send("Before changing anything, ask me whether to turn the captions on, with the options Yes and No, and then do what I answer.");
+  const q = await until(() => document.querySelector("[data-question]"), 120000, "the agent didn't ask");
+  window.__eyeohAsked = true; // (for a picture of the question)
+  await sleep(window.__eyeohShot ? 1500 : 0);
+  const question = q.querySelector("p").textContent;
+  const options = [...q.querySelectorAll("[data-option]")].map((b) => b.dataset.option);
+  q.querySelector("[data-option='Yes']")?.click();
+  await until(() => !document.querySelector("[data-run]"), 120000, "the AI didn't finish after the answer");
+  await sleep(400);
+  const captions = !!document.querySelector("button[aria-pressed=true][aria-label*=aption]");
+  return { question, options, captions };
 `
 
 // Inside a design, pick its title and click the Bigger suggestion.

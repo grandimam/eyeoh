@@ -1,5 +1,6 @@
-import { ArrowUp, ChevronDown, History, Minus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, History, Minus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import type { AgentQuestion, PlanItem } from "../shared/ipc"
 import type { Suggestion } from "./suggestions"
 import type { LogEntry } from "./types"
 
@@ -23,7 +24,9 @@ interface Props {
   placeholder: string
   status: string // the model, or why it can't be asked
   working: string | null // what the AI is doing, while it works
+  run: { plan: PlanItem[]; steps: string[]; question: AgentQuestion | null } | null // the agent's task, as it goes
   onAsk: (request: string) => void
+  onAnswer: (id: string, answer: string) => void // to a question the agent asked
   onStop: () => void
 }
 
@@ -32,7 +35,7 @@ interface Props {
 // ⌘K or / focuses it. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection, suggestions, canAsk, placeholder, status, working, onAsk, onStop }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection, suggestions, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -47,10 +50,11 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
     if (working) setOpen(true)
   }, [working])
 
+  // The newest at the bottom, in sight: an answer, a step, a question.
   useEffect(() => {
     // Braces: scrollIntoView returns a promise now.
     void end.current?.scrollIntoView({ block: "end" })
-  }, [log.length, working, open])
+  }, [log.length, working, open, run?.steps.length, run?.plan, run?.question])
 
   // Folds away on a click elsewhere, and focuses on ⌘K or /.
   useEffect(() => {
@@ -78,8 +82,16 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
     }
   }, [working])
 
+  const question = run?.question ?? null
   const ask = (text: string) => {
-    if (!text.trim() || !canAsk || working) return
+    if (!text.trim()) return
+    // While the agent waits on a question, what's typed is the answer.
+    if (question) {
+      onAnswer(question.id, text.trim())
+      setDraft("")
+      return
+    }
+    if (!canAsk || working) return
     onAsk(text.trim())
     setDraft("")
     if (box.current) box.current.style.height = ""
@@ -114,7 +126,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
             </div>
           )}
           {open && (
-            <div data-thread className={`flex max-h-[min(340px,42vh)] flex-col overflow-hidden ${card}`}>
+            <div data-thread className={`flex flex-col overflow-hidden ${working ? "max-h-[min(520px,46vh)]" : "max-h-[min(380px,40vh)]"} ${card}`}>
               <div className="flex h-9 flex-none items-center gap-1 border-b border-line px-2">
                 <button type="button" aria-label="Chats" aria-haspopup="menu" aria-expanded={menu} disabled={!!working} onClick={() => setMenu((m) => !m)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg hover:bg-raised disabled:opacity-60">
                   <span data-current-chat className="truncate font-medium">
@@ -134,6 +146,17 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
                 {log.map((e) => (
                   <div key={e.id} data-entry={e.who} className={e.who === "you" ? "max-w-[85%] self-end rounded-lg bg-raised px-3 py-1.5" : ""}>
                     <p className={`text-[13px] whitespace-pre-wrap ${e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
+                    {e.plan && <Plan items={e.plan} />}
+                    {e.steps && (
+                      <details className="mt-1.5 text-[11.5px] text-fg3">
+                        <summary className="cursor-default select-none hover:text-fg2">{e.steps.length === 1 ? "1 action" : `${e.steps.length} actions`}</summary>
+                        <ul className="mt-1 flex flex-col gap-0.5 pl-3">
+                          {e.steps.map((st, i) => (
+                            <li key={i}>{st}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                     {e.detail && (
                       <div data-detail className="mt-1 text-[11px] text-fg3">
                         {e.detail}
@@ -142,10 +165,36 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
                   </div>
                 ))}
                 {working && (
-                  <p data-working className="flex items-center gap-2 text-[12px] text-fg2">
-                    <span className="size-1.5 animate-pulse rounded-full bg-sulfur" aria-hidden="true" />
-                    {working}…
-                  </p>
+                  <div data-run className="flex flex-col gap-2">
+                    {run && run.plan.length > 0 && <Plan items={run.plan} live />}
+                    {run && run.steps.length > 0 && (
+                      <ul data-steps className="flex flex-col gap-0.5 text-[11.5px] text-fg3">
+                        {run.steps.slice(-5).map((st, i, all) => (
+                          <li key={`${run.steps.length - all.length + i}`} className={i === all.length - 1 ? "text-fg2" : ""}>
+                            {st}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {question ? (
+                      <div data-question className="flex flex-col gap-2 rounded-lg bg-sulfur-soft px-3 py-2.5">
+                        <p className="text-[13px] text-fg">{question.text}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {question.options.map((o) => (
+                            <button key={o} type="button" data-option={o} onClick={() => onAnswer(question.id, o)} className="h-7 rounded-md bg-panel px-2.5 text-[12px] text-fg ring-1 ring-line hover:ring-sulfur">
+                              {o}
+                            </button>
+                          ))}
+                          <span className="self-center text-[11px] text-fg3">or type an answer below</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <p data-working className="flex items-center gap-2 text-[12px] text-fg2">
+                        <span className="size-1.5 animate-pulse rounded-full bg-sulfur" aria-hidden="true" />
+                        {working}…
+                      </p>
+                    )}
+                  </div>
                 )}
                 <div ref={end} />
               </div>
@@ -167,7 +216,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
             ref={box}
             rows={1}
             value={draft}
-            disabled={!canAsk}
+            disabled={!canAsk && !question}
             onFocus={() => setOpen(true)}
             onChange={(e) => {
               setDraft(e.target.value)
@@ -184,16 +233,16 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
                 box.current?.blur()
               }
             }}
-            placeholder={canAsk ? placeholder : status}
+            placeholder={question ? "Answer eyeoh…" : canAsk ? placeholder : status}
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />
-          {working ? (
+          {working && !(question && draft.trim()) ? (
             <button type="button" onClick={onStop} aria-label="Stop" className="grid size-8 flex-none place-items-center rounded-lg bg-raised text-fg hover:brightness-125">
               <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />
             </button>
           ) : (
-            <button type="button" onClick={() => ask(draft)} disabled={!canAsk || !draft.trim()} aria-label="Send" title={status} className="grid size-8 flex-none place-items-center rounded-lg bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3">
+            <button type="button" onClick={() => ask(draft)} disabled={(!canAsk && !question) || !draft.trim()} aria-label="Send" title={status} className="grid size-8 flex-none place-items-center rounded-lg bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3">
               <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
             </button>
           )}
@@ -210,5 +259,21 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
         )}
       </div>
     </div>
+  )
+}
+
+// Plan: the agent's checklist for a task, as it goes or as it left it.
+function Plan({ items, live }: { items: PlanItem[]; live?: boolean }) {
+  return (
+    <ol data-plan className="mt-1.5 flex flex-col gap-1">
+      {items.map((it, i) => (
+        <li key={i} data-status={it.status} className={`flex items-start gap-2 text-[12px] ${it.status === "done" ? "text-fg3" : it.status === "doing" ? "text-fg" : "text-fg2"}`}>
+          <span className={`mt-px grid size-3.5 flex-none place-items-center rounded-[3px] ${it.status === "done" ? "bg-sulfur text-white" : it.status === "doing" && live ? "text-sulfur-ink" : "ring-1 ring-boardline"}`}>
+            {it.status === "done" ? <Check size={10} strokeWidth={2.75} aria-hidden="true" /> : it.status === "doing" && live ? <CircleDot size={12} strokeWidth={2} aria-hidden="true" className="animate-pulse" /> : null}
+          </span>
+          <span className={it.status === "done" ? "line-through decoration-fg3/40" : ""}>{it.text}</span>
+        </li>
+      ))}
+    </ol>
   )
 }

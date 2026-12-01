@@ -1,6 +1,9 @@
-// Projects live in folders: project.json (the edit), media/ (working copies)
-// and index/ (what eyeoh knows about each recording). A session starts a
-// project the first time a video is imported, named after it.
+// Projects live in folders: project.json (the edit), media/ (working copies),
+// index/ (what eyeoh knows about each recording), assets/ (anything the
+// creator drops in: logos, fonts, music, past thumbnails, notes) and EYEOH.md
+// (what eyeoh should know about the channel, read before every task, as
+// Claude Code reads CLAUDE.md). A session starts a project the first time
+// something is opened, named after it.
 // Pure Node, so it's tested without Electron.
 import { createHash } from "node:crypto"
 import fs from "node:fs"
@@ -52,9 +55,78 @@ export class ProjectStore {
     const dir = path.join(this.root, name)
     fs.mkdirSync(path.join(dir, "media"), { recursive: true })
     fs.mkdirSync(path.join(dir, "index"), { recursive: true })
+    fs.mkdirSync(path.join(dir, "assets"), { recursive: true })
+    fs.writeFileSync(path.join(dir, NOTES_FILE), NOTES_TEMPLATE)
     this.current = { dir, project: emptyProject(name) }
     this.save()
     return dir
+  }
+
+  // The notes: EYEOH.md, what eyeoh should know about the channel.
+  get notesPath(): string {
+    return path.join(this.need(), NOTES_FILE)
+  }
+
+  readNotes(): string {
+    try {
+      return fs.readFileSync(this.notesPath, "utf8")
+    } catch {
+      return ""
+    }
+  }
+
+  writeNotes(text: string) {
+    fs.writeFileSync(this.notesPath, text.endsWith("\n") ? text : `${text}\n`)
+  }
+
+  // remember adds a line to the notes, under "Notes".
+  remember(note: string) {
+    const text = this.readNotes() || NOTES_TEMPLATE
+    const line = `- ${note.trim().replace(/\s+/g, " ")}`
+    const at = text.search(/^## Notes[ \t]*$/m)
+    if (at < 0) return this.writeNotes(`${text.trimEnd()}\n\n## Notes\n${line}\n`)
+    // At the end of the Notes section, in the order they were told.
+    const next = text.indexOf("\n## ", at + 1)
+    const end = next < 0 ? text.length : next
+    this.writeNotes(`${text.slice(0, end).trimEnd()}\n${line}\n${next < 0 ? "" : `\n${text.slice(next + 1)}`}`)
+  }
+
+  get assetsDir(): string {
+    return path.join(this.need(), "assets")
+  }
+
+  // listAssets lists what's in assets/, a few levels down.
+  listAssets(): Asset[] {
+    const root = this.assetsDir
+    const out: Asset[] = []
+    const walk = (dir: string, depth: number) => {
+      let entries: fs.Dirent[] = []
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (out.length >= 300 || e.name.startsWith(".")) continue
+        const full = path.join(dir, e.name)
+        if (e.isDirectory()) {
+          if (depth < 3) walk(full, depth + 1)
+        } else if (e.isFile()) {
+          out.push({ path: path.relative(root, full).split(path.sep).join("/"), kind: assetKind(e.name), bytes: fs.statSync(full).size })
+        }
+      }
+    }
+    walk(root, 0)
+    return out
+  }
+
+  // assetPath is a file in assets/, refusing anything outside it.
+  assetPath(rel: string): string {
+    const root = this.assetsDir
+    const full = path.resolve(root, rel)
+    if (full !== root && !full.startsWith(root + path.sep)) throw new Error(`"${rel}" isn't in the assets folder`)
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`there's no "${rel}" in the assets folder`)
+    return full
   }
 
   // addVideo adds a recording as a source with a board that plays it whole.
@@ -383,6 +455,53 @@ export class ProjectStore {
     fs.writeFileSync(`${file}.part`, JSON.stringify(Project.parse(project), null, 2) + "\n")
     fs.renameSync(`${file}.part`, file)
   }
+}
+
+export const NOTES_FILE = "EYEOH.md"
+
+// What a new project's notes start as: headings to fill in, by hand or by
+// /init.
+export const NOTES_TEMPLATE = `# EYEOH.md
+
+What eyeoh should know about this channel. eyeoh reads this before every
+task, and adds to it when you tell it to remember something. Write it
+yourself, or type /init and eyeoh drafts it with you.
+
+## The channel
+<!-- What it's about, in a sentence or two. -->
+
+## The audience
+<!-- Who watches, what they want, what they already know. -->
+
+## Style
+<!-- How the videos sound and look: tone, pacing, fonts, colours, thumbnails. -->
+
+## Rules
+<!-- Always or never: "never cut the jokes", "captions always on". -->
+
+## Notes
+`
+
+// notesEmpty says whether the notes say anything beyond the template.
+export function notesEmpty(text: string): boolean {
+  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What eyeoh should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
+}
+
+// An asset: a file in the project's assets folder.
+export interface Asset {
+  path: string // inside assets/, with forward slashes
+  kind: "image" | "video" | "audio" | "font" | "text" | "other"
+  bytes: number
+}
+
+function assetKind(name: string): Asset["kind"] {
+  const ext = path.extname(name).slice(1).toLowerCase()
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "heic"].includes(ext)) return "image"
+  if (["mov", "mp4", "m4v", "webm", "mkv"].includes(ext)) return "video"
+  if (["mp3", "wav", "m4a", "aac", "aif", "aiff", "flac", "ogg"].includes(ext)) return "audio"
+  if (["ttf", "otf", "woff", "woff2"].includes(ext)) return "font"
+  if (["md", "txt", "csv", "json", "srt", "vtt"].includes(ext)) return "text"
+  return "other"
 }
 
 // beside is the spot just right of a board, where its copy or version starts

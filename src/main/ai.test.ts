@@ -2,7 +2,7 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { describe, expect, it } from "vitest"
 import { designBoardFor, videoBoardFor, type Board, type DesignBoard, type Source, type VideoBoard } from "../shared/project"
-import { Assistant, describeBoard, describeRecording, type AskHooks, type BoardContext, type ModelCaller } from "./ai"
+import { Assistant, describeBoard, describeRecording, searchFootage, type AskHooks, type BoardContext, type ModelCaller, type PlanItem } from "./ai"
 
 const source: Source = { id: "s", file: "/tmp/demo.mov", durationMs: 6000, width: 1920, height: 1080, fps: 30, hasAudio: true }
 const words = [
@@ -75,7 +75,7 @@ describe("Assistant", () => {
     const first = requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]
     expect(first[0]!.text).toContain("1 400–600 um")
     expect(first[0]!.cache_control).toEqual({ type: "ephemeral" })
-    expect(first[1]!.text).toContain("The request: tighten it and add captions")
+    expect(first.at(-1)!.text).toContain("The task: tighten it and add captions")
     const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
     expect(results.map((x) => x.tool_use_id)).toEqual(["t1", "t2"])
     expect(String(results[1]!.content)).toContain("plays 1.55 s")
@@ -121,9 +121,9 @@ describe("Assistant", () => {
     const second = requests[1]!.messages
     expect(second).toHaveLength(3)
     const latest = second[2]!.content as Anthropic.TextBlockParam[]
-    expect(latest).toHaveLength(1)
-    expect(latest[0]!.text).toContain('Selected in the script: words 2–4 ("this is eyeoh.")')
-    expect(latest[0]!.text).toContain("The playhead is at 900 ms")
+    expect(latest).toHaveLength(2) // the notes, and the task; not the index again
+    expect(latest[1]!.text).toContain('Selected in the script: words 2–4 ("this is eyeoh.")')
+    expect(latest[1]!.text).toContain("The playhead is at 900 ms")
     a.forget("b1")
   })
 
@@ -140,13 +140,13 @@ describe("Assistant", () => {
     expect(steps).not.toContain("turned captions on")
     // The next request starts the conversation afresh, with the index.
     await a.ask("again", ctx(), hooks().h)
-    expect((requests[1]!.messages[0]!.content as Anthropic.TextBlockParam[])[0]!.text).toContain("The recording:")
+    expect((requests[1]!.messages[0]!.content as Anthropic.TextBlockParam[])[0]!.text).toContain('The recording "demo":')
     expect(requests[1]!.messages).toHaveLength(1)
   })
 
   it("refuses to loop forever, and passes on a refusal", async () => {
-    const forever = scripted(Array.from({ length: 20 }, (_, i) => ({ content: [tool(`t${i}`, "set_captions", { on: i % 2 === 0 })], stop: "tool_use" as const })))
-    await expect(new Assistant(forever.call, "m").ask("go", ctx(), hooks().h)).rejects.toThrow(/more than 16 steps/)
+    const forever = scripted(Array.from({ length: 60 }, (_, i) => ({ content: [tool(`t${i}`, "set_captions", { on: i % 2 === 0 })], stop: "tool_use" as const })))
+    await expect(new Assistant(forever.call, "m").ask("go", ctx(), hooks().h)).rejects.toThrow(/more than 50 steps/)
     const refused = scripted([{ content: [], stop: "refusal" }])
     await expect(new Assistant(refused.call, "m").ask("go", ctx(), hooks().h)).rejects.toThrow(/declined/)
   })
@@ -177,7 +177,7 @@ describe("layers and designs", () => {
     expect(JSON.stringify(grabbed.content)).toContain("Its URL: eyeoh-media://file/frame-1200.jpg")
   })
 
-  it("edits the selected design board, with design tools only", async () => {
+  it("edits the selected design board, and says when an action doesn't fit it", async () => {
     const design: DesignBoard = designBoardFor("d1", "thumbnail", 1280, 720)
     const { call, requests } = scripted([
       { content: [tool("t1", "set_design", { css: "main{background:#f2b33d}" }), tool("t2", "cut", { ranges: [{ from_ms: 0, to_ms: 100 }] })], stop: "tool_use" },
@@ -185,9 +185,9 @@ describe("layers and designs", () => {
     ])
     const r = await new Assistant(call, "m").ask("yellow background", ctx({ board: design }), hooks().h)
     expect(r.boards).toEqual([{ ...design, css: "main{background:#f2b33d}" }])
-    expect(requests[0]!.tools!.map((t) => (t as Anthropic.Tool).name)).toEqual(["set_design", "create_design", "look_at", "grab_frame"])
+    expect(requests[0]!.tools!.map((t) => (t as Anthropic.Tool).name)).toEqual(expect.arrayContaining(["set_design", "create_design", "cut", "plan", "ask_creator"]))
     const first = requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]
-    expect(first[1]!.text).toContain('The design board "thumbnail" is 1280×720 px.')
+    expect(first.at(-1)!.text).toContain('The design board "thumbnail" is 1280×720 px.')
     const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
     expect(String(results[1]!.content)).toMatch(/no action "cut"|works on video boards/)
   })
@@ -225,9 +225,9 @@ describe("chats and pages", () => {
     // Chat B starts afresh, with the recording; chat A's second request has
     // its first in it, and no second copy of the recording.
     expect(requests[1]!.messages).toHaveLength(1)
-    expect((requests[1]!.messages[0]!.content as Anthropic.TextBlockParam[])[0]!.text).toContain("The recording:")
+    expect((requests[1]!.messages[0]!.content as Anthropic.TextBlockParam[])[0]!.text).toContain('The recording "demo":')
     expect(requests[2]!.messages).toHaveLength(3)
-    expect((requests[2]!.messages[2]!.content as Anthropic.TextBlockParam[]).map((b) => b.text).join(" ")).not.toContain("The recording:")
+    expect((requests[2]!.messages[2]!.content as Anthropic.TextBlockParam[]).map((b) => b.text).join(" ")).not.toContain('The recording "demo":')
   })
 
   it("puts designs on a page by name, making it if it's new", async () => {
@@ -242,24 +242,83 @@ describe("chats and pages", () => {
 })
 
 describe("with nothing selected", () => {
-  it("makes new designs, offered only the actions that make boards", async () => {
+  it("makes new designs, and asks which board for an action on one", async () => {
     const { call, requests } = scripted([
       { content: [tool("t1", "create_design", { name: "poster", size: "story", html: "<h1>Launch</h1>", css: "" }), tool("t2", "cut", { ranges: [{ from_ms: 0, to_ms: 100 }] })], stop: "tool_use" },
       { content: [text("Made a poster.")], stop: "end_turn" },
     ])
     const r = await new Assistant(call, "m").ask("make a launch poster", ctx({ board: null }), hooks().h, "A")
     expect(r.boards).toEqual([{ id: "d1", kind: "design", name: "poster", width: 1080, height: 1920, html: "<h1>Launch</h1>", css: "", page: "p1" }])
-    expect(requests[0]!.tools!.map((t) => (t as Anthropic.Tool).name)).toEqual(["create_design", "look_at", "grab_frame"])
     expect((requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]).at(-1)!.text).toContain("Nothing is selected on the canvas")
     const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
-    expect(String(results[1]!.content)).toMatch(/none is selected/)
+    expect(String(results[1]!.content)).toMatch(/nothing is selected: say which board/)
+  })
+})
+
+describe("the agent", () => {
+  it("works across the project: reads the notes, plans, edits another board by name, checks a design, remembers", async () => {
+    const thumb: DesignBoard = designBoardFor("d1", "thumbnail", 1280, 720)
+    const talk = videoBoardFor("b1", "demo", source)
+    const { call, requests } = scripted([
+      {
+        content: [
+          tool("t1", "plan", { items: [{ text: "Tighten the demo", status: "doing" }, { text: "Check the thumbnail", status: "pending" }] }),
+          tool("t2", "cut_words", { board: "demo", spans: [{ first: 1, last: 1 }] }),
+          tool("t3", "look_at_board", { board: "thumbnail" }),
+          tool("t4", "remember", { note: "the audience is beginners" }),
+        ],
+        stop: "tool_use",
+      },
+      { content: [tool("t5", "plan", { items: [{ text: "Tighten the demo", status: "done" }, { text: "Check the thumbnail", status: "done" }] })], stop: "tool_use" },
+      { content: [text("I cut the “um” from the demo and checked the thumbnail.")], stop: "end_turn" },
+    ])
+    const plans: PlanItem[][] = []
+    const noted: string[] = []
+    const rendered: string[] = []
+    const r = await new Assistant(call, "m").ask(
+      "tighten the demo and check the thumbnail",
+      ctx({ board: thumb, boards: [talk, thumb], recordings: [{ source, index }], sourceOf: { b1: "s" }, notes: "# EYEOH.md\n## The audience\nBeginners learning to code.", assets: [{ path: "logo.png", kind: "image", bytes: 2048 }] }),
+      hooks({ plan: (p) => plans.push(p), remember: (n) => noted.push(n), render: async (d) => (rendered.push(d.name), "SlBFRw==") }).h,
+    )
+    // It's told the notes and the project, every board and asset in it.
+    const first = (requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]).map((b) => b.text).join("\n")
+    expect(first).toContain("Beginners learning to code.")
+    expect(first).toContain('- "demo" (video')
+    expect(first).toMatch(/- "thumbnail" \(design, 1280×720\) on the page "demo", selected/)
+    expect(first).toContain("- logo.png (image)")
+    // The design was selected; it cut the video by name.
+    expect(ranges(video(r))).toEqual([[0, 350], [650, 6000]]) // the word, and half the pause each side
+    expect(rendered).toEqual(["thumbnail"])
+    expect(noted).toEqual(["the audience is beginners"])
+    expect(plans.at(-1)!.every((p) => p.status === "done")).toBe(true)
+    expect(r.plan).toEqual(plans.at(-1))
+    expect(r.actions).toContain("noted in EYEOH.md: the audience is beginners")
+  })
+
+  it("asks the creator, and waits for the answer", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "ask_creator", { question: "Cut the long pause at the end?", options: ["Yes", "Keep it"] })], stop: "tool_use" },
+      { content: [text("Kept it.")], stop: "end_turn" },
+    ])
+    const asked: Array<[string, string[]]> = []
+    await new Assistant(call, "m").ask("tidy it", ctx(), hooks({ askCreator: async (q, o) => (asked.push([q, o]), "Keep it") }).h)
+    expect(asked).toEqual([["Cut the long pause at the end?", ["Yes", "Keep it"]]])
+    const result = (requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[])[0]!
+    expect(result.content).toBe("The creator answered: Keep it")
+  })
+
+  it("finds where something is said, as said or close", () => {
+    const rec = { source, index: { ...index, words: [...words, { text: "It", startMs: 2000, endMs: 2100 }, { text: "really", startMs: 2100, endMs: 2300 }, { text: "helps", startMs: 2300, endMs: 2500 }, { text: "beginners.", startMs: 2500, endMs: 2900 }] } }
+    expect(searchFootage([rec], "this is")).toEqual(['"demo" words 2–3 (700–1050 ms): …So um [this] [is] eyeoh. It really helps beginners.…'])
+    expect(searchFootage([rec], "helps a beginner")[0]).toContain("words 7–8")
+    expect(searchFootage([rec], "nothing here")).toEqual([])
   })
 })
 
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
     const d = describeRecording({ source, index })
-    expect(d).toContain("The recording: 6.00 s (6000 ms), 1920×1080, 30 fps, loudness -19.2 LUFS.")
+    expect(d).toContain('The recording "demo": 6.00 s (6000 ms), 1920×1080, 30 fps, loudness -19.2 LUFS.')
     expect(d).toContain("Pauses of half a second or more (start–end ms): 1700–6000")
     expect(d).toContain("4 1100–1600 eyeoh.")
     expect(describeRecording({ source, index: { transcript: "no-audio", words: [], shots: [], silences: [], loudnessLufs: null } })).toContain("No transcript: the recording has no sound.")

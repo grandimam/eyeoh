@@ -1,4 +1,4 @@
-import { ChevronDown, FolderOpen, Moon, Sun } from "lucide-react"
+import { ChevronDown, FileText, FolderOpen, Library, Moon, Sun } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Mark } from "./Mark"
 import type { Theme } from "./theme"
@@ -11,6 +11,8 @@ interface TopBarProps {
   title: string
   place: string
   onOpen?: () => void
+  onNotes?: () => void // EYEOH.md, in the person's editor
+  onAssets?: () => void // the assets folder
   exportState: ExportState
   onExport: (preset?: string) => void
   theme: Theme
@@ -19,7 +21,7 @@ interface TopBarProps {
 
 // The top bar: the mark and the project on the left, actions on the right.
 // It's also the window's drag strip (no title bar on macOS).
-export function TopBar({ title, place, onOpen, exportState, onExport, theme, onTheme }: TopBarProps) {
+export function TopBar({ title, place, onOpen, onNotes, onAssets, exportState, onExport, theme, onTheme }: TopBarProps) {
   const running = "progress" in exportState
   const presets = "ready" in exportState ? exportState.presets : undefined
   const [menu, setMenu] = useState(false)
@@ -52,6 +54,18 @@ export function TopBar({ title, place, onOpen, exportState, onExport, theme, onT
         >
           {theme === "paper" ? <Moon size={14} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={14} strokeWidth={1.75} aria-hidden="true" />}
         </button>
+        {onNotes && (
+          <button type="button" onClick={onNotes} title="What eyeoh knows about the channel: EYEOH.md, read before every task" className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+            <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
+            EYEOH.md
+          </button>
+        )}
+        {onAssets && (
+          <button type="button" onClick={onAssets} title="The project's assets folder: drop in logos, fonts, music, past thumbnails, notes" className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+            <Library size={14} strokeWidth={1.75} aria-hidden="true" />
+            Assets
+          </button>
+        )}
         {onOpen && (
           <button type="button" onClick={onOpen} className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
             <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />

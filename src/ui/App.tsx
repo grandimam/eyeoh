@@ -2,7 +2,14 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { AiStatus, EditResult, OpenedVideo, OpenResult } from "../shared/ipc"
+import type { AgentQuestion, AiStatus, EditResult, OpenedVideo, OpenResult, PlanItem } from "../shared/ipc"
+
+// AgentRun: the agent's task as it goes.
+interface AgentRun {
+  plan: PlanItem[]
+  steps: string[]
+  question: AgentQuestion | null
+}
 import type { VideoIndex } from "../shared/media-index"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
@@ -42,6 +49,11 @@ export function App() {
   const [ai, setAi] = useState<AiStatus | null>(null)
   const [theme, setTheme] = useState<Theme>(savedTheme)
   const [working, setWorking] = useState<{ boardId: string; step: string } | null>(null)
+  // The agent's task as it goes: its plan, what it's done, a question it's
+  // waiting on.
+  const [run, setRun] = useState<AgentRun>({ plan: [], steps: [], question: null })
+  // Whether EYEOH.md says anything yet: if not, eyeoh offers to set it up.
+  const [notesEmpty, setNotesEmpty] = useState(true)
   const [designs, setDesigns] = useState<DesignBoard[]>([])
   const [designExport, setDesignExport] = useState<{ id: string; at: number } | null>(null)
   const [tool, setTool] = useState<Tool>("select")
@@ -325,6 +337,14 @@ export function App() {
     [bridge, working, pages, applied, showPage, note],
   )
 
+  useEffect(() => {
+    if (!bridge || working) return
+    void bridge
+      .projectNotes()
+      .then((n) => setNotesEmpty(n.empty))
+      .catch(() => {})
+  }, [bridge, project, working])
+
   // The first pass: once a recording is imported, eyeoh tightens its pauses,
   // cuts its fillers, turns captions on and evens its loudness, as one step
   // to undo, and shows what it did on the board. Only once, and only on a
@@ -413,8 +433,13 @@ export function App() {
   // The AI's progress: what it's doing, and the boards as it changes them.
   useEffect(() => {
     if (!bridge) return
-    return bridge.onAiProgress(({ boardId, step, boards: drafts }) => {
-      if (step) setWorking((w) => (w && w.boardId === boardId ? { ...w, step } : w))
+    return bridge.onAiProgress(({ boardId, step, boards: drafts, plan, question }) => {
+      if (step) {
+        setWorking((w) => (w && w.boardId === boardId ? { ...w, step } : w))
+        if (step !== "thinking" && step !== "reading the project") setRun((r) => ({ ...r, steps: r.steps.at(-1) === step ? r.steps : [...r.steps, step] }))
+      }
+      if (plan) setRun((r) => ({ ...r, plan }))
+      if (question !== undefined) setRun((r) => ({ ...r, question }))
       if (drafts) showBoards(drafts, [])
     })
   }, [bridge, showBoards])
@@ -469,10 +494,13 @@ export function App() {
       const designsBefore = designs
       const range = !about && sel && selection ? selectedRange(selection) : null
       say({ who: "you", text: request })
+      // /init: set up EYEOH.md, as Claude Code's /init sets up CLAUDE.md.
+      const task = request.trim() === "/init" ? INIT_TASK : request
+      setRun({ plan: [], steps: [], question: null })
       setWorking({ boardId: target?.id ?? "", step: target ? "reading the board" : "thinking" })
       try {
         const el = !about && selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
-        const r = await bridge.ask(target?.id ?? "", request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel && !about ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
+        const r = await bridge.ask(target?.id ?? "", task, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel && !about ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
         applied(r.result)
         // Boards it made on another page: go there to see them.
         const made = r.result.boards.find((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id))
@@ -480,7 +508,7 @@ export function App() {
         if (where && where !== currentPage) showPage(where)
         if (made && !target) setSelected(made.id) // what it made, to see
         setSelection(null)
-        say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
+        say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd), plan: r.plan.length > 0 ? r.plan : undefined, steps: r.actions.length > 0 ? r.actions : undefined })
       } catch (e) {
         // Put back what the drafts changed.
         if (target?.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
@@ -828,6 +856,8 @@ export function App() {
         title={project?.name ?? (sel ? stem(sel.video.name) : "eyeoh")}
         place={project ? `saved · ${project.displayDir}` : "not saved yet"}
         onOpen={onOpen}
+        onNotes={bridge ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
+        onAssets={bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open the assets folder.", detail: cleanError(e), problem: true })) : undefined}
         exportState={exportState}
         onExport={(preset) => void exportBoard(preset)}
         theme={theme}
@@ -892,7 +922,12 @@ export function App() {
             onChat={setChat}
             onNewChat={newChat}
             onRemoveChat={removeChat}
-            suggestions={suggestionsFor(selectionKind, boards.some((b) => b.index), alreadyDone)}
+            suggestions={suggestionsFor(selectionKind, boards.some((b) => b.index), alreadyDone, notesEmpty)}
+            run={working ? run : null}
+            onAnswer={(id, answer) => {
+              say({ who: "you", text: answer })
+              void bridge?.answerAgent(id, answer)
+            }}
             selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
             canAsk={!!ai?.ready && !working}
             placeholder={placeholderFor(selectionKind)}
@@ -978,6 +1013,10 @@ function videoIn(r: EditResult): VideoBoard | undefined {
 
 // changes says what a request changed, in short: "−00:12.4 · +cc captions ·
 // +1 layer · +thumbnail · $0.04".
+// What /init asks: set up EYEOH.md with the creator.
+const INIT_TASK =
+  "Set up EYEOH.md for this channel. First look at what's in the project (the recordings, the boards, the assets folder) and work out what you can: what the channel is about, who it's for, how it looks and sounds. Then ask me about what you can't tell, a question at a time, with options where you can. Then write EYEOH.md with write_notes, keeping its headings, and tell me in a sentence what you wrote."
+
 function changes(target: ProjectBoard | null, r: EditResult, designsBefore: DesignBoard[], costUsd: number | null): string {
   const parts: string[] = []
   const after = videoIn(r)

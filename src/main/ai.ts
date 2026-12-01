@@ -1,25 +1,28 @@
-// The AI: Claude edits boards through a fixed set of actions, never the
-// pixels and never shell commands. One request runs a small tool loop: the
-// model reads what it's given (the recording's index, the board), calls
-// actions, and each action changes a draft, which the canvas shows at once.
-// When the model is done, its drafts become one change to undo. It works on
-// the selected board: a video board (cuts, captions, sound, title and end
-// cards) or a design board (a still made of HTML and CSS); from either it can
-// make new design boards. See docs/design.md, "The AI's actions".
+// The agent: eyeoh's AI works on the whole project the way Claude Code works
+// on a repo. It reads EYEOH.md (what to know about the channel), sees every
+// board, recording and asset, and carries a task through: it plans (and
+// shows the plan), watches and searches footage, edits any board, makes
+// designs, looks at what it made to check it, asks the creator when a
+// decision is theirs, and remembers what it's told. It acts only through
+// these tools, never the pixels and never shell commands; each change goes to
+// a draft the canvas shows at once, and when it's done the drafts become one
+// change to undo. See docs/design.md, "The agent".
 //
 // The model is reached through OpenRouter, which speaks Anthropic's Messages
 // API, so this uses Anthropic's SDK pointed at OpenRouter.
 import Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
-import { applyEdit, wordsRange, type Edit } from "../shared/edit"
+import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
+import type { PlanItem } from "../shared/ipc"
+import type { Asset } from "./projects"
 
 export const OPENROUTER_URL = "https://openrouter.ai/api"
 export const DEFAULT_MODEL = "anthropic/claude-opus-5.5"
 const MAX_TOKENS = 16_000
-const MAX_ROUNDS = 16 // model calls per request
+const MAX_ROUNDS = 50 // model calls per task
 
 // ModelCaller sends one request and returns the model's whole reply.
 export type ModelCaller = (params: Anthropic.MessageCreateParamsNonStreaming, signal: AbortSignal) => Promise<Anthropic.Message>
@@ -48,10 +51,16 @@ export interface Recording {
   index: Index
 }
 
-// What the AI is asked to work on, and what it knows.
+// What the agent knows: the whole project, and what the creator is looking
+// at.
 export interface BoardContext {
-  board: Board | null // the selected board; null: nothing is, so make new ones
-  recording: Recording | null // the recording a video board plays, or the project's first, for a design
+  board: Board | null // the selected board, what "this" means; null: nothing is
+  recording: Recording | null // the recording the selected board plays, or the project's first
+  boards?: Board[] // every board in the project (the selected one, if left out)
+  recordings?: Recording[] // every imported recording (the selected one's, if left out)
+  sourceOf?: Record<string, string> // which recording each video board plays
+  notes?: string // EYEOH.md
+  assets?: Asset[] // what's in the assets folder
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
   element?: { path: string; html: string } | null // selected in a design
@@ -64,10 +73,19 @@ export interface BoardContext {
 export interface AskHooks {
   step: (text: string) => void // what it's doing, for the chat
   draft: (boards: Board[]) => void // the boards it's changing or made, as they are now
-  lookAt: (sourceMs: number) => Promise<string> // a JPEG of that moment, base64
-  grabFrame: (sourceMs: number) => Promise<{ url: string; data: string }> // saved full size: its URL, and a preview, base64
+  lookAt: (sourceMs: number, sourceId?: string) => Promise<string> // a JPEG of that moment, base64
+  grabFrame: (sourceMs: number, sourceId?: string) => Promise<{ url: string; data: string }> // saved full size: its URL, and a preview, base64
+  plan?: (items: PlanItem[]) => void // the plan, as it stands
+  render?: (board: DesignBoard) => Promise<string> // a design as export draws it: a JPEG, base64
+  lookAtAsset?: (file: string) => Promise<{ data?: string; text?: string; about: string }> // a picture (JPEG, base64), or text
+  assetUrl?: (file: string) => string // an asset's URL, for a design
+  remember?: (note: string) => void // a line added to EYEOH.md
+  writeNotes?: (text: string) => void // EYEOH.md, written whole
+  askCreator?: (question: string, options: string[]) => Promise<string> // waits for the answer
   signal: AbortSignal
 }
+
+export type { PlanItem }
 
 export interface AskResult {
   boards: Board[] // every board it changed or made, as drafts
@@ -75,6 +93,8 @@ export interface AskResult {
   reply: string // what the model said it did
   actions: string[] // what it did, in short: "cut 9 pauses"
   costUsd: number | null // what OpenRouter charged, when it says
+  sourceOf: Record<string, string> // the recordings the video boards it made play
+  plan: PlanItem[] // its plan, as it left it
 }
 
 export class Assistant {
@@ -93,37 +113,53 @@ export class Assistant {
     this.told.delete(chat)
   }
 
-  // ask runs a request in a chat: chat names the conversation it belongs to.
+  // ask runs a task in a chat: chat names the conversation it belongs to.
   async ask(request: string, ctx: BoardContext, hooks: AskHooks, chat = ctx.board?.id ?? "canvas"): Promise<AskResult> {
     const target = ctx.board
+    const boards = ctx.boards ?? (target ? [target] : [])
+    const recordings = ctx.recordings ?? (ctx.recording ? [ctx.recording] : [])
     const history = this.histories.get(chat) ?? []
     const told = new Set(this.told.get(chat))
     const content: Anthropic.ContentBlockParam[] = []
-    // The recording's index, the first time this chat is about it.
+    // The selected board's recording, the first time this chat is about it;
+    // others it reads when it needs them.
     if (ctx.recording && !told.has(ctx.recording.source.id)) {
       content.push({ type: "text", text: describeRecording(ctx.recording), cache_control: { type: "ephemeral" } })
       told.add(ctx.recording.source.id)
     }
-    const about = target ? describe(target, ctx.recording?.source ?? null) : "Nothing is selected on the canvas: make what's asked for as new design boards."
-    content.push({ type: "text", text: `${about}\n${describeFocus(ctx)}\n\nThe request: ${request}` })
+    const notes = ctx.notes?.trim()
+    content.push({ type: "text", text: notes ? `The creator's notes (EYEOH.md), which come first:\n${notes}` : "There are no notes yet (EYEOH.md is empty): you don't know the channel or its audience. If that matters for this task, ask, or suggest /init." })
+    const about = target ? describe(target, ctx.recording?.source ?? null) : "Nothing is selected on the canvas."
+    content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
 
-    const drafts = new Map<string, Board>(target ? [[target.id, target]] : [])
-    const state: ToolState = { ctx, drafts, target: target?.id ?? "", hooks, taken: { ids: new Set(ctx.takenIds), names: new Set(ctx.takenNames) }, pages: [...ctx.pages] }
-    const tools = toolsFor(target, ctx.recording !== null)
+    const originals = new Map(boards.map((b) => [b.id, b]))
+    const state: ToolState = {
+      ctx,
+      drafts: new Map(originals),
+      originals,
+      recordings,
+      sourceOf: { ...(ctx.sourceOf ?? {}) },
+      hooks,
+      taken: { ids: new Set([...ctx.takenIds, ...boards.map((b) => b.id)]), names: new Set([...ctx.takenNames, ...boards.map((b) => b.name)]) },
+      pages: [...ctx.pages],
+      plan: [],
+      told,
+    }
+    const tools = Object.values(TOOL_DEFS)
     const actions: string[] = []
     let cost: number | null = null
     let reply = ""
     for (let round = 0; ; round++) {
-      if (round >= MAX_ROUNDS) throw new Error(`the AI took more than ${MAX_ROUNDS} steps; try a smaller request`)
-      hooks.step(round === 0 ? (ctx.recording && target?.kind === "video" ? "reading the recording" : target ? "reading the board" : "thinking") : "thinking")
+      if (round >= MAX_ROUNDS) throw new Error(`the AI took more than ${MAX_ROUNDS} steps; try a smaller task`)
+      hooks.step(round === 0 ? "reading the project" : "thinking")
       const res = await this.call({ model: this.model, max_tokens: MAX_TOKENS, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }, hooks.signal)
       const charged = (res.usage as { cost?: number } | undefined)?.cost
       if (typeof charged === "number") cost = (cost ?? 0) + charged
       messages.push({ role: "assistant", content: res.content })
       const uses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use")
       if (res.stop_reason === "refusal") throw new Error("the model declined this request")
-      if (res.stop_reason === "max_tokens" && uses.length > 0) throw new Error("the AI's answer was cut off; try a smaller request")
+      if (res.stop_reason === "max_tokens" && uses.length > 0) throw new Error("the AI's answer was cut off; try a smaller task")
       if (res.stop_reason !== "tool_use" || uses.length === 0) {
         reply = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim()
         break
@@ -133,13 +169,14 @@ export class Assistant {
         hooks.signal.throwIfAborted()
         try {
           const r = await runTool(use.name, use.input, state)
-          if (r.changed) hooks.draft(changedDrafts(drafts, ctx.board))
+          if (r.changed) hooks.draft(changedDrafts(state.drafts, originals))
           if (r.action) {
             actions.push(r.action)
             hooks.step(r.action)
           }
           results.push({ type: "tool_result", tool_use_id: use.id, content: r.content })
         } catch (e) {
+          hooks.signal.throwIfAborted()
           results.push({ type: "tool_result", tool_use_id: use.id, content: e instanceof Error ? e.message : String(e), is_error: true })
         }
       }
@@ -148,17 +185,28 @@ export class Assistant {
     this.histories.set(chat, messages)
     this.told.set(chat, told)
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
-    return { boards: changedDrafts(drafts, ctx.board), pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost }
+    const changed = changedDrafts(state.drafts, originals)
+    const made = Object.fromEntries(changed.filter((b) => !originals.has(b.id) && state.sourceOf[b.id]).map((b) => [b.id, state.sourceOf[b.id]!]))
+    return { boards: changed, pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost, sourceOf: made, plan: state.plan }
   }
 }
 
 // changedDrafts lists the drafts that differ from how they started: the
-// target if it changed, and every board made.
-function changedDrafts(drafts: Map<string, Board>, original: Board | null): Board[] {
-  return [...drafts.values()].filter((b) => !original || b.id !== original.id || b !== original)
+// boards changed, and every board made.
+function changedDrafts(drafts: Map<string, Board>, originals: Map<string, Board>): Board[] {
+  return [...drafts.values()].filter((b) => originals.get(b.id) !== b)
 }
 
-const SYSTEM = `You edit inside eyeoh, a desktop editor for video and design. You change the person's boards with the tools; you never touch pixels or files. The person watches each change as you make it, and can undo everything you did for one request in a single step.
+const SYSTEM = `You are eyeoh, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is their recordings, their boards on the canvas, their assets folder and their notes (EYEOH.md). You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
+
+How to work:
+- The notes (EYEOH.md) say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. When the creator tells you something lasting about the channel, the audience or their preferences, save it with remember.
+- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the creator's files.
+- For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
+- Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board.
+- Check your work: after making or changing a design, look at it with look_at_board, and fix what doesn't read well (text too small, crowded, off-brand) before you finish.
+- Ask with ask_creator when a decision is the creator's: taste between real alternatives, anything that cuts a lot, anything you can't tell from the notes. Offer short options. Don't ask about what you can work out yourself.
+- Use the creator's assets when they fit (their logo, their fonts, their past thumbnails as a guide to the style): use_asset gives an image's URL for a design.
 
 A video board is a cut of a recording: clips, ranges of the recording that play back to back, plus captions, sound settings and layers (title cards, end cards) drawn over the video. A design board is a still image, such as a thumbnail or a post, made of HTML and CSS at its own size.
 
@@ -184,35 +232,46 @@ HTML and CSS, for layers and designs:
 Always:
 - "This", "here" and "these words" mean the words selected in the script, or the moment at the playhead.
 - Use look_at only when the picture matters to the request; it's slow.
-- If a request is unclear, or would remove most of the recording, ask instead of guessing.
+- If a request is unclear, or would remove most of the recording, ask with ask_creator instead of guessing.
 - Don't undo what the person did by hand unless asked.
 
-When you're done, answer in one or two short sentences saying what you changed, in plain words: no lists, no markdown, no times unless they help. If you changed nothing, say why.`
+When you're done, say what you did in two to four short sentences, in plain words: no markdown, no times unless they help, and what you'd suggest next if there's an obvious next step. If you changed nothing, say why.`
 
 const range = z.object({ from_ms: z.number().int().nonnegative(), to_ms: z.number().int().nonnegative() })
 const span = z.object({ first: z.number().int().nonnegative(), last: z.number().int().nonnegative() })
 const markup = z.string().max(100_000)
 const sizeName = z.enum(Object.keys(DESIGN_SIZES) as [keyof typeof DESIGN_SIZES, ...Array<keyof typeof DESIGN_SIZES>])
 const px = z.number().int().min(16).max(8192)
+const boardArg = z.string().min(1).max(80).optional()
+const recordingArg = z.string().min(1).max(200).optional()
 const inputs = {
-  cut: z.object({ ranges: z.array(range).min(1) }),
-  restore: z.object({ ranges: z.array(range).min(1) }),
-  cut_words: z.object({ spans: z.array(span).min(1) }),
-  restore_words: z.object({ spans: z.array(span).min(1) }),
-  keep_only: z.object({ ranges: z.array(range).min(1) }),
-  set_captions: z.object({ on: z.boolean() }),
-  set_audio: z.object({ denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional() }),
-  look_at: z.object({ at_ms: z.number().int().nonnegative() }),
-  grab_frame: z.object({ at_ms: z.number().int().nonnegative() }),
-  add_layer: z.object({ at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().positive(), html: markup, css: markup }),
-  update_layer: z.object({ id: z.string(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional(), html: markup.optional(), css: markup.optional() }),
-  remove_layer: z.object({ id: z.string() }),
+  cut: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
+  restore: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
+  cut_words: z.object({ board: boardArg, spans: z.array(span).min(1) }),
+  restore_words: z.object({ board: boardArg, spans: z.array(span).min(1) }),
+  keep_only: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
+  set_captions: z.object({ board: boardArg, on: z.boolean() }),
+  set_audio: z.object({ board: boardArg, denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional() }),
+  look_at: z.object({ recording: recordingArg, at_ms: z.number().int().nonnegative() }),
+  grab_frame: z.object({ recording: recordingArg, at_ms: z.number().int().nonnegative() }),
+  add_layer: z.object({ board: boardArg, at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().positive(), html: markup, css: markup }),
+  update_layer: z.object({ board: boardArg, id: z.string(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional(), html: markup.optional(), css: markup.optional() }),
+  remove_layer: z.object({ board: boardArg, id: z.string() }),
   create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup, page: z.string().min(1).max(60).optional() }),
-  make_version: z.object({ aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
-  set_framing: z.object({ mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
-  add_zoom: z.object({ at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
-  remove_zoom: z.object({ id: z.string() }),
-  set_design: z.object({ name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
+  make_version: z.object({ board: boardArg, aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
+  set_framing: z.object({ board: boardArg, mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
+  add_zoom: z.object({ board: boardArg, at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
+  remove_zoom: z.object({ board: boardArg, id: z.string() }),
+  set_design: z.object({ board: boardArg, name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
+  plan: z.object({ items: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "doing", "done"]) })).min(1).max(20) }),
+  read_recording: z.object({ recording: recordingArg }),
+  search_footage: z.object({ query: z.string().min(1).max(200) }),
+  look_at_board: z.object({ board: boardArg, at_ms: z.number().int().nonnegative().optional() }),
+  look_at_asset: z.object({ file: z.string().min(1).max(500) }),
+  use_asset: z.object({ file: z.string().min(1).max(500) }),
+  remember: z.object({ note: z.string().min(1).max(500) }),
+  write_notes: z.object({ text: z.string().min(1).max(20_000) }),
+  ask_creator: z.object({ question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(80)).max(5).optional() }),
 }
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object" as const, properties, required, additionalProperties: false })
@@ -220,44 +279,50 @@ const rangesSchema = { type: "array", minItems: 1, items: obj({ from_ms: { type:
 const spansSchema = { type: "array", minItems: 1, items: obj({ first: { type: "integer", description: "index of the first word" }, last: { type: "integer", description: "index of the last word, inclusive" } }, ["first", "last"]) }
 const html = { type: "string", description: "the markup inside <body>" }
 const css = { type: "string", description: "the stylesheet" }
+const boardProp = { type: "string", description: "the board's name; leave out for the selected board" }
+const recordingProp = { type: "string", description: "the recording's name; leave out for the selected board's" }
 
 const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
-  cut_words: { name: "cut_words", description: "Video: cut spans of words from the board, with a natural part of the pauses around them. Each span is the indexes of its first and last word, inclusive.", input_schema: obj({ spans: spansSchema }, ["spans"]) },
-  cut: { name: "cut", description: "Video: cut ranges of the recording from the board, in milliseconds of the recording: pauses, dead air, a shot.", input_schema: obj({ ranges: rangesSchema }, ["ranges"]) },
-  restore_words: { name: "restore_words", description: "Video: bring back spans of words that were cut.", input_schema: obj({ spans: spansSchema }, ["spans"]) },
-  restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ ranges: rangesSchema }, ["ranges"]) },
-  keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ ranges: rangesSchema }, ["ranges"]) },
-  set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit.", input_schema: obj({ on: { type: "boolean" } }, ["on"]) },
-  set_audio: { name: "set_audio", description: "Video: change what export does to the sound: denoise removes steady background noise; loudness_lufs evens out the level to a target (-14 for social video, -16 for podcasts, null to leave it as recorded). Fields left out stay as they are.", input_schema: obj({ denoise: { type: "boolean" }, loudness_lufs: { type: ["number", "null"] } }) },
-  look_at: { name: "look_at", description: "See one frame of the recording, at a time in milliseconds of the recording.", input_schema: obj({ at_ms: { type: "integer" } }, ["at_ms"]) },
-  grab_frame: { name: "grab_frame", description: "Save a full-size frame of the recording, at a time in milliseconds of the recording, to use in a layer or a design. Returns its URL, for an <img src> or a CSS url(), and shows it to you.", input_schema: obj({ at_ms: { type: "integer" } }, ["at_ms"]) },
-  add_layer: { name: "add_layer", description: "Video: draw HTML and CSS over the video for a while, such as a title card or an end card. at_ms and duration_ms are in the cut's time. The layer covers the whole output frame with a transparent background.", input_schema: obj({ at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["at_ms", "duration_ms", "html", "css"]) },
-  update_layer: { name: "update_layer", description: "Video: change a layer by its id. Fields left out stay as they are.", input_schema: obj({ id: { type: "string" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["id"]) },
-  remove_layer: { name: "remove_layer", description: "Video: remove a layer by its id.", input_schema: obj({ id: { type: "string" } }, ["id"]) },
+  cut_words: { name: "cut_words", description: "Video: cut spans of words from the board, with a natural part of the pauses around them. Each span is the indexes of its first and last word, inclusive.", input_schema: obj({ board: boardProp, spans: spansSchema }, ["spans"]) },
+  cut: { name: "cut", description: "Video: cut ranges of the recording from the board, in milliseconds of the recording: pauses, dead air, a shot.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
+  restore_words: { name: "restore_words", description: "Video: bring back spans of words that were cut.", input_schema: obj({ board: boardProp, spans: spansSchema }, ["spans"]) },
+  restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
+  keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
+  set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit.", input_schema: obj({ board: boardProp, on: { type: "boolean" } }, ["on"]) },
+  set_audio: { name: "set_audio", description: "Video: change what export does to the sound: denoise removes steady background noise; loudness_lufs evens out the level to a target (-14 for social video, -16 for podcasts, null to leave it as recorded). Fields left out stay as they are.", input_schema: obj({ board: boardProp, denoise: { type: "boolean" }, loudness_lufs: { type: ["number", "null"] } }) },
+  look_at: { name: "look_at", description: "See one frame of the recording, at a time in milliseconds of the recording.", input_schema: obj({ recording: recordingProp, at_ms: { type: "integer" } }, ["at_ms"]) },
+  grab_frame: { name: "grab_frame", description: "Save a full-size frame of the recording, at a time in milliseconds of the recording, to use in a layer or a design. Returns its URL, for an <img src> or a CSS url(), and shows it to you.", input_schema: obj({ recording: recordingProp, at_ms: { type: "integer" } }, ["at_ms"]) },
+  add_layer: { name: "add_layer", description: "Video: draw HTML and CSS over the video for a while, such as a title card or an end card. at_ms and duration_ms are in the cut's time. The layer covers the whole output frame with a transparent background.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["at_ms", "duration_ms", "html", "css"]) },
+  update_layer: { name: "update_layer", description: "Video: change a layer by its id. Fields left out stay as they are.", input_schema: obj({ board: boardProp, id: { type: "string" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["id"]) },
+  remove_layer: { name: "remove_layer", description: "Video: remove a layer by its id.", input_schema: obj({ board: boardProp, id: { type: "string" } }, ["id"]) },
   create_design: { name: "create_design", description: "Make a new design board: a still image of HTML and CSS. size picks a standard size (thumbnail 1280×720, post 1080×1080, story 1080×1920, card 1920×1080), or give width and height in pixels. page puts it on the page of that name, made if it's new; without it, the board goes on the page the person is looking at.", input_schema: obj({ name: { type: "string" }, size: { type: "string", enum: Object.keys(DESIGN_SIZES) }, width: { type: "integer" }, height: { type: "integer" }, html, css, page: { type: "string", description: "a page name" } }, ["name", "html", "css"]) },
-  set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
-  make_version: { name: "make_version", description: "Video: make another version of this board in a new shape (9:16 for Reels, Shorts and TikTok; 1:1; 4:5; 16:9), with the same cut, captions and sound. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars.", input_schema: obj({ aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }, ["aspect"]) },
-  set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
-  add_zoom: { name: "add_zoom", description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.", input_schema: obj({ at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } }, ["at_ms", "duration_ms", "x", "y", "scale"]) },
-  remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ id: { type: "string" } }, ["id"]) },
-}
-
-// toolsFor lists the actions that make sense for a board, or with nothing
-// selected, the ones that make new boards.
-function toolsFor(board: Board | null, hasRecording: boolean): Anthropic.Tool[] {
-  if (!board) return (["create_design", ...(hasRecording ? (["look_at", "grab_frame"] as const) : [])] as Array<keyof typeof inputs>).map((n) => TOOL_DEFS[n])
-  const video: Array<keyof typeof inputs> = ["cut_words", "cut", "restore_words", "restore", "keep_only", "set_captions", "set_audio", "add_layer", "update_layer", "remove_layer", "add_zoom", "remove_zoom", "set_framing", "make_version", "look_at", "grab_frame", "create_design"]
-  const design: Array<keyof typeof inputs> = ["set_design", "create_design", ...(hasRecording ? (["look_at", "grab_frame"] as const) : [])]
-  return (board.kind === "video" ? video : design).map((n) => TOOL_DEFS[n])
+  set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ board: boardProp, name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
+  make_version: { name: "make_version", description: "Video: make another version of this board in a new shape (9:16 for Reels, Shorts and TikTok; 1:1; 4:5; 16:9), with the same cut, captions and sound. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars.", input_schema: obj({ board: boardProp, aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }, ["aspect"]) },
+  set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
+  add_zoom: { name: "add_zoom", description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } }, ["at_ms", "duration_ms", "x", "y", "scale"]) },
+  remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ board: boardProp, id: { type: "string" } }, ["id"]) },
+  plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
+  read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
+  search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
+  look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms; captions and layers aren't drawn).", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
+  look_at_asset: { name: "look_at_asset", description: "Look at a file in the creator's assets folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the assets folder, as listed" } }, ["file"]) },
+  use_asset: { name: "use_asset", description: "Get the URL of an image in the assets folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string" } }, ["file"]) },
+  remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to EYEOH.md, so every later task knows it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
+  write_notes: { name: "write_notes", description: "Write EYEOH.md whole, in Markdown, keeping its headings (The channel, The audience, Style, Rules, Notes). For /init, or when the creator asks to rewrite the notes.", input_schema: obj({ text: { type: "string" } }, ["text"]) },
+  ask_creator: { name: "ask_creator", description: "Ask the creator something and wait for the answer: a decision that's theirs. Give up to five short options when you can; they can also answer in their own words.", input_schema: obj({ question: { type: "string" }, options: { type: "array", maxItems: 5, items: { type: "string" } } }, ["question"]) },
 }
 
 interface ToolState {
   ctx: BoardContext
-  drafts: Map<string, Board>
-  target: string
+  drafts: Map<string, Board> // every board, as the task has left it
+  originals: Map<string, Board>
+  recordings: Recording[]
+  sourceOf: Record<string, string> // board id → the recording it plays
   hooks: AskHooks
   taken: { ids: Set<string>; names: Set<string> }
-  pages: Page[] // as the request leaves them: create_design can add one
+  pages: Page[] // as the task leaves them: create_design can add one
+  plan: PlanItem[]
+  told: Set<string> // recordings this chat has read
 }
 
 interface ToolResult {
@@ -267,68 +332,107 @@ interface ToolResult {
 }
 
 async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolResult> {
-  const target = st.drafts.get(st.target)
-  const rec = st.ctx.recording
-  const needVideo = (): VideoBoard => {
-    if (!target) throw new Error(`${name} works on a video board, and none is selected`)
-    if (target.kind !== "video") throw new Error(`${name} works on video boards; the selected board is a design`)
-    return target
+  const names = () => [...st.drafts.values()].map((b) => `"${b.name}"`).join(", ") || "none"
+  // pick finds a board by name (or id); without one, the selected board.
+  const pick = (which?: string): Board => {
+    if (which) {
+      const k = which.trim().toLowerCase()
+      const b = [...st.drafts.values()].find((x) => x.name.toLowerCase() === k || x.id === which.trim())
+      if (!b) throw new Error(`there's no board "${which}"; the boards are ${names()}`)
+      return b
+    }
+    const sel = st.ctx.board ? st.drafts.get(st.ctx.board.id) : undefined
+    if (!sel) throw new Error(`nothing is selected: say which board (the board field): ${names()}`)
+    return sel
   }
-  const needRecording = (): Recording => {
-    if (!rec) throw new Error("there's no recording in this project")
-    return rec
+  const needVideo = (which?: string): VideoBoard => {
+    const b = pick(which)
+    if (b.kind !== "video") throw new Error(`${name} works on video boards; "${b.name}" is a design`)
+    return b
+  }
+  // The recording a video board plays.
+  const recOf = (b: VideoBoard): Recording => {
+    const id = st.sourceOf[b.id] ?? b.clips[0]?.source
+    const r = st.recordings.find((x) => x.source.id === id)
+    if (!r) throw new Error(`the recording "${b.name}" plays hasn't been imported yet`)
+    return r
+  }
+  // A recording by name; without one, the selected board's, or the first.
+  const recNamed = (which?: string): Recording => {
+    if (which) {
+      const k = which.trim().toLowerCase()
+      const r = st.recordings.find((x) => recordingName(x.source).toLowerCase() === k || x.source.id === which.trim())
+      if (!r) throw new Error(`there's no recording "${which}"; the recordings are ${st.recordings.map((x) => `"${recordingName(x.source)}"`).join(", ") || "none"}`)
+      return r
+    }
+    const sel = st.ctx.board ? st.drafts.get(st.ctx.board.id) : undefined
+    if (sel?.kind === "video") return recOf(sel)
+    const first = st.ctx.recording ?? st.recordings[0]
+    if (!first) throw new Error("there's no recording in this project")
+    return first
   }
   const put = (b: Board, action: string, note?: string): ToolResult => {
     const before = st.drafts.get(b.id)
     if (before && JSON.stringify(before) === JSON.stringify(b)) return { content: "That changed nothing." }
     st.drafts.set(b.id, b)
-    return { changed: true, action, content: `Done.${note ? ` ${note}` : ""} ${describe(b, rec?.source ?? null)}` }
+    const source = b.kind === "video" ? (st.recordings.find((r) => r.source.id === (st.sourceOf[b.id] ?? b.clips[0]?.source))?.source ?? null) : null
+    return { changed: true, action, content: `Done.${note ? ` ${note}` : ""} ${describe(b, source)}` }
+  }
+  const newId = (prefix: string) => {
+    let n = 1
+    while (st.taken.ids.has(`${prefix}${n}`) || st.drafts.has(`${prefix}${n}`)) n++
+    return `${prefix}${n}`
+  }
+  const newName = (base: string) => {
+    let n = base
+    for (let k = 2; st.taken.names.has(n) || [...st.drafts.values()].some((b) => b.name === n); k++) n = `${base} ${k}`
+    return n
   }
 
   switch (name) {
     case "cut":
     case "restore": {
-      const board = needVideo()
-      const { source } = needRecording()
-      const { ranges } = parse(inputs[name], raw)
+      const a = parse(inputs[name], raw)
+      const board = needVideo(a.board)
+      const { source } = recOf(board)
       let next: VideoBoard = board
-      for (const r of ranges) {
+      for (const r of a.ranges) {
         if (r.to_ms <= r.from_ms) throw new Error(`the range ${r.from_ms}–${r.to_ms} ends before it starts`)
         next = edit(next, { kind: name, source: source.id, inMs: r.from_ms, outMs: Math.min(r.to_ms, source.durationMs) }, source)
       }
-      return put(next, `${name === "cut" ? "cut" : "restored"} ${count(ranges.length, "range")}`)
+      return put(next, `${name === "cut" ? "cut" : "restored"} ${count(a.ranges.length, "range")}${board.id === st.ctx.board?.id ? "" : ` in ${board.name}`}`)
     }
     case "cut_words":
     case "restore_words": {
-      const board = needVideo()
-      const { source, index } = needRecording()
-      const { spans } = parse(inputs[name], raw)
+      const a = parse(inputs[name], raw)
+      const board = needVideo(a.board)
+      const { source, index } = recOf(board)
       const kind = name === "cut_words" ? "cut" : "restore"
       let next: VideoBoard = board
-      for (const s of spans) {
-        if (s.last < s.first || s.last >= index.words.length) throw new Error(`there's no span of words ${s.first}–${s.last}; the transcript has words 0–${index.words.length - 1}`)
-        next = edit(next, { kind, source: source.id, ...wordsRange(index.words, s.first, s.last, source.durationMs) }, source)
+      for (const sp of a.spans) {
+        if (sp.last < sp.first || sp.last >= index.words.length) throw new Error(`there's no span of words ${sp.first}–${sp.last}; the transcript has words 0–${index.words.length - 1}`)
+        next = edit(next, { kind, source: source.id, ...wordsRange(index.words, sp.first, sp.last, source.durationMs) }, source)
       }
-      const n = spans.reduce((sum, s) => sum + s.last - s.first + 1, 0)
+      const n = a.spans.reduce((sum, sp) => sum + sp.last - sp.first + 1, 0)
       return put(next, `${kind === "cut" ? "cut" : "restored"} ${count(n, "word")}`)
     }
     case "keep_only": {
-      const board = needVideo()
-      const { source } = needRecording()
-      const { ranges } = parse(inputs.keep_only, raw)
-      return put(edit(board, { kind: "keep_only", source: source.id, ranges: ranges.map((r) => ({ inMs: r.from_ms, outMs: r.to_ms })) }, source), `kept ${count(ranges.length, "part")}`)
+      const a = parse(inputs.keep_only, raw)
+      const board = needVideo(a.board)
+      const { source } = recOf(board)
+      return put(edit(board, { kind: "keep_only", source: source.id, ranges: a.ranges.map((r) => ({ inMs: r.from_ms, outMs: r.to_ms })) }, source), `kept ${count(a.ranges.length, "part")}`)
     }
     case "set_captions": {
-      const { on } = parse(inputs.set_captions, raw)
-      return put(edit(needVideo(), { kind: "captions", enabled: on }, null), on ? "turned captions on" : "turned captions off")
+      const a = parse(inputs.set_captions, raw)
+      return put(edit(needVideo(a.board), { kind: "captions", enabled: a.on }, null), a.on ? "turned captions on" : "turned captions off")
     }
     case "set_audio": {
       const a = parse(inputs.set_audio, raw)
-      return put(edit(needVideo(), { kind: "audio", ...(a.denoise !== undefined ? { denoise: a.denoise } : {}), ...(a.loudness_lufs !== undefined ? { loudnessLufs: a.loudness_lufs } : {}) }, null), "changed the sound")
+      return put(edit(needVideo(a.board), { kind: "audio", ...(a.denoise !== undefined ? { denoise: a.denoise } : {}), ...(a.loudness_lufs !== undefined ? { loudnessLufs: a.loudness_lufs } : {}) }, null), "changed the sound")
     }
     case "add_layer": {
-      const board = needVideo()
       const a = parse(inputs.add_layer, raw)
+      const board = needVideo(a.board)
       const ids = new Set(board.layers.map((l) => l.id))
       let n = board.layers.length + 1
       while (ids.has(`l${n}`)) n++
@@ -336,28 +440,26 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       return put({ ...board, layers: [...board.layers, layer] }, "added a layer", `Its id is ${layer.id}.`)
     }
     case "update_layer": {
-      const board = needVideo()
       const a = parse(inputs.update_layer, raw)
+      const board = needVideo(a.board)
       const old = board.layers.find((l) => l.id === a.id)
       if (!old) throw new Error(`there's no layer "${a.id}"; the board has ${board.layers.map((l) => l.id).join(", ") || "none"}`)
       const layer: Layer = { ...old, ...(a.at_ms !== undefined ? { atMs: a.at_ms } : {}), ...(a.duration_ms !== undefined ? { durationMs: a.duration_ms } : {}), ...(a.html !== undefined ? { html: a.html } : {}), ...(a.css !== undefined ? { css: a.css } : {}) }
       return put({ ...board, layers: board.layers.map((l) => (l.id === a.id ? layer : l)) }, "changed a layer")
     }
     case "remove_layer": {
-      const board = needVideo()
-      const { id } = parse(inputs.remove_layer, raw)
-      if (!board.layers.some((l) => l.id === id)) throw new Error(`there's no layer "${id}"`)
-      return put({ ...board, layers: board.layers.filter((l) => l.id !== id) }, "removed a layer")
+      const a = parse(inputs.remove_layer, raw)
+      const board = needVideo(a.board)
+      if (!board.layers.some((l) => l.id === a.id)) throw new Error(`there's no layer "${a.id}"`)
+      return put({ ...board, layers: board.layers.filter((l) => l.id !== a.id) }, "removed a layer")
     }
     case "create_design": {
       const a = parse(inputs.create_design, raw)
       const std = a.size ? DESIGN_SIZES[a.size] : DESIGN_SIZES.thumbnail
       const width = a.width ?? std.width
       const height = a.height ?? std.height
-      let n = 1
-      while (st.taken.ids.has(`d${n}`) || st.drafts.has(`d${n}`)) n++
-      let boardName = a.name
-      for (let k = 2; st.taken.names.has(boardName) || [...st.drafts.values()].some((b) => b.name === boardName); k++) boardName = `${a.name} ${k}`
+      const id = newId("d")
+      const boardName = newName(a.name)
       // On the page asked for (made if it's new), else the one on the canvas.
       let page = st.ctx.page ?? st.pages[0]?.id
       if (a.page) {
@@ -370,53 +472,120 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
           page = `p${k}`
         }
       }
-      const design: DesignBoard = { id: `d${n}`, kind: "design", name: boardName, width, height, html: a.html, css: a.css, ...(page ? { page } : {}) }
+      const design: DesignBoard = { id, kind: "design", name: boardName, width, height, html: a.html, css: a.css, ...(page ? { page } : {}) }
       const where = st.pages.find((p) => p.id === page)?.name
       return put(design, `made ${boardName}`, where ? `It's on the page "${where}".` : undefined)
     }
     case "make_version": {
-      const board = needVideo()
       const a = parse(inputs.make_version, raw)
-      let n = 1
-      while (st.taken.ids.has(`b${n}`) || st.drafts.has(`b${n}`)) n++
-      let name = `${board.name} ${a.aspect}`
-      for (let k = 2; st.taken.names.has(name) || [...st.drafts.values()].some((b) => b.name === name); k++) name = `${board.name} ${a.aspect} ${k}`
-      const v = versionOf(board, `b${n}`, name, a.aspect)
+      const board = needVideo(a.board)
+      const id = newId("b")
+      const vname = newName(`${board.name} ${a.aspect}`)
+      const v = versionOf(board, id, vname, a.aspect)
       const page = pageOf(st.pages, board)
-      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", x: a.focus_x ?? 0.5, y: a.focus_y ?? 0.5 } }, `made ${name}`)
+      const src = st.sourceOf[board.id] ?? board.clips[0]?.source
+      if (src) st.sourceOf[id] = src
+      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", x: a.focus_x ?? 0.5, y: a.focus_y ?? 0.5 } }, `made ${vname}`)
     }
     case "set_framing": {
       const a = parse(inputs.set_framing, raw)
-      return put(edit(needVideo(), { kind: "framing", ...(a.mode ? { mode: a.mode } : {}), ...(a.focus_x !== undefined ? { x: a.focus_x } : {}), ...(a.focus_y !== undefined ? { y: a.focus_y } : {}) }, null), "changed the framing")
+      return put(edit(needVideo(a.board), { kind: "framing", ...(a.mode ? { mode: a.mode } : {}), ...(a.focus_x !== undefined ? { x: a.focus_x } : {}), ...(a.focus_y !== undefined ? { y: a.focus_y } : {}) }, null), "changed the framing")
     }
     case "add_zoom": {
       const a = parse(inputs.add_zoom, raw)
-      const next = edit(needVideo(), { kind: "add_zoom", atMs: a.at_ms, durationMs: a.duration_ms, x: a.x, y: a.y, scale: a.scale }, null)
-      const added = next.zooms.find((z) => !needVideo().zooms.some((o) => o.id === z.id))
+      const board = needVideo(a.board)
+      const next = edit(board, { kind: "add_zoom", atMs: a.at_ms, durationMs: a.duration_ms, x: a.x, y: a.y, scale: a.scale }, null)
+      const added = next.zooms.find((z) => !board.zooms.some((o) => o.id === z.id))
       return put(next, "added a zoom", added ? `Its id is ${added.id}.` : undefined)
     }
     case "remove_zoom": {
-      const { id } = parse(inputs.remove_zoom, raw)
-      return put(edit(needVideo(), { kind: "remove_zoom", id }, null), "removed a zoom")
+      const a = parse(inputs.remove_zoom, raw)
+      return put(edit(needVideo(a.board), { kind: "remove_zoom", id: a.id }, null), "removed a zoom")
     }
     case "set_design": {
-      if (!target || target.kind !== "design") throw new Error("set_design works on the selected design board, and none is selected")
       const a = parse(inputs.set_design, raw)
+      const target = pick(a.board)
+      if (target.kind !== "design") throw new Error(`set_design works on design boards; "${target.name}" is a video`)
       return put({ ...target, ...(a.name ? { name: a.name } : {}), ...(a.width ? { width: a.width } : {}), ...(a.height ? { height: a.height } : {}), ...(a.html !== undefined ? { html: a.html } : {}), ...(a.css !== undefined ? { css: a.css } : {}) }, `changed ${target.name}`)
     }
     case "look_at":
     case "grab_frame": {
-      const { source } = needRecording()
-      const { at_ms } = parse(inputs[name], raw)
-      if (at_ms > source.durationMs) throw new Error(`the recording is only ${source.durationMs} ms long`)
+      const a = parse(inputs[name], raw)
+      const { source } = recNamed(a.recording)
+      if (a.at_ms > source.durationMs) throw new Error(`the recording is only ${source.durationMs} ms long`)
       if (name === "look_at") {
-        st.hooks.step(`looking at ${(at_ms / 1000).toFixed(1)} s`)
-        const data = await st.hooks.lookAt(at_ms)
-        return { content: [image(data), { type: "text", text: `The recording at ${at_ms} ms.` }] }
+        st.hooks.step(`looking at ${recordingName(source)} at ${(a.at_ms / 1000).toFixed(1)} s`)
+        const data = await st.hooks.lookAt(a.at_ms, source.id)
+        return { content: [image(data), { type: "text", text: `"${recordingName(source)}" at ${a.at_ms} ms.` }] }
       }
-      st.hooks.step(`saving the frame at ${(at_ms / 1000).toFixed(1)} s`)
-      const frame = await st.hooks.grabFrame(at_ms)
-      return { content: [image(frame.data), { type: "text", text: `Saved the frame at ${at_ms} ms, ${source.width}×${source.height}. Its URL: ${frame.url}` }] }
+      st.hooks.step(`saving the frame at ${(a.at_ms / 1000).toFixed(1)} s`)
+      const frame = await st.hooks.grabFrame(a.at_ms, source.id)
+      return { content: [image(frame.data), { type: "text", text: `Saved the frame at ${a.at_ms} ms, ${source.width}×${source.height}. Its URL: ${frame.url}` }] }
+    }
+    case "plan": {
+      const a = parse(inputs.plan, raw)
+      st.plan = a.items
+      st.hooks.plan?.(a.items)
+      return { content: "The creator sees your plan." }
+    }
+    case "read_recording": {
+      const a = parse(inputs.read_recording, raw)
+      const r = recNamed(a.recording)
+      st.told.add(r.source.id)
+      st.hooks.step(`reading ${recordingName(r.source)}`)
+      return { content: describeRecording(r) }
+    }
+    case "search_footage": {
+      const a = parse(inputs.search_footage, raw)
+      const hits = searchFootage(st.recordings, a.query)
+      st.hooks.step(`searched for “${a.query}”: ${hits.length === 0 ? "nothing" : count(hits.length, "place")}`)
+      return { content: hits.length === 0 ? `Nothing in the transcripts matches "${a.query}".` : hits.join("\n") }
+    }
+    case "look_at_board": {
+      const a = parse(inputs.look_at_board, raw)
+      const b = pick(a.board)
+      st.hooks.step(`looking at ${b.name}`)
+      if (b.kind === "design") {
+        if (!st.hooks.render) throw new Error("designs can't be looked at here")
+        const data = await st.hooks.render(b)
+        return { content: [image(data), { type: "text", text: `"${b.name}" (${b.width}×${b.height}), as export draws it.` }] }
+      }
+      const r = recOf(b)
+      if (b.clips.length === 0) throw new Error(`"${b.name}" has nothing left in it`)
+      const at = atBoardTime(b.clips, a.at_ms ?? 0)
+      const data = await st.hooks.lookAt(at.sourceMs, r.source.id)
+      return { content: [image(data), { type: "text", text: `"${b.name}" at ${at.boardMs} ms of its cut (captions and layers aren't drawn).` }] }
+    }
+    case "look_at_asset": {
+      const a = parse(inputs.look_at_asset, raw)
+      if (!st.hooks.lookAtAsset) throw new Error("the assets folder can't be read here")
+      st.hooks.step(`looking at ${a.file}`)
+      const r = await st.hooks.lookAtAsset(a.file)
+      if (r.data) return { content: [image(r.data), { type: "text", text: r.about }] }
+      return { content: r.text !== undefined ? `${r.about}\n${r.text}` : r.about }
+    }
+    case "use_asset": {
+      const a = parse(inputs.use_asset, raw)
+      if (!st.hooks.assetUrl) throw new Error("assets can't be used here")
+      return { content: `Its URL: ${st.hooks.assetUrl(a.file)}` }
+    }
+    case "remember": {
+      const a = parse(inputs.remember, raw)
+      if (!st.hooks.remember) throw new Error("notes can't be saved here")
+      st.hooks.remember(a.note)
+      return { action: `noted in EYEOH.md: ${a.note}`, content: "Saved to EYEOH.md." }
+    }
+    case "write_notes": {
+      const a = parse(inputs.write_notes, raw)
+      if (!st.hooks.writeNotes) throw new Error("notes can't be written here")
+      st.hooks.writeNotes(a.text)
+      return { action: "wrote EYEOH.md", content: "EYEOH.md is written." }
+    }
+    case "ask_creator": {
+      const a = parse(inputs.ask_creator, raw)
+      if (!st.hooks.askCreator) throw new Error("you can't ask the creator here; decide, and say what you assumed")
+      const answer = await st.hooks.askCreator(a.question, a.options ?? [])
+      return { content: `The creator answered: ${answer}` }
     }
     default:
       throw new Error(`there's no action "${name}"`)
@@ -443,11 +612,77 @@ function count(n: number, what: string): string {
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(2)} s`
 
-// describeRecording is what the AI knows about the recording: sent once per
-// conversation, and cached.
+// recordingName is how a recording is called: its file's name, without the
+// extension.
+export function recordingName(s: Source): string {
+  const base = s.file.split(/[\\/]/).pop() ?? s.id
+  return base.replace(/\.[^.]+$/, "") || s.id
+}
+
+// describeProject is the whole project in brief, sent with every task: the
+// boards, the recordings and the assets.
+export function describeProject(boards: Board[], selected: Board | null, recordings: Recording[], sourceOf: Record<string, string>, assets: Asset[], pages: Page[]): string {
+  const pageName = (b: Board) => pages.find((p) => p.id === pageOf(pages, b))?.name
+  const rec = (b: VideoBoard) => recordings.find((r) => r.source.id === (sourceOf[b.id] ?? b.clips[0]?.source))
+  const lines = ["The project:"]
+  lines.push(boards.length === 0 ? "No boards yet." : "Boards:")
+  for (const b of boards) {
+    const what = b.kind === "video" ? `video, ${b.output.width}×${b.output.height}, plays ${secs(boardDurationMs(b))}${rec(b) ? ` of "${recordingName(rec(b)!.source)}"` : ""}` : `design, ${b.width}×${b.height}`
+    const where = pageName(b)
+    lines.push(`- "${b.name}" (${what})${where ? ` on the page "${where}"` : ""}${selected?.id === b.id ? ", selected" : ""}`)
+  }
+  lines.push(recordings.length === 0 ? "No recordings imported." : "Recordings:")
+  for (const r of recordings) lines.push(`- "${recordingName(r.source)}", ${secs(r.source.durationMs)}, ${r.index.transcript === "done" ? `transcript of ${r.index.words.length} words` : "no transcript"}`)
+  lines.push(assets.length === 0 ? "The assets folder is empty." : "In the assets folder:")
+  for (const a of assets.slice(0, 80)) lines.push(`- ${a.path} (${a.kind})`)
+  if (assets.length > 80) lines.push(`- and ${assets.length - 80} more`)
+  return lines.join("\n")
+}
+
+// searchFootage finds where words are said, in every transcript: the phrase
+// as said, or else places where most of its words come close together.
+export function searchFootage(recordings: Recording[], query: string): string[] {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9']/g, "")
+  const terms = query.split(/\s+/).map(norm).filter(Boolean)
+  if (terms.length === 0) return []
+  const hits: string[] = []
+  for (const r of recordings) {
+    const words = r.index.words
+    const said = words.map((w) => norm(w.text))
+    const show = (i: number, j: number) => {
+      const from = Math.max(0, i - 6)
+      const to = Math.min(words.length - 1, j + 6)
+      const text = words.slice(from, to + 1).map((w, k) => (from + k >= i && from + k <= j ? `[${w.text}]` : w.text)).join(" ")
+      hits.push(`"${recordingName(r.source)}" words ${i}–${j} (${words[i]!.startMs}–${words[j]!.endMs} ms): …${text}…`)
+    }
+    let found = false
+    for (let i = 0; i + terms.length <= said.length && hits.length < 20; i++) {
+      if (terms.every((t, k) => said[i + k]!.startsWith(t))) {
+        show(i, i + terms.length - 1)
+        found = true
+      }
+    }
+    if (found || terms.length < 2) continue
+    // Most of the words, within twelve words of each other.
+    const need = Math.max(2, Math.ceil(terms.length * 0.6))
+    for (let i = 0; i < said.length && hits.length < 20; i++) {
+      const window = said.slice(i, i + 12)
+      const matched = terms.filter((t) => t.length >= 3 && window.some((w) => w.startsWith(t)))
+      if (matched.length >= need && terms.some((t) => said[i]!.startsWith(t))) {
+        const last = i + window.reduce((m, w, k) => (terms.some((t) => w.startsWith(t)) ? k : m), 0)
+        show(i, last)
+        i = last
+      }
+    }
+  }
+  return hits
+}
+
+// describeRecording is what the AI knows about a recording: the selected
+// board's sent once per conversation, and cached; others read when needed.
 export function describeRecording({ source: s, index }: Recording): string {
   const out = [
-    `The recording: ${secs(s.durationMs)} (${s.durationMs} ms), ${s.width}×${s.height}, ${Math.round(s.fps)} fps${s.hasAudio ? "" : ", no sound"}${index.loudnessLufs !== null ? `, loudness ${index.loudnessLufs.toFixed(1)} LUFS` : ""}.`,
+    `The recording "${recordingName(s)}": ${secs(s.durationMs)} (${s.durationMs} ms), ${s.width}×${s.height}, ${Math.round(s.fps)} fps${s.hasAudio ? "" : ", no sound"}${index.loudnessLufs !== null ? `, loudness ${index.loudnessLufs.toFixed(1)} LUFS` : ""}.`,
     `Shots (start–end ms): ${index.shots.map((r) => `${r.startMs}–${r.endMs}`).join(", ") || "one"}`,
     `Pauses of half a second or more (start–end ms): ${index.silences.map((r) => `${r.startMs}–${r.endMs}`).join(", ") || "none"}`,
   ]

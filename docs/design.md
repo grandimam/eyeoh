@@ -7,23 +7,59 @@ the roadmap at the end says what's next.
 
 ## What eyeoh is
 
-A minimal desktop editor for video and design. You open footage, say what you
-want, and an AI edits the project while you watch. You can always take over by
-hand.
-
-The first thing it should be great at is **screen recordings and product
-demos**: a narrated recording in; a tight cut with captions, a title card, an
-end card and a 9:16 version out.
+**Claude Code for YouTube videos and their assets.** A creator's project is a
+folder: their recordings, the boards on the canvas (cuts, thumbnails, title
+and end cards, Shorts), an assets folder (logos, fonts, music, past
+thumbnails, notes) and EYEOH.md, what eyeoh should know about the channel.
+eyeoh's agent works in it the way Claude Code works in a repo: it reads the
+notes, explores what it needs, plans, does the work with its tools, checks
+what it made, asks when a decision is the creator's, and remembers what it's
+told. The canvas is where the results appear and where the creator touches
+them up. See [brief.md](brief.md) for who it's for and why.
 
 **What eyeoh isn't:**
 
 - **Not a pro editor.** No multi-track timeline, keyframe graphs or color
-  wheels, at least at first. The interface stays as small as a chat and a
-  stage.
+  wheels, at least at first.
 - **Not a video generator.** eyeoh edits footage you bring. Generated footage
   (B-roll, extended shots) may come later as an optional add-on from other
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
+
+## The agent
+
+Built (`src/main/ai.ts`, a tool loop of up to 50 model calls per task,
+through OpenRouter):
+
+- **What it knows, every task:** EYEOH.md (first, and it outranks the
+  agent's own taste); the project in brief (every board with its size,
+  length and page, every recording with its transcript's size, every file in
+  the assets folder); what's selected, and in the script or a design, what's
+  picked. The selected board's recording's index comes once per chat; others
+  it reads with `read_recording`.
+- **Exploring:** `read_recording`, `search_footage` (a phrase, or most of its
+  words close together, across every transcript), `look_at` (a frame of any
+  recording), `look_at_asset` (an image it sees, a text it reads, a video's
+  first second).
+- **Working:** every editing action takes a board by name (`board`), so one
+  task can cut the video, make a version and design a thumbnail; without
+  one, the selected board. `use_asset` gives an asset's URL for a design.
+- **Checking:** `look_at_board` renders a design as export does (or a video
+  board's frame in cut time), so it can fix what doesn't read before it's
+  done.
+- **Plan:** `plan` sets the checklist the creator sees, updated as it goes.
+- **Asking:** `ask_creator` asks a question, with up to five options, and
+  waits; the answer comes from the chat (a button, or typed). Stop cancels.
+- **Remembering:** `remember` adds a line to EYEOH.md's Notes; `write_notes`
+  writes it whole. `/init` asks the agent to draft EYEOH.md: look at the
+  project, ask about what it can't tell, write it.
+- While it works the chat shows the plan, its latest actions and any
+  question; the finished answer keeps the plan and a list of the actions.
+  All its changes, across every board, are one step to undo; a board edited
+  by hand meanwhile voids its edit rather than being overwritten.
+
+The top bar opens EYEOH.md in the creator's editor and the assets folder in
+Finder.
 
 ## The one rule: the AI edits the project, never the pixels
 

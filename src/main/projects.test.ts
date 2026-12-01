@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { Project, type VideoBoard } from "../shared/project"
-import { folderName, ProjectStore, sourceId } from "./projects"
+import { folderName, NOTES_TEMPLATE, notesEmpty, ProjectStore, sourceId } from "./projects"
 
 const info = { durationMs: 5000, width: 640, height: 360, fps: 30, videoCodec: "h264", hasAudio: true, sizeBytes: 1000 }
 
@@ -221,6 +221,30 @@ describe("ProjectStore", () => {
     // A dropped image lands where it was dropped.
     const dropped = store.addDesignBoard({ name: "photo", width: 200, height: 100, html: "", css: "" }, page.id, { x: 5000, y: 300 }).boards[0]!
     expect(dropped.at).toEqual({ x: 5000, y: 300 })
+  })
+
+  it("keeps notes (EYEOH.md) and an assets folder in the project", () => {
+    const store = new ProjectStore(root)
+    store.addDesign("thumbnail")
+    expect(store.readNotes()).toBe(NOTES_TEMPLATE)
+    expect(notesEmpty(store.readNotes())).toBe(true)
+    store.remember("The audience is  beginners.")
+    store.remember("Captions always on.")
+    const notes = store.readNotes()
+    expect(notes.endsWith("## Notes\n- The audience is beginners.\n- Captions always on.\n")).toBe(true)
+    expect(notesEmpty(notes)).toBe(false)
+    // Assets: what's dropped in, a few folders down, and nothing outside.
+    fs.mkdirSync(path.join(store.assetsDir, "thumbs"))
+    fs.writeFileSync(path.join(store.assetsDir, "logo.png"), "png")
+    fs.writeFileSync(path.join(store.assetsDir, "thumbs", "ep1.jpg"), "jpg")
+    fs.writeFileSync(path.join(store.assetsDir, ".DS_Store"), "")
+    expect(store.listAssets()).toEqual([
+      { path: "logo.png", kind: "image", bytes: 3 },
+      { path: "thumbs/ep1.jpg", kind: "image", bytes: 3 },
+    ])
+    expect(store.assetPath("thumbs/ep1.jpg")).toBe(path.join(store.assetsDir, "thumbs", "ep1.jpg"))
+    expect(() => store.assetPath("../project.json")).toThrow(/isn't in the assets folder/)
+    expect(() => store.assetPath("nope.png")).toThrow(/there's no/)
   })
 
   it("names exports after the board and never overwrites one", () => {

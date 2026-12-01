@@ -1,3 +1,4 @@
+import type { PlanItem } from "../shared/ipc"
 import type { OpenedVideo, ProbeResult } from "../shared/ipc"
 import type { ImportProgress, VideoIndex } from "../shared/media-index"
 import type { VideoBoard } from "../shared/project"
@@ -25,6 +26,8 @@ export interface LogEntry {
   detail?: string
   problem?: boolean
   file?: string // an export, which the entry offers to show
+  plan?: PlanItem[] // the agent's plan, as it left it
+  steps?: string[] // what the agent did, in order
 }
 
 // Clock is where the selected board is.
