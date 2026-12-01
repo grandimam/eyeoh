@@ -50,7 +50,7 @@ export interface Recording {
 
 // What the AI is asked to work on, and what it knows.
 export interface BoardContext {
-  board: Board // the selected board
+  board: Board | null // the selected board; null: nothing is, so make new ones
   recording: Recording | null // the recording a video board plays, or the project's first, for a design
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
@@ -94,7 +94,7 @@ export class Assistant {
   }
 
   // ask runs a request in a chat: chat names the conversation it belongs to.
-  async ask(request: string, ctx: BoardContext, hooks: AskHooks, chat = ctx.board.id): Promise<AskResult> {
+  async ask(request: string, ctx: BoardContext, hooks: AskHooks, chat = ctx.board?.id ?? "canvas"): Promise<AskResult> {
     const target = ctx.board
     const history = this.histories.get(chat) ?? []
     const told = new Set(this.told.get(chat))
@@ -104,18 +104,19 @@ export class Assistant {
       content.push({ type: "text", text: describeRecording(ctx.recording), cache_control: { type: "ephemeral" } })
       told.add(ctx.recording.source.id)
     }
-    content.push({ type: "text", text: `${describe(target, ctx.recording?.source ?? null)}\n${describeFocus(ctx)}\n\nThe request: ${request}` })
+    const about = target ? describe(target, ctx.recording?.source ?? null) : "Nothing is selected on the canvas: make what's asked for as new design boards."
+    content.push({ type: "text", text: `${about}\n${describeFocus(ctx)}\n\nThe request: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
 
-    const drafts = new Map<string, Board>([[target.id, target]])
-    const state: ToolState = { ctx, drafts, target: target.id, hooks, taken: { ids: new Set(ctx.takenIds), names: new Set(ctx.takenNames) }, pages: [...ctx.pages] }
+    const drafts = new Map<string, Board>(target ? [[target.id, target]] : [])
+    const state: ToolState = { ctx, drafts, target: target?.id ?? "", hooks, taken: { ids: new Set(ctx.takenIds), names: new Set(ctx.takenNames) }, pages: [...ctx.pages] }
     const tools = toolsFor(target, ctx.recording !== null)
     const actions: string[] = []
     let cost: number | null = null
     let reply = ""
     for (let round = 0; ; round++) {
       if (round >= MAX_ROUNDS) throw new Error(`the AI took more than ${MAX_ROUNDS} steps; try a smaller request`)
-      hooks.step(round === 0 ? (ctx.recording && target.kind === "video" ? "reading the recording" : "reading the board") : "thinking")
+      hooks.step(round === 0 ? (ctx.recording && target?.kind === "video" ? "reading the recording" : target ? "reading the board" : "thinking") : "thinking")
       const res = await this.call({ model: this.model, max_tokens: MAX_TOKENS, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }, hooks.signal)
       const charged = (res.usage as { cost?: number } | undefined)?.cost
       if (typeof charged === "number") cost = (cost ?? 0) + charged
@@ -153,8 +154,8 @@ export class Assistant {
 
 // changedDrafts lists the drafts that differ from how they started: the
 // target if it changed, and every board made.
-function changedDrafts(drafts: Map<string, Board>, original: Board): Board[] {
-  return [...drafts.values()].filter((b) => b.id !== original.id || b !== original)
+function changedDrafts(drafts: Map<string, Board>, original: Board | null): Board[] {
+  return [...drafts.values()].filter((b) => !original || b.id !== original.id || b !== original)
 }
 
 const SYSTEM = `You edit inside eyeoh, a desktop editor for video and design. You change the person's boards with the tools; you never touch pixels or files. The person watches each change as you make it, and can undo everything you did for one request in a single step.
@@ -241,8 +242,10 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ id: { type: "string" } }, ["id"]) },
 }
 
-// toolsFor lists the actions that make sense for a board.
-function toolsFor(board: Board, hasRecording: boolean): Anthropic.Tool[] {
+// toolsFor lists the actions that make sense for a board, or with nothing
+// selected, the ones that make new boards.
+function toolsFor(board: Board | null, hasRecording: boolean): Anthropic.Tool[] {
+  if (!board) return (["create_design", ...(hasRecording ? (["look_at", "grab_frame"] as const) : [])] as Array<keyof typeof inputs>).map((n) => TOOL_DEFS[n])
   const video: Array<keyof typeof inputs> = ["cut_words", "cut", "restore_words", "restore", "keep_only", "set_captions", "set_audio", "add_layer", "update_layer", "remove_layer", "add_zoom", "remove_zoom", "set_framing", "make_version", "look_at", "grab_frame", "create_design"]
   const design: Array<keyof typeof inputs> = ["set_design", "create_design", ...(hasRecording ? (["look_at", "grab_frame"] as const) : [])]
   return (board.kind === "video" ? video : design).map((n) => TOOL_DEFS[n])
@@ -264,9 +267,10 @@ interface ToolResult {
 }
 
 async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolResult> {
-  const target = st.drafts.get(st.target)!
+  const target = st.drafts.get(st.target)
   const rec = st.ctx.recording
   const needVideo = (): VideoBoard => {
+    if (!target) throw new Error(`${name} works on a video board, and none is selected`)
     if (target.kind !== "video") throw new Error(`${name} works on video boards; the selected board is a design`)
     return target
   }
@@ -396,7 +400,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       return put(edit(needVideo(), { kind: "remove_zoom", id }, null), "removed a zoom")
     }
     case "set_design": {
-      if (target.kind !== "design") throw new Error("set_design works on design boards; the selected board is a video")
+      if (!target || target.kind !== "design") throw new Error("set_design works on the selected design board, and none is selected")
       const a = parse(inputs.set_design, raw)
       return put({ ...target, ...(a.name ? { name: a.name } : {}), ...(a.width ? { width: a.width } : {}), ...(a.height ? { height: a.height } : {}), ...(a.html !== undefined ? { html: a.html } : {}), ...(a.css !== undefined ? { css: a.css } : {}) }, `changed ${target.name}`)
     }
@@ -487,8 +491,8 @@ function describeFocus(ctx: BoardContext): string {
     const text = ctx.recording.index.words.slice(first, last + 1).map((w) => w.text).join(" ")
     parts.push(`Selected in the script: words ${first}–${last} ("${text.length > 200 ? `${text.slice(0, 200)}…` : text}").`)
   }
-  if (ctx.playheadMs !== null && ctx.board.kind === "video") parts.push(`The playhead is at ${ctx.playheadMs} ms of the recording.`)
+  if (ctx.playheadMs !== null && ctx.board?.kind === "video") parts.push(`The playhead is at ${ctx.playheadMs} ms of the recording.`)
   if (ctx.pages.length > 0) parts.push(`Pages: ${ctx.pages.map((p) => `"${p.name}"${p.id === ctx.page ? " (on the canvas now)" : ""}`).join(", ")}.`)
-  if (ctx.element && ctx.board.kind === "design") parts.push(`Selected in the design: the element at path ${ctx.element.path} (child indexes from <body>): ${ctx.element.html.length > 800 ? `${ctx.element.html.slice(0, 800)}…` : ctx.element.html}`)
+  if (ctx.element && ctx.board?.kind === "design") parts.push(`Selected in the design: the element at path ${ctx.element.path} (child indexes from <body>): ${ctx.element.html.length > 800 ? `${ctx.element.html.slice(0, 800)}…` : ctx.element.html}`)
   return parts.join(" ")
 }

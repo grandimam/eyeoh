@@ -11,7 +11,10 @@ export const IPC = {
   // shots, silences and loudness. Progress arrives on importProgress.
   importVideo: "eyeoh:video:import",
   importProgress: "eyeoh:import:progress",
-  openVideo: "eyeoh:video:open",
+  // Open a file from the dialog, or one dropped on the canvas: a video
+  // becomes a video board, an image a design board.
+  open: "eyeoh:file:open",
+  openPath: "eyeoh:file:open-path",
   probe: "eyeoh:video:probe",
   // Videos opened some other way than the dialog (the command line, the
   // self-check) before the UI was listening; taking them clears the queue.
@@ -61,6 +64,10 @@ export interface OpenedVideo {
   name: string
   url: string
 }
+
+// OpenResult is a file opened: a video to import, or an image made into a
+// design board.
+export type OpenResult = { video: OpenedVideo } | { design: EditResult & { project: ImportedVideo["project"] } }
 
 // ProbeResult is what ffprobe says about a video.
 export interface ProbeResult {
@@ -170,8 +177,11 @@ export interface ImportProgressEvent {
 export interface EyeohBridge {
   version: string
   platform: string
-  // openVideo shows the open dialog; null when the person cancels.
-  openVideo(): Promise<OpenedVideo | null>
+  // open shows the open dialog; null when the person cancels.
+  // An image goes on the given page.
+  open(page?: string): Promise<OpenResult | null>
+  // openPath opens a file dropped on the canvas.
+  openPath(path: string, page?: string): Promise<OpenResult>
   // probe reads a video's details. Only files from openVideo.
   probe(path: string): Promise<ProbeResult>
   // importVideo brings an opened video into the project.

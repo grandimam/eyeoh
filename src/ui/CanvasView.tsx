@@ -22,6 +22,7 @@ interface CanvasProps {
   designExport: { id: string; at: number } | null
   selected: string | null
   onSelect: (id: string) => void
+  onDeselect: () => void // a click on empty canvas
   onOpen?: () => void
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void // of the selected video board
@@ -34,6 +35,7 @@ interface CanvasProps {
   onDesignChange: (boardId: string, change: { html?: string; css?: string }, label: string) => void
   onDesignEditor: (editor: DesignEditor | null) => void
   onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
+  onDropFiles?: (files: File[]) => void // on the canvas, not on a design
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
@@ -42,17 +44,35 @@ interface CanvasProps {
 // other tools come later; for now boards flow left to right.
 export type Tool = "select" | "zoom" | "text" | "shape"
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
+  const [dropping, setDropping] = useState(false)
   const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
   const selectedDesign = designs.find((d) => d.id === selected) ?? null
   const movable = selectedVideo ? { id: selectedVideo.id, name: selectedVideo.name } : selectedDesign ? { id: selectedDesign.id, name: selectedDesign.name } : null
   return (
-    <section aria-label="Canvas" className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
-      <div className="absolute inset-0 overflow-auto">
+    <section
+      aria-label="Canvas"
+      className={`relative min-h-0 flex-1 overflow-hidden bg-canvas ${dropping ? "outline-2 -outline-offset-8 outline-sulfur outline-dashed" : ""}`}
+      onDragOver={(e) => {
+        if (!onDropFiles || !e.dataTransfer.types.includes("Files")) return
+        e.preventDefault()
+        setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      }}
+      onDrop={(e) => {
+        setDropping(false)
+        if (!onDropFiles || e.dataTransfer.files.length === 0) return
+        e.preventDefault()
+        onDropFiles(Array.from(e.dataTransfer.files))
+      }}
+    >
+      <div data-canvas-scroll className="absolute inset-0 overflow-auto" onClick={(e) => (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasFlow !== undefined) && onDeselect()}>
         {boards.length === 0 && designs.length === 0 ? (
-          <Empty onOpen={onOpen} />
+          <Empty onOpen={onOpen} onNewDesign={onNewDesign} />
         ) : (
-          <div className="flex flex-wrap items-start gap-x-10 gap-y-12 pt-[64px] pr-10 pb-[30px] pl-[84px]">
+          <div data-canvas-flow className="flex min-h-full flex-wrap content-start items-start gap-x-10 gap-y-12 pt-[64px] pr-10 pb-[120px] pl-[84px]">
             {boards.map((b) => (
               <VideoBoard
                 key={b.id}
@@ -225,19 +245,43 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
   )
 }
 
-function Empty({ onOpen }: { onOpen?: () => void }) {
+// Empty: a page with nothing on it yet. Start with anything: a design of a
+// standard size, a video or an image, a file dropped here, or a request.
+function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (size: DesignSize) => void }) {
+  if (!onOpen) {
+    return (
+      <div className="grid h-full place-items-center">
+        <p className="text-fg2">Open eyeoh in its own window to begin.</p>
+      </div>
+    )
+  }
   return (
-    <div className="grid h-full place-items-center">
-      <div className="flex flex-col items-center gap-5">
-        <Mark size={56} />
-        {onOpen ? (
-          <button type="button" onClick={onOpen} className="h-9 rounded-md bg-primary px-4 text-[13px] font-semibold text-on-primary hover:brightness-110">
-            Open a recording
-          </button>
-        ) : (
-          <p className="text-fg2">Open eyeoh in its own window to begin.</p>
+    <div data-empty className="grid h-full place-items-center pb-16">
+      <div className="flex flex-col items-center gap-7">
+        <Mark size={48} />
+        {onNewDesign && (
+          <div role="group" aria-label="New design" className="flex items-end gap-3">
+            {(Object.keys(DESIGN_SIZES) as DesignSize[]).map((size) => {
+              const s = DESIGN_SIZES[size]
+              const k = 64 / Math.max(s.width, s.height)
+              return (
+                <button key={size} type="button" data-new-design={size} onClick={() => onNewDesign(size)} className="group flex w-[104px] flex-col items-center gap-2 rounded-lg p-2.5 hover:bg-panel">
+                  <span className="grid h-16 place-items-center">
+                    <span className="block rounded-[3px] border border-boardline bg-panel group-hover:border-sulfur" style={{ width: Math.round(s.width * k), height: Math.round(s.height * k) }} />
+                  </span>
+                  <span className="text-[12.5px] text-fg">{SIZE_LABELS[size]}</span>
+                  <span className="-mt-1.5 font-mono text-[10.5px] text-fg3">
+                    {s.width}×{s.height}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         )}
-        <span className="font-mono text-[11px] text-fg3">mov · mp4 · m4v · webm · mkv</span>
+        <button type="button" onClick={onOpen} className="h-9 rounded-md bg-primary px-4 text-[13px] font-semibold text-on-primary hover:brightness-110">
+          Open a video or image
+        </button>
+        <span className="font-mono text-[11px] text-fg3">or drop a file here · or ask eyeoh below</span>
       </div>
     </div>
   )

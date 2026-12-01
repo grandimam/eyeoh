@@ -302,6 +302,20 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
+Starting. An empty page offers a start: a design of a standard size, or Open
+for a video or an image (an image becomes a design board at its own size, up
+to 4096 px on the long side); a file dropped on the canvas opens the same
+way. The AI needs nothing selected: asked for something new, it makes design
+boards. Clicking empty canvas lets go of the selection; esc steps back a
+level at a time (what's picked in a board, the tool, then the board).
+
+The AI's bar. There's no chat column: the canvas has the screen. The AI is a
+bar at the bottom of the canvas (⌘K or / to focus it): chat history, the
+selection as a chip, and the box. The open chat unfolds above it while you
+ask and the AI works, and folds away on esc or a click elsewhere. What
+happened (imports, exports with Show in Finder, undo, problems) shows as
+toasts at the top right.
+
 Pages and chats. A project has pages, as in Figma: the pill at the top left
 of the canvas shows the page you're on, and its menu switches pages, makes,
 renames (double-click, or the pencil) and removes them (the boards move to
@@ -310,7 +324,7 @@ recording gives it a page named after it; new boards go on the page you're
 on, versions beside their original; the AI files designs onto a page by name
 ("three thumbnails on a new page called Thumbnails"), and the canvas follows.
 Pages are in `project.json` and changes to them undo like any other. The chat
-is separate conversations, as in Claude: the menu at its top lists them,
+is separate conversations, as in Claude: the bar's history lists them,
 newest first, and New chat starts another. Each has its own memory with the
 AI (it's told about a recording the first time a chat touches it) and its
 own log, where what you do by hand while it's open is noted too. A chat is

@@ -241,6 +241,21 @@ describe("chats and pages", () => {
   })
 })
 
+describe("with nothing selected", () => {
+  it("makes new designs, offered only the actions that make boards", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "create_design", { name: "poster", size: "story", html: "<h1>Launch</h1>", css: "" }), tool("t2", "cut", { ranges: [{ from_ms: 0, to_ms: 100 }] })], stop: "tool_use" },
+      { content: [text("Made a poster.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("make a launch poster", ctx({ board: null }), hooks().h, "A")
+    expect(r.boards).toEqual([{ id: "d1", kind: "design", name: "poster", width: 1080, height: 1920, html: "<h1>Launch</h1>", css: "", page: "p1" }])
+    expect(requests[0]!.tools!.map((t) => (t as Anthropic.Tool).name)).toEqual(["create_design", "look_at", "grab_frame"])
+    expect((requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]).at(-1)!.text).toContain("Nothing is selected on the canvas")
+    const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
+    expect(String(results[1]!.content)).toMatch(/none is selected/)
+  })
+})
+
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
     const d = describeRecording({ source, index })

@@ -164,6 +164,15 @@ export class ProjectStore {
     return this.apply([{ id: board.id, after: board }], `new ${s.name}`, page.pages)
   }
 
+  // addDesignBoard adds a design board made elsewhere (an opened image) to a
+  // page, under a new id and name.
+  addDesignBoard(d: Omit<DesignBoard, "id" | "kind" | "page">, pageId?: string): EditResult {
+    this.ensure(d.name)
+    const page = this.pageFor(pageId)
+    const board: DesignBoard = { ...d, id: this.newBoardId("d"), kind: "design", name: this.newBoardName(d.name), page: page.id }
+    return this.apply([{ id: board.id, after: board }], `open ${d.name}`, page.pages)
+  }
+
   addPage(name?: string): EditResult {
     this.ensure("untitled")
     const page = { id: this.newPageId(), name: this.newPageName(name?.trim() || `Page ${this.pages.length + 1}`) }

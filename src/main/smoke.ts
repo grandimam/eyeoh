@@ -231,6 +231,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         if (!c.old) problems.push("switching back didn't show the first chat's requests")
         if (c.count !== 1) problems.push(`after deleting the new chat there are ${c.count} chats`)
         if (problems.length === 0) done.push("started a new chat, switched back to the first, deleted the new one")
+        // With nothing selected, a request makes something new.
+        const n = await page<{ made: string; selected: boolean }>(AI_NOTHING_CHECK)
+        if (!n.made) problems.push("asking with nothing selected made nothing")
+        else if (!n.selected) problems.push("what the AI made with nothing selected wasn't selected")
+        else done.push(`with nothing selected, asked for a post: made "${n.made}"`)
       }
     }
 
@@ -327,7 +332,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       const pc = await page<{ first: string; emptyPage: boolean; moved: boolean; renamed: string; back: boolean; undone: boolean; freshChat: boolean; oldLog: boolean; chatsAfterDelete: number }>(PAGES_CHECK)
       saved = savedProject(projects)
       if (pc.first !== "smoke test") problems.push(`the recording's page is "${pc.first}", not "smoke test"`)
-      if (!pc.emptyPage) problems.push("a new page wasn't empty")
+      if (!pc.emptyPage) problems.push("a new page wasn't empty, with a way to start")
       if (!pc.moved) problems.push("moving the design to the new page didn't move it")
       if (pc.renamed !== "Covers") problems.push(`renaming the page left it "${pc.renamed}"`)
       if (!pc.back) problems.push("removing the page didn't bring its design back to the first page")
@@ -337,6 +342,20 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!pc.oldLog) problems.push("esc didn't fold the chat away")
       if (pc.chatsAfterDelete !== 1) problems.push(`the chat history lists ${pc.chatsAfterDelete} chats, not 1`)
       if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar unfolds and folds")
+    }
+
+    // 12. Opening an image makes a design board of it, at its size: the way a
+    // drop on the canvas goes (a script can't drop a real file).
+    if (problems.length === 0) {
+      const image = path.join(dir, "photo.png")
+      await run(binPath("ffmpeg", binDir), ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=#2b6cb0:size=200x100", "-frames:v", "1", image])
+      const before = savedProject(projects)?.project.boards.length ?? 0
+      const r = await page<{ name: string; width: number; height: number }>(`const r = await window.eyeoh.openPath(${JSON.stringify(image)}); const b = r.design.boards[0]; return { name: b.name, width: b.width, height: b.height };`)
+      saved = savedProject(projects)
+      const board = saved?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.name === r.name)
+      if ((saved?.project.boards.length ?? 0) !== before + 1 || !board) problems.push("opening an image didn't add a design board")
+      else if (board.width !== 200 || board.height !== 100 || !board.html.includes("eyeoh-media://")) problems.push(`the image's board is ${board.width}×${board.height}: ${board.html.slice(0, 120)}`)
+      else done.push("opened an image as a 200×100 design board")
     }
 
     const shot = process.env.EYEOH_SCREENSHOT
@@ -823,7 +842,10 @@ const PAGES_CHECK = `
   (await open()).querySelector("button[role=menuitem]:not([data-move-to])").click();
   await until(() => pageName() !== first, 3000, "New page didn't switch pages");
   await sleep(200);
-  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]");
+  // An empty page offers a start: a design of a standard size, or a file.
+  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-empty] [data-new-design=post]");
+  document.querySelector("[data-empty] [data-new-design=post]").click();
+  await until(() => document.querySelector("[data-design]"), 3000, "the empty page's Post didn't make a design");
   (await open()).querySelector("[data-page=p1]").click();
   await until(() => pageName() === first, 3000, "couldn't switch back");
   await sleep(200);
@@ -896,6 +918,25 @@ const AI_CHATS_CHECK = `
   const count = document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]").length;
   key("Escape");
   return { fresh, old, count };
+`
+
+// Nothing selected: ask for something new.
+const AI_NOTHING_CHECK = `
+  // Let go of everything: a click on empty canvas.
+  document.querySelector("[data-canvas-flow]").click(); await sleep(150);
+  if (document.querySelector("[data-design-dock], section[aria-label$='.mp4']")) throw new Error("clicking empty canvas didn't let go of the board");
+  const before = new Set([...document.querySelectorAll("[data-design]")].map((d) => d.dataset.design));
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "Make a square post that says 'Ship faster' in big bold type.");
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(50);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 3000, "the AI didn't start");
+  await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
+  await sleep(300);
+  const made = [...document.querySelectorAll("[data-design]")].find((d) => !before.has(d.dataset.design));
+  return { made: made ? made.querySelector("span").textContent : "", selected: !!(made && made.querySelector("[aria-pressed=true]")) };
 `
 
 const EXPORT_CHECK = `

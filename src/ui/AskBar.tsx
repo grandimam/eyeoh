@@ -18,6 +18,7 @@ interface Props {
   onRemoveChat: (id: string) => void
   selection: string | null // what travels with a request
   canAsk: boolean
+  placeholder: string
   status: string // the model, or why it can't be asked
   working: string | null // what the AI is doing, while it works
   onAsk: (request: string) => void
@@ -28,7 +29,7 @@ interface Props {
 // the screen. One line until it's wanted: focus it (⌘K or /) or ask, and
 // the open chat unfolds above it; it folds away again on esc or a click
 // elsewhere. The history icon lists the chats, newest first.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection, canAsk, status, working, onAsk, onStop }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection, canAsk, placeholder, status, working, onAsk, onStop }: Props) {
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -124,7 +125,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
               </button>
             </div>
             <div role="log" className="flex min-h-[64px] flex-col gap-4 overflow-y-auto px-4 py-3">
-              {log.length === 0 && !working && <p className="text-[13px] text-fg3">{canAsk ? "Ask for a change to what's selected: cut the pauses, add captions, make three thumbnails…" : status}</p>}
+              {log.length === 0 && !working && <p className="text-[13px] text-fg3">{canAsk ? "Ask for anything: a change to what's selected (cut the pauses, add captions), or something new (three thumbnails, a launch poster)." : status}</p>}
               {log.map((e) => (
                 <div key={e.id} data-entry={e.who} className={e.who === "you" ? "self-end max-w-[85%] rounded-lg bg-raised px-3 py-2" : ""}>
                   <p className={`text-[13.5px] whitespace-pre-wrap ${e.who === "you" ? "text-fg" : e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
@@ -171,7 +172,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
                 box.current?.blur()
               }
             }}
-            placeholder={canAsk ? "Ask eyeoh…" : status}
+            placeholder={canAsk ? placeholder : status}
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[14px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />

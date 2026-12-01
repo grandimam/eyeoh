@@ -4,7 +4,7 @@
 // imported for checking only.
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
 import type { Edit } from "../shared/edit"
-import type { AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, ProbeResult } from "../shared/ipc"
+import type { AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, OpenResult, ProbeResult } from "../shared/ipc"
 import type { DesignExport, ExportPreset } from "../shared/presets"
 import type { Aspect, DesignSize } from "../shared/project"
 
@@ -21,7 +21,8 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
   const bridge: EyeohBridge = {
     version: arg("eyeoh-version") ?? "",
     platform: process.platform,
-    openVideo: (): Promise<OpenedVideo | null> => ipcRenderer.invoke("eyeoh:video:open"),
+    open: (page?: string): Promise<OpenResult | null> => ipcRenderer.invoke("eyeoh:file:open", page === undefined ? undefined : String(page)),
+    openPath: (file: string, page?: string): Promise<OpenResult> => ipcRenderer.invoke("eyeoh:file:open-path", String(file), page === undefined ? undefined : String(page)),
     probe: (file: string): Promise<ProbeResult> => ipcRenderer.invoke("eyeoh:video:probe", String(file)),
     takeOpened: (): Promise<OpenedVideo[]> => ipcRenderer.invoke("eyeoh:video:take-opened"),
     importVideo: (file: string): Promise<ImportedVideo> => ipcRenderer.invoke("eyeoh:video:import", String(file)),

@@ -2,7 +2,7 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { AiStatus, EditResult, OpenedVideo } from "../shared/ipc"
+import type { AiStatus, EditResult, OpenedVideo, OpenResult } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
@@ -151,10 +151,7 @@ export function App() {
     [bridge, note, update, bringIn],
   )
 
-  const open = useCallback(async () => {
-    const video = await bridge?.openVideo()
-    if (video) void add(video)
-  }, [bridge, add])
+
 
   // Videos the main process opened on its own: the command line, Open With,
   // the self-check. add ignores repeats, so a double run is harmless.
@@ -316,6 +313,46 @@ export function App() {
     [bridge, working, pages, applied, showPage, note],
   )
 
+  // opened shows what Open, or a drop, made of a file: a video to import, or
+  // an image as a design board on this page.
+  const opened = useCallback(
+    (r: OpenResult) => {
+      if ("video" in r) return void add(r.video)
+      applied(r.design)
+      setProject(r.design.project)
+      const made = r.design.boards[0]
+      if (made) {
+        setSelected(made.id)
+        setPage(made.page ?? null)
+        note({ who: "eyeoh", text: `Opened ${made.name}.`, detail: made.kind === "design" ? `${made.width}×${made.height} · design` : undefined })
+      }
+    },
+    [add, applied, note],
+  )
+
+  const open = useCallback(async () => {
+    try {
+      const r = await bridge?.open(currentPage ?? undefined)
+      if (r) opened(r)
+    } catch (e) {
+      note({ who: "eyeoh", text: "Couldn't open that.", detail: cleanError(e), problem: true })
+    }
+  }, [bridge, currentPage, opened, note])
+
+  const dropFiles = useCallback(
+    async (files: File[]) => {
+      if (!bridge) return
+      for (const f of files) {
+        try {
+          opened(await bridge.openPath(bridge.pathForFile(f), currentPage ?? undefined))
+        } catch (e) {
+          note({ who: "eyeoh", text: `Couldn't open ${f.name}.`, detail: cleanError(e), problem: true })
+        }
+      }
+    },
+    [bridge, currentPage, opened, note],
+  )
+
   // The AI's progress: what it's doing, and the boards as it changes them.
   useEffect(() => {
     if (!bridge) return
@@ -368,25 +405,27 @@ export function App() {
   // it fails or is stopped, the board goes back to how it was.
   const ask = useCallback(
     async (request: string) => {
-      const target: ProjectBoard | null = sel?.cut ?? selDesign
-      if (!bridge || !target || working) return
+      // With nothing selected, the AI makes new boards.
+      const target: ProjectBoard | null = sel?.cut ?? selDesign ?? null
+      if (!bridge || working) return
       const designsBefore = designs
       const range = sel && selection ? selectedRange(selection) : null
       say({ who: "you", text: request })
-      setWorking({ boardId: target.id, step: "reading the board" })
+      setWorking({ boardId: target?.id ?? "", step: target ? "reading the board" : "thinking" })
       try {
         const el = selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
-        const r = await bridge.ask(target.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
+        const r = await bridge.ask(target?.id ?? "", request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
         applied(r.result)
         // Boards it made on another page: go there to see them.
         const made = r.result.boards.find((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id))
         const where = made ? pageOf(r.result.pages, made) : null
         if (where && where !== currentPage) showPage(where)
+        if (made && !target) setSelected(made.id) // what it made, to see
         setSelection(null)
         say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
       } catch (e) {
         // Put back what the drafts changed.
-        if (target.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
+        if (target?.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
         setDesigns(designsBefore)
         const message = cleanError(e)
         say(message === "stopped" ? { who: "eyeoh", text: "Stopped. Nothing changed." } : { who: "eyeoh", text: "That didn't work.", detail: message, problem: true })
@@ -668,14 +707,19 @@ export function App() {
         e.preventDefault()
         void removeVersion(sel.cut)
       } else if (e.key === "Escape") {
-        setSelection(null)
-        setTool("select")
-        setDesignElement(null)
+        // A step back at a time: what's picked in a board, the tool, then the board.
+        if (selection || designElement || tool !== "select") {
+          setSelection(null)
+          setDesignElement(null)
+          setTool("select")
+        } else {
+          setSelected(null)
+        }
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggle, history, editWords, removeDesign, removeVersion, duplicate, selection, sel, selDesign, designElement])
+  }, [toggle, history, editWords, removeDesign, removeVersion, duplicate, selection, sel, selDesign, designElement, tool])
 
   const registerPlayer = useCallback((id: string, p: CutPlayer | null) => {
     if (p) players.current.set(id, p)
@@ -689,7 +733,7 @@ export function App() {
   )
 
   const onOpen = bridge ? () => void open() : undefined
-  let exportState: ExportState = { why: "open a recording first" }
+  let exportState: ExportState = { why: "select a board to export it" }
   if (selDesign) {
     const presets = (Object.keys(DESIGN_EXPORTS) as DesignExport[]).map((id) => ({ id, label: DESIGN_EXPORTS[id].label, detail: `${selDesign.width * DESIGN_EXPORTS[id].ratio}×${selDesign.height * DESIGN_EXPORTS[id].ratio}` }))
     exportState = designExport?.id === selDesign.id ? { progress: designExport.at } : working?.boardId === selDesign.id ? { why: "the AI is working" } : { ready: true, presets }
@@ -734,6 +778,11 @@ export function App() {
             designExport={designExport}
             selected={selected}
             onSelect={select}
+            onDeselect={() => {
+              setSelected(null)
+              setDesignElement(null)
+              setSelection(null)
+            }}
             onOpen={onOpen}
             onNewDesign={bridge ? (size) => void newDesign(size) : undefined}
             onNewVersion={bridge && sel?.cut ? (aspect) => void newVersion(aspect) : undefined}
@@ -749,6 +798,7 @@ export function App() {
               setEditor(ed)
             }}
             onDropImage={(id, file, at) => void placeImage(id, file, at)}
+            onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
@@ -759,8 +809,9 @@ export function App() {
             onNewChat={newChat}
             onRemoveChat={removeChat}
             selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
-            canAsk={!!ai?.ready && !!(sel?.cut || selDesign) && !working}
-            status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : !(sel?.cut || selDesign) ? "Select a board to ask about it" : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
+            canAsk={!!ai?.ready && !working}
+            placeholder={sel?.cut || selDesign ? "Ask eyeoh…" : "Ask eyeoh to make something…"}
+            status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
             working={working?.step ?? null}
             onAsk={(r) => void ask(r)}
             onStop={stop}
@@ -819,10 +870,10 @@ function videoIn(r: EditResult): VideoBoard | undefined {
 
 // changes says what a request changed, in short: "−00:12.4 · +cc captions ·
 // +1 layer · +thumbnail · $0.04".
-function changes(target: ProjectBoard, r: EditResult, designsBefore: DesignBoard[], costUsd: number | null): string {
+function changes(target: ProjectBoard | null, r: EditResult, designsBefore: DesignBoard[], costUsd: number | null): string {
   const parts: string[] = []
   const after = videoIn(r)
-  if (target.kind === "video" && after) {
+  if (target?.kind === "video" && after) {
     const delta = boardDurationMs(after) - boardDurationMs(target)
     if (Math.abs(delta) >= 50) parts.push(formatDelta(delta))
     if (after.captions.enabled !== target.captions.enabled) parts.push(after.captions.enabled ? "+cc captions" : "−cc captions")

@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo, type OpenResult } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -81,6 +81,42 @@ const model = () => process.env.EYEOH_MODEL || DEFAULT_MODEL
 function aiStatus(): AiStatus {
   if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), why: "set OPENROUTER_API_KEY (in .env while developing)" }
   return { ready: true, model: model() }
+}
+
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"]
+
+// copyImage copies an image into the project's media, named by its contents,
+// so eyeoh-media: serves it and moving the original breaks nothing.
+function copyImage(file: string): ImportedImage {
+  const ext = path.extname(file).slice(1).toLowerCase()
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("eyeoh can place PNG, JPEG, GIF and WebP images")
+  const st = fs.statSync(file)
+  if (!st.isFile() || st.size > 50 << 20) throw new Error("that image is too big (50 MB at most)")
+  const data = fs.readFileSync(file)
+  const dest = path.join(projects!.dir!, "media", "images", `${createHash("sha1").update(data).digest("hex").slice(0, 12)}.${ext === "jpeg" ? "jpg" : ext}`)
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  if (!fs.existsSync(dest)) fs.writeFileSync(dest, data)
+  const size = nativeImage.createFromPath(dest).getSize()
+  return { url: mediaURL(dest), width: size.width || 800, height: size.height || 600 }
+}
+
+// openAny opens a video or an image: a video is granted, for the UI to
+// import; an image becomes a design board at its own size (at most 4096 px
+// on the long side), on the given page.
+function openAny(file: string, page?: string): OpenResult {
+  const ext = path.extname(file).slice(1).toLowerCase()
+  if (VIDEO_EXTENSIONS.includes(ext)) return { video: grant(file) }
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("eyeoh opens videos (mov, mp4, m4v, webm, mkv) and images (png, jpg, gif, webp)")
+  const s = store()
+  s.ensure(path.basename(file, path.extname(file)))
+  access.allowDir(s.dir!)
+  const img = copyImage(file)
+  const k = Math.min(1, 4096 / Math.max(img.width, img.height))
+  const width = Math.max(16, Math.round(img.width * k))
+  const height = Math.max(16, Math.round(img.height * k))
+  const r = s.addDesignBoard({ name: path.basename(file, path.extname(file)) || "image", width, height, html: `<img src="${img.url}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">`, css: "" }, page)
+  const dir = s.dir!
+  return { design: { ...r, project: { name: s.project!.name, dir, displayDir: tildify(dir) } } }
 }
 
 // inlineFonts is @font-face rules, with the files inlined, for the bundled
@@ -175,17 +211,25 @@ function start() {
 
   worker = new WorkerClient(path.join(__dirname, "..", "worker", "worker.js"), { [BIN_DIR_ENV]: binDir() })
 
-  ipcMain.handle(IPC.openVideo, async (e): Promise<OpenedVideo | null> => {
+  ipcMain.handle(IPC.open, async (e, page: unknown): Promise<OpenResult | null> => {
     checkSender(e)
     const options: OpenDialogOptions = {
-      title: "Open a video",
+      title: "Open a video or an image",
       properties: ["openFile"],
-      filters: [{ name: "Video", extensions: VIDEO_EXTENSIONS }],
+      filters: [{ name: "Videos and images", extensions: [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS] }],
     }
     const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const file = r.filePaths[0]
     if (r.canceled || !file) return null
-    return grant(file)
+    return openAny(file, typeof page === "string" ? page : undefined)
+  })
+
+  // A file dropped on the canvas: the person chose it as much as from the
+  // dialog.
+  ipcMain.handle(IPC.openPath, (e, file: unknown, page: unknown): OpenResult => {
+    checkSender(e)
+    if (typeof file !== "string" || !fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error("there's no such file")
+    return openAny(file, typeof page === "string" ? page : undefined)
   })
 
   ipcMain.handle(IPC.probe, async (e, file: unknown) => {
@@ -371,22 +415,11 @@ function start() {
     return r
   })
 
-  // An image someone dropped on a design: copied into the project's media,
-  // named by its contents, so eyeoh-media: serves it and moving the original
-  // breaks nothing.
+  // An image someone dropped on a design.
   ipcMain.handle(IPC.importImage, async (e, file: unknown): Promise<ImportedImage> => {
     checkSender(e)
     if (typeof file !== "string" || !projects?.dir) throw new Error("open a project first")
-    const ext = path.extname(file).slice(1).toLowerCase()
-    if (!["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) throw new Error("eyeoh can place PNG, JPEG, GIF and WebP images")
-    const st = fs.statSync(file)
-    if (!st.isFile() || st.size > 50 << 20) throw new Error("that image is too big (50 MB at most)")
-    const data = fs.readFileSync(file)
-    const dest = path.join(projects.dir, "media", "images", `${createHash("sha1").update(data).digest("hex").slice(0, 12)}.${ext === "jpeg" ? "jpg" : ext}`)
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
-    if (!fs.existsSync(dest)) fs.writeFileSync(dest, data)
-    const size = nativeImage.createFromPath(dest).getSize()
-    return { url: mediaURL(dest), width: size.width || 800, height: size.height || 600 }
+    return copyImage(file)
   })
 
   ipcMain.handle(IPC.removeBoard, (e, boardId: unknown): EditResult => {
@@ -412,15 +445,18 @@ function start() {
     checkSender(e)
     const status = aiStatus()
     if (!status.ready) throw new Error(`the AI isn't set up: ${status.why}`)
-    if (typeof boardId !== "string" || typeof request !== "string" || !request.trim()) throw new Error("this needs a board and a request")
-    if (!projects?.project) throw new Error("open a recording first")
+    if (typeof boardId !== "string" || typeof request !== "string" || !request.trim()) throw new Error("this needs a request")
+    // With nothing selected (no board id), the AI makes new boards; a project
+    // starts for them if there isn't one.
+    if (!boardId) access.allowDir(store().ensure("untitled"))
+    if (!projects?.project) throw new Error("open something first")
     if (asking.has(boardId)) throw new Error("the AI is already working on this board")
-    const board = projects.board(boardId)
+    const board = boardId ? projects.board(boardId) : null
     // The recording a video board plays; for a design, the project's first
     // imported one, for frames.
-    const sourceId = board.kind === "video" ? boardSources.get(boardId) : projects.project.sources.find((s) => indexes.has(s.id))?.id
+    const sourceId = board?.kind === "video" ? boardSources.get(boardId) : projects.project.sources.find((s) => indexes.has(s.id))?.id
     const index = sourceId ? indexes.get(sourceId) : undefined
-    if (board.kind === "video" && (!sourceId || !index)) throw new Error("this recording hasn't been imported yet")
+    if (board?.kind === "video" && (!sourceId || !index)) throw new Error("this recording hasn't been imported yet")
     const recording: Recording | null = sourceId && index ? { source: projects.source(sourceId), index } : null
     const ctx = (context ?? {}) as { selection?: { first?: unknown; last?: unknown } | null; playheadMs?: unknown }
     const first = Number(ctx.selection?.first)
@@ -464,7 +500,7 @@ function start() {
         chat,
       )
       // Someone may have edited the board by hand meanwhile; don't undo that.
-      if (JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
+      if (board && JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
       const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: b })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit", r.pages ?? undefined)
       // A version the AI made plays the same recording.
       for (const b of result.boards) if (b.kind === "video" && !boardSources.has(b.id) && recording) boardSources.set(b.id, recording.source.id)
