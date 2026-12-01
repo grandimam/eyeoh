@@ -225,6 +225,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         const diff = await frameDiff(binPath("ffmpeg", binDir), out, file, at, "640:360:0:0")
         if (diff < 6) problems.push(`the title card doesn't show in the export at ${at.toFixed(2)} s (differs by ${diff.toFixed(1)})`)
         else done.push(`asked for a title card and a thumbnail: "${ai.reply}" (${ai.detail}); exported both, and the title shows`)
+        // Separate chats: a new one is empty, the first keeps its requests.
+        const c = await page<{ fresh: boolean; old: boolean; count: number }>(AI_CHATS_CHECK)
+        if (!c.fresh) problems.push("a new chat didn't start empty")
+        if (!c.old) problems.push("switching back didn't show the first chat's requests")
+        if (c.count !== 1) problems.push(`after deleting the new chat there are ${c.count} chats`)
+        if (problems.length === 0) done.push("started a new chat, switched back to the first, deleted the new one")
       }
     }
 
@@ -327,10 +333,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!pc.back) problems.push("removing the page didn't bring its design back to the first page")
       if (!pc.undone) problems.push("⌘Z didn't bring the removed page back with its design")
       if (!saved?.project.pages.some((p) => p.name === "Covers")) problems.push(`project.json's pages are ${JSON.stringify(saved?.project.pages)}`)
-      if (!pc.freshChat) problems.push("a new chat didn't start with an empty log")
-      if (!pc.oldLog) problems.push("switching back didn't show the first chat's log")
-      if (pc.chatsAfterDelete !== 1) problems.push(`after deleting the new chat there are ${pc.chatsAfterDelete} chats`)
-      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; started a new chat, switched back to the first, deleted the new one")
+      if (!pc.freshChat) problems.push("the ask bar didn't unfold into the chat when focused")
+      if (!pc.oldLog) problems.push("esc didn't fold the chat away")
+      if (pc.chatsAfterDelete !== 1) problems.push(`the chat history lists ${pc.chatsAfterDelete} chats, not 1`)
+      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar unfolds and folds")
     }
 
     const shot = process.env.EYEOH_SCREENSHOT
@@ -454,15 +460,19 @@ const HELPERS = `
   const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k === " " ? "Space" : "", bubbles: true, ...mods }));
   // exportSelected clicks Export (and a preset, if it offers them) and waits
   // for the chat to say how it went.
+  // The toasts so far, to tell a new one.
+  const seenToasts = () => new Set([...document.querySelectorAll("[data-toast]")].map((t) => t.dataset.toast));
+  const newToast = (seen, re, ms, what) => until(() => [...document.querySelectorAll("[data-toast]")].find((t) => !seen.has(t.dataset.toast) && re.test(t.querySelector("p").textContent)), ms, what);
   const exportSelected = async (preset = "full") => {
-    const n = document.querySelectorAll("[data-entry=eyeoh]").length;
+    const seen = seenToasts();
     const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Export"));
     if (!button || button.disabled) return "Export is off: " + (button && button.title);
     button.click();
     await sleep(50);
-    const item = document.querySelector("[role=menu][aria-label=Export] [data-preset='" + preset + "']");
+    // The preset asked for, or the menu's first (designs offer PNG, not "full").
+    const item = document.querySelector("[role=menu][aria-label=Export] [data-preset='" + preset + "']") || document.querySelector("[role=menu][aria-label=Export] [data-preset]");
     if (item) item.click();
-    const found = await until(() => [...document.querySelectorAll("[data-entry=eyeoh]")].slice(n).find((el) => /^(Exported|Couldn't export)/.test(el.querySelector("p").textContent)), 120000, "the export didn't finish");
+    const found = await newToast(seen, /^(Exported|Couldn't export)/, 120000, "the export didn't finish");
     const detail = found.querySelector("div.font-mono:not(:first-child)");
     return found.querySelector("p").textContent + (detail ? " (" + detail.textContent + ")" : "");
   };
@@ -549,7 +559,7 @@ const UNDO_CHECK = `
   const undone = duration();
   key("z", { metaKey: true, shiftKey: true });
   await until(() => duration() === cutTo, 5000, "⇧⌘Z didn't redo the cut");
-  const log = document.querySelector("[role=log]").textContent;
+  const log = document.querySelector("[data-toasts]").textContent;
   return { undone, redone: duration(), log };
 `
 
@@ -847,25 +857,45 @@ const PAGES_CHECK = `
   const pagesNow = [...(await open()).querySelectorAll("[data-page]")].map((x) => x.textContent);
   const undone = pagesNow.some((t) => t.includes("Covers")) && !document.querySelector("[data-design-dock]"); // and the cover, gone back to its page, isn't still selected
   key("Escape");
-  // Chats: a new one starts empty; the first keeps its log; delete the new one.
-  const titleBefore = document.querySelector("[data-current-chat]").textContent;
-  document.querySelector("button[aria-label='New chat']").click();
-  await sleep(200);
-  const freshChat = document.querySelector("[data-current-chat]").textContent === "New chat" && document.querySelectorAll("[role=log] [data-entry]").length === 0;
-  document.querySelector("button[aria-label=Chats]").click();
-  const first2 = await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((c) => c.textContent.startsWith(titleBefore.slice(0, 10))), 2000, "the first chat isn't in the menu");
-  first2.click();
-  await sleep(200);
-  const oldLog = [...document.querySelectorAll("[role=log] [data-entry] p")].some((p) => /^Exported/.test(p.textContent));
-  document.querySelector("button[aria-label=Chats]").click();
-  const fresh = await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((c) => c.textContent.startsWith("New chat")), 2000, "the new chat isn't in the menu");
-  fresh.querySelector("button[aria-label^=Delete]").click();
-  await sleep(200);
-  if (!document.querySelector("[role=menu][aria-label=Chats]")) document.querySelector("button[aria-label=Chats]").click();
-  await sleep(100);
-  const chatsAfterDelete = document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]").length;
-  key("Escape");
+  // The ask bar: one line, unfolding into the chat when it's focused, and
+  // folding away on esc. Its history lists the chats.
+  const anyDesign = document.querySelector("[data-design] [role=button]");
+  if (anyDesign) { anyDesign.click(); await sleep(150); }
+  const box = document.querySelector("#ask");
+  // Start folded (an earlier step may have left the chat open).
+  if (document.querySelector("[data-thread]")) { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(150); }
+  const folded = !document.querySelector("[data-thread]");
+  // A hidden window gets no focus events of its own: send one, as a click would.
+  box.focus(); box.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  await sleep(150);
+  const unfolded = !!document.querySelector("[data-thread]");
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(150);
+  const foldedAgain = !document.querySelector("[data-thread]");
+  document.querySelector("button[aria-label='Chat history']").click();
+  const chatsAfterDelete = (await until(() => document.querySelector("[role=menu][aria-label=Chats]"), 2000, "no chats menu")).querySelectorAll("[data-chat]").length;
+  document.querySelector("button[aria-label='Chat history']").click();
+  const freshChat = folded && unfolded, oldLog = foldedAgain;
   return { first, emptyPage, moved, renamed, back, undone, freshChat, oldLog, chatsAfterDelete };
+`
+
+// With requests made: a new chat is empty, the first keeps them.
+const AI_CHATS_CHECK = `
+  const box = document.querySelector("#ask");
+  box.focus(); box.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); await sleep(150);
+  const titleBefore = document.querySelector("[data-current-chat]").textContent;
+  document.querySelector("button[aria-label='New chat']").click(); await sleep(150);
+  const fresh = document.querySelector("[data-current-chat]").textContent === "New chat" && document.querySelectorAll("[data-thread] [data-entry]").length === 0;
+  document.querySelector("button[aria-label='Chat history']").click();
+  (await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((x) => x.textContent.startsWith(titleBefore.slice(0, 12))), 2000, "the first chat isn't listed")).click();
+  await sleep(150);
+  const old = document.querySelectorAll("[data-thread] [data-entry=you]").length >= 1;
+  document.querySelector("button[aria-label='Chat history']").click();
+  (await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((x) => x.textContent.startsWith("New chat")), 2000, "the new chat isn't listed")).querySelector("button[aria-label^=Delete]").click();
+  await sleep(150);
+  const count = document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]").length;
+  key("Escape");
+  return { fresh, old, count };
 `
 
 const EXPORT_CHECK = `

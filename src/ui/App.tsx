@@ -9,7 +9,8 @@ import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type 
 import { CanvasView, type Tool } from "./CanvasView"
 import { byPath, parseBody } from "./design-dom"
 import type { DesignEditor } from "./DesignSurface"
-import { Chat, type ChatSession } from "./Chat"
+import { AskBar, type ChatSession } from "./AskBar"
+import { Toasts } from "./Toasts"
 import { DesignDock } from "./DesignDock"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
@@ -51,8 +52,15 @@ export function App() {
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
 
-  // note adds to the open chat's log; the first thing you do names it.
+  // note tells you what happened, as a toast in the corner of the canvas.
+  const [toasts, setToasts] = useState<LogEntry[]>([])
   const note = useCallback((entry: Omit<LogEntry, "id">) => {
+    setToasts((ts) => [...ts, { ...entry, id: nextLogId.current++ }])
+  }, [])
+
+  // say adds to the open chat: what you asked and what the AI answered. The
+  // first request names the chat.
+  const say = useCallback((entry: Omit<LogEntry, "id">) => {
     const id = chatNow.current
     setChats((cs) =>
       cs.map((c) =>
@@ -364,7 +372,7 @@ export function App() {
       if (!bridge || !target || working) return
       const designsBefore = designs
       const range = sel && selection ? selectedRange(selection) : null
-      note({ who: "you", text: request })
+      say({ who: "you", text: request })
       setWorking({ boardId: target.id, step: "reading the board" })
       try {
         const el = selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
@@ -375,18 +383,18 @@ export function App() {
         const where = made ? pageOf(r.result.pages, made) : null
         if (where && where !== currentPage) showPage(where)
         setSelection(null)
-        note({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
+        say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
       } catch (e) {
         // Put back what the drafts changed.
         if (target.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
         setDesigns(designsBefore)
         const message = cleanError(e)
-        note(message === "stopped" ? { who: "eyeoh", text: "Stopped. Nothing changed." } : { who: "eyeoh", text: "That didn't work.", detail: message, problem: true })
+        say(message === "stopped" ? { who: "eyeoh", text: "Stopped. Nothing changed." } : { who: "eyeoh", text: "That didn't work.", detail: message, problem: true })
       } finally {
         setWorking(null)
       }
     },
-    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, note],
+    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say],
   )
 
   const newDesign = useCallback(
@@ -714,23 +722,8 @@ export function App() {
           setTheme(t)
         }}
       />
-      <div className="flex min-h-0 flex-1">
-        <Chat
-          chats={chats}
-          chat={chat}
-          onChat={setChat}
-          onNewChat={newChat}
-          onRemoveChat={removeChat}
-          log={chats.find((c) => c.id === chat)?.log ?? []}
-          selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
-          canAsk={!!ai?.ready && !!(sel?.cut || selDesign) && !working}
-          footer={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
-          working={working?.step ?? null}
-          onAsk={(r) => void ask(r)}
-          onStop={stop}
-          onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined}
-        />
-        <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             boards={boards.filter((b) => !b.cut || !currentPage || pageOf(pages, b.cut) === currentPage)}
             designs={designs.filter((d) => !currentPage || pageOf(pages, d) === currentPage)}
@@ -759,25 +752,39 @@ export function App() {
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
-          {selDesign && <DesignDock design={selDesign} selected={designElement} editor={editor} onSelect={setDesignElement} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />}
-          {sel && (
-            <Dock
-              board={sel}
-              clock={clock}
-              selection={selection}
-              undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
-              onSelect={setSelection}
-              onEdit={(kind) => void editWords(kind)}
-              onCaptions={(on) => void setCaptions(on)}
-              onFraming={(mode) => void setFraming(mode)}
-              onRemoveZoom={(id) => void removeZoom(id)}
-              onToggle={toggle}
-              onSeek={seek}
-              onSeekSource={seekSource}
-            />
-          )}
-        </main>
-      </div>
+          <AskBar
+            chats={chats}
+            chat={chat}
+            onChat={setChat}
+            onNewChat={newChat}
+            onRemoveChat={removeChat}
+            selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
+            canAsk={!!ai?.ready && !!(sel?.cut || selDesign) && !working}
+            status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : !(sel?.cut || selDesign) ? "Select a board to ask about it" : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
+            working={working?.step ?? null}
+            onAsk={(r) => void ask(r)}
+            onStop={stop}
+          />
+          <Toasts toasts={toasts} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
+        </div>
+        {selDesign && <DesignDock design={selDesign} selected={designElement} editor={editor} onSelect={setDesignElement} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />}
+        {sel && (
+          <Dock
+            board={sel}
+            clock={clock}
+            selection={selection}
+            undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
+            onSelect={setSelection}
+            onEdit={(kind) => void editWords(kind)}
+            onCaptions={(on) => void setCaptions(on)}
+            onFraming={(mode) => void setFraming(mode)}
+            onRemoveZoom={(id) => void removeZoom(id)}
+            onToggle={toggle}
+            onSeek={seek}
+            onSeekSource={seekSource}
+          />
+        )}
+      </main>
     </div>
   )
 }
