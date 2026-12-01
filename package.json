@@ -1,0 +1,82 @@
+{
+  "name": "eyeoh",
+  "productName": "eyeoh",
+  "version": "0.0.0",
+  "description": "Edit video by saying what you want",
+  "private": true,
+  "license": "MIT",
+  "author": "grandimam",
+  "main": "dist/app/main/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:app": "tsc -p tsconfig.app.json",
+    "build:ui": "vite build",
+    "build": "npm run build:app && npm run build:ui",
+    "dev": "npm run build:app && node scripts/dev.mjs",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test",
+    "smoke": "npm run build && EYEOH_SMOKE=1 electron .",
+    "dist": "npm run build && electron-builder --mac --arm64 --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.grandimam.eyeoh",
+    "productName": "eyeoh",
+    "directories": {
+      "output": "dist/release"
+    },
+    "files": [
+      "dist/app/**/*.js",
+      "dist/ui/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/bin/${arch}",
+        "to": "bin",
+        "filter": [
+          "**/*",
+          "!README.md",
+          "!.gitkeep"
+        ]
+      }
+    ],
+    "afterPack": "scripts/adhoc-sign.js",
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.video",
+      "icon": "resources/icon.png",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "AudioVideo",
+      "icon": "resources/icon.png",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    }
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

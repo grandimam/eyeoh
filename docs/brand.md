@@ -1,0 +1,91 @@
+# eyeoh brand
+
+The mark, the wordmark, color, type and icons, and the rules for using them.
+The files are in `assets/`.
+
+## The mark
+
+A moon sliced into five bands, the middle three cut like clips on a
+timeline. The bands keep the circle's own edge, the way jove's banded mark
+does, so the two read as a family.
+
+| File | Use |
+|---|---|
+| `assets/brand/mark.svg` | On dark backgrounds, which is everywhere in the app |
+| `assets/brand/mark-on-light.svg` | On light backgrounds, in the deeper amber: sulfur is too pale on white |
+| `assets/brand/mark-small.svg`, `mark-small-on-light.svg` | Under 48 px. Three thicker bands and one cut, so it holds up at 16 px |
+| `assets/brand/app-icon.svg` | The macOS app icon: Apple's 824 px rounded square on a 1024 canvas |
+
+`resources/icon.png` is the app icon rendered at 1024 px, which
+electron-builder turns into the `.icns`. After changing `app-icon.svg`,
+render it again:
+
+```sh
+qlmanage -t -s 1024 -o /tmp assets/brand/app-icon.svg && cp /tmp/app-icon.svg.png resources/icon.png
+```
+
+Don't rotate, outline, stretch or add effects to the mark, don't color it
+outside the palette, and don't use the five-band mark under 48 px.
+
+## The wordmark
+
+`eyeoh`, always lowercase, in Space Grotesk 600 with −0.04em letter spacing.
+In a lockup the mark sits to the left, about 1.3 times the wordmark's font
+size tall, with a quarter of the font size between them.
+
+## Color: the Io theme
+
+eyeoh is dark: footage should be the brightest thing on screen. The colors
+are Io's own, basalt and sulfur, with lava for what was cut. They're the
+`@theme` tokens in `src/ui/index.css`, so Tailwind classes use the names below
+(`bg-panel`, `text-fg2`, `border-line`, `text-sulfur`).
+
+| Token | Hex | Role |
+|---|---|---|
+| `chrome` | `#100E0C` | The window, the top bar |
+| `panel` | `#15120F` | The chat, the dock, the tool rail |
+| `canvas` | `#0B0908` | Behind the boards |
+| `raised` | `#221D18` | Hover, quiet buttons, disabled primary buttons |
+| `line` | `#2B251F` | The few borders: between regions only |
+| `boardline` | `#3A3229` | The outline of a board that isn't selected |
+| `fg` | `#F1E9DC` | Text |
+| `fg2` | `#B0A593` | Secondary text, what you wrote in the chat |
+| `fg3` | `#918674` | Labels, hints, timecode tenths (passes 4.5:1 on `panel`) |
+| `sulfur` | `#F2B33D` | Where you are; the mark; the primary button |
+| `sulfur-soft` | 15% sulfur | Selected tool, references to things on the canvas |
+| `lava` | `#E5532B` | What was cut or removed, and problems (passes 4.5:1 on `panel`) |
+
+**Sulfur marks where you are:** the selected board, the playhead, the
+selected tool, the current word, the thing a message refers to. Primary
+actions use it too. **Lava marks what's gone:** cut words, removed parts,
+errors. Nothing else gets color.
+
+A light theme (Paper: true neutral grays, black ink, a deeper amber) is
+drawn but not built.
+
+## Type
+
+- **Instrument Sans** for the interface.
+- **JetBrains Mono** for anything that's time or data: timecodes, board
+  labels, sizes, the chat's speaker labels, deltas like `−1:36`.
+- **Space Grotesk 600** for the wordmark and headlines.
+
+All three are bundled in the app (`@fontsource-variable/*`, SIL Open Font
+License): the app loads nothing from the network.
+
+## Shape
+
+Borders only between regions. No cards, chat bubbles, pill chips or drop
+shadows. Corners 3 px on boards, 6–8 px on controls. The interface doesn't
+explain itself: no sentences describing what a control does.
+
+## Icons
+
+[Lucide](https://lucide.dev) on its 24 px grid, 1.75 stroke, round caps and
+joins, through `lucide-react`. Lucide is ISC-licensed: ship its license
+notice with the app. The selected tool gets a `sulfur-soft` tile with a
+`sulfur` icon. Never emoji.
+
+eyeoh's own icons are in `assets/icons/`, drawn in the same grammar so they
+sit with Lucide's: `video-board`, `vertical-board`, `design-board`, `version`,
+`playhead`, `split-here`, `reframe`, `ask-about-this`, `levers`, `cut-words`.

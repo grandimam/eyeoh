@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+/* The Io theme: basalt grounds, cream text, sulfur for where you are, lava
+   for what was cut. Tokens and rules: docs/brand.md. */
+@theme {
+  --color-chrome: #100e0c;
+  --color-panel: #15120f;
+  --color-canvas: #0b0908;
+  --color-raised: #221d18;
+  --color-line: #2b251f;
+  --color-boardline: #3a3229;
+  --color-fg: #f1e9dc;
+  --color-fg2: #b0a593;
+  --color-fg3: #918674;
+  --color-sulfur: #f2b33d;
+  --color-sulfur-soft: rgb(242 179 61 / 0.15);
+  --color-lava: #e5532b;
+
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-display: "Space Grotesk Variable", "Instrument Sans Variable", sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-chrome);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-sulfur);
+  outline-offset: 2px;
+}
+
+/* The window has no title bar on macOS: .drag strips move it. Anything
+   clickable inside one needs .no-drag. */
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
