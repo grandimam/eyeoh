@@ -3,7 +3,7 @@
 // what played in eyeoh. The result is a caption track: transparent PNG strips
 // and an ffconcat list saying how long each shows, which ffmpeg lays over the
 // bottom of the video.
-import { BrowserWindow } from "electron"
+import { BrowserWindow, nativeImage, screen } from "electron"
 import fs from "node:fs"
 import path from "node:path"
 import { captionStates, type CaptionLine } from "../shared/captions"
@@ -60,4 +60,57 @@ export async function renderCaptionTrack(pageURL: string, lines: CaptionLine[], 
   } finally {
     win.destroy()
   }
+}
+
+// renderHtml draws a whole HTML document (from layerDocument) at exactly
+// width × height pixels and returns it as a PNG, transparent where the page
+// is. The window has JavaScript off and can't navigate or open windows, so
+// HTML the AI wrote can only be drawn.
+export async function renderHtml(doc: string, width: number, height: number): Promise<Buffer> {
+  // The window is sized in points; the page is zoomed so one CSS pixel is
+  // one pixel of the capture on any display.
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1
+  const win = new BrowserWindow({
+    show: false,
+    width: Math.ceil(width / scale),
+    height: Math.ceil(height / scale),
+    useContentSize: true,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    backgroundColor: "#00000000",
+    enableLargerThanScreen: true,
+    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, backgroundThrottling: false, images: true },
+  })
+  const painted = new Promise<void>((resolve) => win.once("ready-to-show", () => resolve()))
+  try {
+    win.webContents.on("will-navigate", (e) => e.preventDefault())
+    win.webContents.on("will-redirect", (e) => e.preventDefault())
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(doc)}`)
+    win.webContents.setZoomFactor(1 / scale)
+    await Promise.race([painted, wait(2000)])
+    // A hidden window sometimes has no frame to give yet (Chromium says
+    // "UnknownVizError"): wait a little longer each time and try again.
+    let img: Electron.NativeImage | null = null
+    for (let attempt = 1; !img; attempt++) {
+      await wait(100 * attempt)
+      try {
+        const got = await win.webContents.capturePage(undefined, { stayHidden: true })
+        if (!got.isEmpty()) img = got
+      } catch (e) {
+        if (attempt >= 6) throw e
+      }
+      if (!img && attempt >= 6) throw new Error("couldn't draw it; try again")
+    }
+    const size = img.getSize()
+    const out = size.width === width && size.height === height ? img : nativeImage.createFromBuffer(img.resize({ width, height, quality: "best" }).toPNG())
+    return out.toPNG()
+  } finally {
+    win.destroy()
+  }
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms))
 }

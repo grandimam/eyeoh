@@ -21,9 +21,12 @@ export interface ExportOptions {
   clips: Clip[]
   output: Output
   audio: Audio
-  // What goes over the video, drawn by eyeoh (captions): an ffconcat list of
-  // transparent PNG strips, laid over the bottom of the frame.
+  // What goes over the video, drawn by eyeoh. Captions: an ffconcat list of
+  // transparent PNG strips, laid over the bottom of the frame. Stills: whole
+  // transparent frames (title and end cards), each shown for a while, in the
+  // board's time. Captions go on top.
   overlay?: { list: string; height: number }
+  stills?: Array<{ file: string; atMs: number; durationMs: number }>
   dest: string // an .mp4; written whole or not at all
   binDir?: string
 }
@@ -104,10 +107,23 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
       pads.push(`[v${i}]`)
     }
   })
-  const overlayInput = inputs.length
-  const video = o.overlay ? "[vcat]" : "[vout]"
-  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}${video}${withAudio ? "[cat]" : ""}`)
-  if (o.overlay) filters.push(`[vcat][${overlayInput}:v]overlay=x=0:y=main_h-overlay_h:eof_action=repeat:format=yuv420,format=yuv420p[vout]`)
+  // After the clips: the stills, then the captions, each an input of its own.
+  const stills = (o.stills ?? []).filter((s) => s.durationMs > 0)
+  const layered = stills.length > 0 || !!o.overlay
+  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}${layered ? "[v0]" : "[vout]"}${withAudio ? "[cat]" : ""}`)
+  let next = inputs.length
+  let v = "v0"
+  stills.forEach((s, i) => {
+    const from = sec(s.atMs / 1000)
+    const to = sec((s.atMs + s.durationMs) / 1000)
+    filters.push(`[${v}][${next++}:v]overlay=x=0:y=0:eof_action=repeat:format=yuv420:enable='between(t,${from},${to})'[s${i}]`)
+    v = `s${i}`
+  })
+  if (o.overlay) {
+    filters.push(`[${v}][${next++}:v]overlay=x=0:y=main_h-overlay_h:eof_action=repeat:format=yuv420[cc]`)
+    v = "cc"
+  }
+  if (layered) filters.push(`[${v}]format=yuv420p[vout]`)
   if (withAudio) {
     const after: string[] = []
     if (o.audio.denoise) after.push("afftdn=nf=-25")
@@ -117,6 +133,7 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
 
   const args = ["-y", "-v", "error", "-nostats", "-progress", "pipe:1"]
   for (const inp of inputs) args.push("-i", inp.file)
+  for (const s of stills) args.push("-i", s.file)
   if (o.overlay) args.push("-f", "concat", "-safe", "0", "-i", o.overlay.list)
   args.push("-filter_complex", filters.join(";"), "-map", "[vout]")
   args.push("-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p")

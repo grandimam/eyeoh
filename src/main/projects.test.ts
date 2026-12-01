@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { Project } from "../shared/project"
+import { Project, type VideoBoard } from "../shared/project"
 import { folderName, ProjectStore, sourceId } from "./projects"
 
 const info = { durationMs: 5000, width: 640, height: 360, fps: 30, videoCodec: "h264", hasAudio: true, sizeBytes: 1000 }
@@ -59,11 +59,11 @@ describe("ProjectStore", () => {
     const store = new ProjectStore(root)
     const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
     const b = store.addVideo(path.join(videos, "teaser.mp4"), info)
-    const clips = (boardId: string) => read(store.dir!).boards.find((x) => x.id === boardId)!.clips.map((c) => [c.inMs, c.outMs])
+    const clips = (boardId: string) => (read(store.dir!).boards.find((x) => x.id === boardId) as VideoBoard).clips.map((c) => [c.inMs, c.outMs])
 
     const first = store.edit(a.boardId, { kind: "cut", source: a.sourceId, inMs: 1000, outMs: 2000 }, "cut “um”")
     expect(first).toMatchObject({ label: "cut “um”", changed: true, canUndo: true, canRedo: false })
-    expect(first.board.clips.map((c) => [c.inMs, c.outMs])).toEqual([[0, 1000], [2000, 5000]])
+    expect((first.boards[0] as VideoBoard).clips.map((c) => [c.inMs, c.outMs])).toEqual([[0, 1000], [2000, 5000]])
     expect(clips(a.boardId)).toEqual([[0, 1000], [2000, 5000]])
     store.edit(b.boardId, { kind: "cut", source: b.sourceId, inMs: 0, outMs: 500 }, "cut the start")
     expect(clips(b.boardId)).toEqual([[500, 5000]])
@@ -95,13 +95,43 @@ describe("ProjectStore", () => {
   it("commits many changes as one step to undo, and ignores a copy that changed nothing", () => {
     const store = new ProjectStore(root)
     const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
-    const before = store.board(a.boardId)
+    const before = store.videoBoard(a.boardId)
     const draft = { ...before, clips: [{ source: a.sourceId, inMs: 500, outMs: 1500 }, { source: a.sourceId, inMs: 3000, outMs: 4000 }], captions: { ...before.captions, enabled: true } }
     expect(store.commit(a.boardId, structuredClone(before), "nothing")).toMatchObject({ changed: false, canUndo: false })
     expect(store.commit(a.boardId, draft, "cut 2 pauses, turned captions on")).toMatchObject({ changed: true, canUndo: true })
-    expect(read(store.dir!).boards[0]!.captions.enabled).toBe(true)
-    expect(store.undo()).toMatchObject({ label: "cut 2 pauses, turned captions on", board: before })
+    expect((read(store.dir!).boards[0] as VideoBoard).captions.enabled).toBe(true)
+    expect(store.undo()).toMatchObject({ label: "cut 2 pauses, turned captions on", boards: [before], removed: [] })
     expect(() => store.commit(a.boardId, { ...draft, id: "other" }, "x")).toThrow(/can't change its id/)
+  })
+
+  it("adds and removes design boards, with undo, and changes several boards as one step", () => {
+    const store = new ProjectStore(root)
+    const added = store.addDesign("thumbnail")
+    expect(store.dir).toBe(path.join(root, "untitled")) // a design can start the project
+    expect(added.boards).toEqual([expect.objectContaining({ id: "d1", kind: "design", name: "thumbnail", width: 1280, height: 720 })])
+    expect(store.addDesign("thumbnail").boards[0]).toMatchObject({ id: "d2", name: "thumbnail 2" })
+    const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    expect(store.dir).toBe(path.join(root, "untitled")) // the video joins it
+    expect(() => store.edit("d1", { kind: "captions", enabled: true }, "x")).toThrow(/isn't a video board/)
+
+    // One change: a cut, a design changed, a design removed.
+    const video = store.videoBoard(a.boardId)
+    const d1 = store.board("d1")
+    const r = store.apply(
+      [
+        { id: a.boardId, after: { ...video, captions: { ...video.captions, enabled: true } } },
+        { id: "d1", after: { ...d1, name: "cover" } },
+        { id: "d2", after: null },
+      ],
+      "the AI's edit",
+    )
+    expect(r.removed).toEqual(["d2"])
+    expect(read(store.dir!).boards.map((b) => b.name)).toEqual(["cover", "launch demo"])
+    const undone = store.undo()!
+    expect(undone.boards.map((b) => b.id).sort()).toEqual([a.boardId, "d1", "d2"].sort())
+    expect(read(store.dir!).boards.map((b) => b.name).sort()).toEqual(["launch demo", "thumbnail", "thumbnail 2"])
+    expect(store.redo()!.removed).toEqual(["d2"])
+    expect(() => store.apply([{ id: "d1", after: { ...d1, id: "zz" } }], "x")).toThrow(/can't change its id/)
   })
 
   it("names exports after the board and never overwrites one", () => {
@@ -112,6 +142,7 @@ describe("ProjectStore", () => {
     fs.writeFileSync(first, "x")
     expect(store.exportPath("launch demo")).toBe(path.join(store.dir!, "exports", "launch demo 2.mp4"))
     expect(path.basename(store.exportPath("a/b"))).toBe("a-b.mp4")
+    expect(path.basename(store.exportPath("cover", "png"))).toBe("cover.png")
   })
 
   it("puts working copies and indexes inside the project", () => {

@@ -140,6 +140,19 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
     expect(named(colorAt(o.dest, 1.25, 160, 220))).toBe("green") // after it
   })
 
+  it("shows each still for its time, whole-frame, under the captions", async () => {
+    // A transparent frame with a white box in its top-left quarter, shown
+    // from 0.5 s to 1.0 s.
+    const still = path.join(dir, "still.png")
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black@0.0:size=320x240,format=rgba,drawbox=x=0:y=0:w=160:h=120:color=white@1:t=fill:replace=1", "-frames:v", "1", still])
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 2000 }], stills: [{ file: still, atMs: 500, durationMs: 500 }] })
+    await exportVideo(o)
+    expect(named(colorAt(o.dest, 0.25, 60, 60))).toBe("red") // not yet
+    expect(colorAt(o.dest, 0.75, 60, 60).every((c) => c > 230)).toBe(true) // the box
+    expect(named(colorAt(o.dest, 0.75, 260, 200))).toBe("red") // clear around it
+    expect(named(colorAt(o.dest, 1.25, 60, 60))).toBe("green") // gone
+  })
+
   it("refuses a board with nothing left, and a clip without a source", () => {
     expect(() => exportArgs(opts({ clips: [] }))).toThrow(/nothing to export/)
     expect(() => exportArgs(opts({ clips: [{ source: "zz", inMs: 0, outMs: 10 }] }))).toThrow(/isn't in the project/)

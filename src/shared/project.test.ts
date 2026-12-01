@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { boardDurationMs, emptyProject, Project, videoBoardFor, type Source } from "./project"
+import { boardDurationMs, designBoardFor, DESIGN_SIZES, emptyProject, Project, videoBoardFor, type Source } from "./project"
 
 // The example in docs/design.md, so the doc and the schema can't drift apart.
 const example = {
@@ -20,6 +20,7 @@ const example = {
       captions: { enabled: true, style: "current-word" },
       audio: { denoise: true, loudnessLufs: -14, crossfadeMs: 20 },
     },
+    { id: "d1", kind: "design", name: "thumbnail", width: 1280, height: 720, html: "<h1>jove</h1>", css: "h1 { font: 700 140px 'Helvetica Neue' }" },
   ],
 }
 
@@ -73,5 +74,19 @@ describe("videoBoardFor", () => {
 
   it("has no clips for a source with no length", () => {
     expect(videoBoardFor("b1", "a", { ...source, durationMs: 0 }).clips).toEqual([])
+  })
+})
+
+describe("design boards", () => {
+  it("live beside video boards, and every standard size starts valid", () => {
+    const p = structuredClone(example) as unknown as { boards: unknown[] }
+    for (const [i, s] of Object.values(DESIGN_SIZES).entries()) p.boards.push(designBoardFor(`size${i}`, s.name, s.width, s.height))
+    expect(problems(p)).toEqual([])
+  })
+
+  it("refuse sizes outside 16–8192 px", () => {
+    const p = structuredClone(example) as unknown as { boards: unknown[] }
+    p.boards.push({ ...designBoardFor("big", "x", 1280, 720), width: 9000 })
+    expect(problems(p)).toHaveLength(1)
   })
 })

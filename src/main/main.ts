@@ -10,13 +10,15 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { IPC, type AiStatus, type AskResult, type EditResult, type ExportedVideo, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { layerDocument } from "../shared/layer-doc"
+import { boardDurationMs, DESIGN_SIZES, type DesignSize } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
-import { Assistant, DEFAULT_MODEL, openRouter } from "./ai"
+import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
 import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { ProjectStore } from "./projects"
-import { renderCaptionTrack } from "./render"
+import { renderCaptionTrack, renderHtml } from "./render"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
 import { WorkerClient } from "./worker-client"
@@ -197,7 +199,7 @@ function start() {
     return {
       project: { name: projects.project!.name, dir, displayDir: tildify(dir) },
       sourceId,
-      board: projects.board(boardId),
+      board: projects.videoBoard(boardId),
       index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) },
     }
   })
@@ -219,41 +221,76 @@ function start() {
     return projects ? projects.redo() : null
   })
 
-  ipcMain.handle(IPC.exportBoard, async (e, boardId: unknown): Promise<ExportedVideo> => {
+  ipcMain.handle(IPC.exportBoard, async (e, boardId: unknown): Promise<Exported> => {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
-    const board = projects.board(boardId)
-    if (board.layers.length > 0) throw new Error("titles don't export yet")
     if (asking.has(boardId)) throw new Error("the AI is still working on this board")
-    const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio }]))
-    const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
-    if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
-    const dest = projects.exportPath(board.name)
+    const any = projects.board(boardId)
     const sender = e.sender
     const progress = (overall: number) => {
       if (!sender.isDestroyed()) sender.send(IPC.exportProgress, { boardId, overall })
     }
+
+    // A design board is a PNG at its own size.
+    if (any.kind === "design") {
+      const dest = projects.exportPath(any.name, "png")
+      progress(0.1)
+      fs.writeFileSync(dest, await renderHtml(layerDocument(any.html, any.css, any.width, any.height, false), any.width, any.height))
+      progress(1)
+      exported.add(dest)
+      return { file: dest, name: path.basename(dest), displayPath: tildify(dest), kind: "image", width: any.width, height: any.height, durationMs: 0, sizeBytes: fs.statSync(dest).size }
+    }
+
+    const board = any
+    const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio }]))
+    const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
+    if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
+    const dest = projects.exportPath(board.name)
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-export-"))
+    const { width, height } = board.output
+    const total = boardDurationMs(board)
     let r
     try {
-      // Captions are drawn by eyeoh, the way the stage draws them.
+      // Layers and captions are drawn by eyeoh, the way the stage draws them.
+      const stills = []
+      for (const l of board.layers) {
+        if (l.atMs >= total) continue
+        const file = path.join(scratch, `layer-${stills.length}.png`)
+        fs.writeFileSync(file, await renderHtml(layerDocument(l.html, l.css, width, height, true), width, height))
+        stills.push({ file, atMs: l.atMs, durationMs: Math.min(l.durationMs, total - l.atMs) })
+      }
       let overlay
       if (board.captions.enabled) {
         const lines = [...new Set(board.clips.map((c) => c.source))]
           .flatMap((id) => captionLines(indexes.get(id)?.words ?? [], board.clips, id))
           .sort((a, b) => a.startMs - b.startMs)
-        if (lines.length > 0) {
-          const total = board.clips.reduce((n, c) => n + c.outMs - c.inMs, 0)
-          overlay = await renderCaptionTrack(renderPage(), lines, board.output.width, board.output.height, total, scratch)
-        }
+        if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch)
       }
       progress(0.02)
-      r = await worker!.call("export", { sources, clips: board.clips, output: board.output, audio: board.audio, dest, ...(overlay ? { overlay } : {}) }, ({ overall }) => progress(0.02 + overall * 0.98))
+      r = await worker!.call("export", { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, ...(overlay ? { overlay } : {}) }, ({ overall }) => progress(0.02 + overall * 0.98))
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true })
     }
     exported.add(r.file)
-    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), durationMs: r.durationMs, sizeBytes: r.sizeBytes }
+    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width, height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
+  })
+
+  ipcMain.handle(IPC.newDesign, (e, size: unknown) => {
+    checkSender(e)
+    if (typeof size !== "string" || !(size in DESIGN_SIZES)) throw new Error("there's no such size")
+    const r = store().addDesign(size as DesignSize)
+    const dir = projects!.dir!
+    access.allowDir(dir)
+    return { ...r, project: { name: projects!.project!.name, dir, displayDir: tildify(dir) } }
+  })
+
+  ipcMain.handle(IPC.removeBoard, (e, boardId: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    const board = projects.board(boardId)
+    if (board.kind !== "design") throw new Error("only design boards can be removed for now")
+    if (asking.has(boardId)) throw new Error("the AI is working on this board")
+    return projects.apply([{ id: boardId, after: null }], `remove ${board.name}`)
   })
 
   ipcMain.handle(IPC.aiStatus, (e): AiStatus => {
@@ -266,36 +303,53 @@ function start() {
     const status = aiStatus()
     if (!status.ready) throw new Error(`the AI isn't set up: ${status.why}`)
     if (typeof boardId !== "string" || typeof request !== "string" || !request.trim()) throw new Error("this needs a board and a request")
-    if (!projects) throw new Error("open a recording first")
+    if (!projects?.project) throw new Error("open a recording first")
     if (asking.has(boardId)) throw new Error("the AI is already working on this board")
-    const sourceId = boardSources.get(boardId)
-    const index = sourceId ? indexes.get(sourceId) : undefined
-    if (!sourceId || !index) throw new Error("this recording hasn't been imported yet")
     const board = projects.board(boardId)
-    const source = projects.source(sourceId)
+    // The recording a video board plays; for a design, the project's first
+    // imported one, for frames.
+    const sourceId = board.kind === "video" ? boardSources.get(boardId) : projects.project.sources.find((s) => indexes.has(s.id))?.id
+    const index = sourceId ? indexes.get(sourceId) : undefined
+    if (board.kind === "video" && (!sourceId || !index)) throw new Error("this recording hasn't been imported yet")
+    const recording: Recording | null = sourceId && index ? { source: projects.source(sourceId), index } : null
     const ctx = (context ?? {}) as { selection?: { first?: unknown; last?: unknown } | null; playheadMs?: unknown }
     const first = Number(ctx.selection?.first)
     const last = Number(ctx.selection?.last)
-    const selection = Number.isInteger(first) && Number.isInteger(last) && first >= 0 && last >= first && last < index.words.length ? { first, last } : null
+    const selection = recording && Number.isInteger(first) && Number.isInteger(last) && first >= 0 && last >= first && last < recording.index.words.length ? { first, last } : null
     const playheadMs = typeof ctx.playheadMs === "number" && Number.isFinite(ctx.playheadMs) ? Math.max(0, Math.round(ctx.playheadMs)) : null
 
     assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
     const controller = new AbortController()
     asking.set(boardId, controller)
     const sender = e.sender
-    const send = (ev: { step?: string; board?: unknown }) => {
+    const send = (ev: { step?: string; boards?: unknown }) => {
       if (!sender.isDestroyed()) sender.send(IPC.aiProgress, { boardId, ...ev })
     }
+    const project = projects.project
     try {
-      const r = await assistant.ask(request.slice(0, 4000), { board, source, index, selection, playheadMs }, {
-        step: (step) => send({ step }),
-        draft: (b) => send({ board: b }),
-        lookAt: (atMs) => worker!.call("frame", { file: projects!.proxyPath(sourceId), atMs, width: 768 }),
-        signal: controller.signal,
-      })
+      const r = await assistant.ask(
+        request.slice(0, 4000),
+        { board, recording, selection, playheadMs, takenIds: project.boards.map((b) => b.id), takenNames: project.boards.map((b) => b.name) },
+        {
+          step: (step) => send({ step }),
+          draft: (boards) => send({ boards }),
+          lookAt: (atMs) => worker!.call("frame", { file: projects!.proxyPath(recording!.source.id), atMs, width: 768 }),
+          grabFrame: async (atMs) => {
+            // Full size from the recording itself, into the project, where the
+            // canvas and export can load it.
+            const src = recording!.source
+            const data = await worker!.call("frame", { file: src.file, atMs, width: Math.min(1920, src.width - (src.width % 2)) })
+            const file = path.join(projects!.dir!, "media", "frames", `${src.id}-${atMs}.jpg`)
+            fs.mkdirSync(path.dirname(file), { recursive: true })
+            fs.writeFileSync(file, Buffer.from(data, "base64"))
+            return { url: mediaURL(file), data }
+          },
+          signal: controller.signal,
+        },
+      )
       // Someone may have edited the board by hand meanwhile; don't undo that.
       if (JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
-      const result = projects.commit(boardId, r.board, r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit")
+      const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: b })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit")
       return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd }
     } catch (err) {
       throw new Error(aiError(err, controller.signal.aborted))

@@ -1,7 +1,7 @@
 // The AI's tool loop, with a scripted model in place of the real one.
 import type Anthropic from "@anthropic-ai/sdk"
 import { describe, expect, it } from "vitest"
-import { videoBoardFor, type Source } from "../shared/project"
+import { designBoardFor, videoBoardFor, type Board, type DesignBoard, type Source, type VideoBoard } from "../shared/project"
 import { Assistant, describeBoard, describeRecording, type AskHooks, type BoardContext, type ModelCaller } from "./ai"
 
 const source: Source = { id: "s", file: "/tmp/demo.mov", durationMs: 6000, width: 1920, height: 1080, fps: 30, hasAudio: true }
@@ -12,12 +12,14 @@ const words = [
   { text: "is", startMs: 950, endMs: 1050 },
   { text: "eyeoh.", startMs: 1100, endMs: 1600 },
 ]
+const index = { transcript: "done" as const, words, shots: [{ startMs: 0, endMs: 6000 }], silences: [{ startMs: 1700, endMs: 6000 }], loudnessLufs: -19.2 }
 const ctx = (over: Partial<BoardContext> = {}): BoardContext => ({
   board: videoBoardFor("b1", "demo", source),
-  source,
-  index: { transcript: "done", words, shots: [{ startMs: 0, endMs: 6000 }], silences: [{ startMs: 1700, endMs: 6000 }], loudnessLufs: -19.2 },
+  recording: { source, index },
   selection: null,
   playheadMs: null,
+  takenIds: ["b1"],
+  takenNames: ["demo"],
   ...over,
 })
 
@@ -41,11 +43,12 @@ const text = (t: string) => ({ type: "text", text: t })
 function hooks(over: Partial<AskHooks> = {}) {
   const steps: string[] = []
   const drafts: unknown[] = []
-  const h: AskHooks = { step: (s) => steps.push(s), draft: (b) => drafts.push(b), lookAt: async () => "SlBFRw==", signal: new AbortController().signal, ...over }
+  const h: AskHooks = { step: (s) => steps.push(s), draft: (b) => drafts.push(b), lookAt: async () => "SlBFRw==", grabFrame: async (ms) => ({ url: `eyeoh-media://file/frame-${ms}.jpg`, data: "SlBFRw==" }), signal: new AbortController().signal, ...over }
   return { h, steps, drafts }
 }
 
-const ranges = (b: { clips: Array<{ inMs: number; outMs: number }> }) => b.clips.map((c) => [c.inMs, c.outMs])
+const ranges = (b: Board) => (b.kind === "video" ? b.clips.map((c) => [c.inMs, c.outMs]) : [])
+const video = (r: { boards: Board[] }) => r.boards.find((b): b is VideoBoard => b.kind === "video")!
 
 describe("Assistant", () => {
   it("runs the model's actions on a draft and answers with what it said", async () => {
@@ -56,8 +59,8 @@ describe("Assistant", () => {
     ])
     const { h, steps, drafts } = hooks()
     const r = await new Assistant(call, "anthropic/claude-opus-5.5").ask("tighten it and add captions", ctx(), h)
-    expect(ranges(r.board)).toEqual([[0, 350], [650, 1850]])
-    expect(r.board.captions.enabled).toBe(true)
+    expect(ranges(video(r))).toEqual([[0, 350], [650, 1850]])
+    expect(video(r).captions.enabled).toBe(true)
     expect(r.reply).toBe("I cut the “um” and the dead air at the end, and turned captions on.")
     expect(r.actions).toEqual(["cut 1 word", "cut 1 range", "turned captions on"])
     expect(r.costUsd).toBeCloseTo(0.016)
@@ -83,7 +86,7 @@ describe("Assistant", () => {
     ])
     const { h } = hooks()
     const r = await new Assistant(call, "m").ask("cut it", ctx(), h)
-    expect(ranges(r.board)).toEqual([[0, 6000]])
+    expect(r.boards).toEqual([])
     expect(r.costUsd).toBeNull()
     const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
     expect(results.every((x) => x.is_error)).toBe(true)
@@ -147,17 +150,58 @@ describe("Assistant", () => {
   })
 })
 
+describe("layers and designs", () => {
+  it("adds a title card to a video, then changes and removes layers by id", async () => {
+    const { call } = scripted([
+      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>eyeoh</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
+      { content: [tool("t3", "update_layer", { id: "l1", duration_ms: 3000 }), tool("t4", "remove_layer", { id: "l2" }), tool("t5", "remove_layer", { id: "l9" })], stop: "tool_use" },
+      { content: [text("Added a title card.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("add a title", ctx(), hooks().h)
+    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>eyeoh</h1>", css: "h1{color:#fff}" }])
+    expect(r.actions).toEqual(["added a layer", "added a layer", "changed a layer", "removed a layer"])
+  })
+
+  it("makes a thumbnail from a frame of the recording, as a new design board", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "grab_frame", { at_ms: 1200 })], stop: "tool_use" },
+      { content: [tool("t2", "create_design", { name: "demo", size: "thumbnail", html: '<img src="eyeoh-media://file/frame-1200.jpg">', css: "img{width:100%}" })], stop: "tool_use" },
+      { content: [text("Made a thumbnail.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("make a thumbnail", ctx(), hooks().h)
+    // "demo" is taken by the video board, so the design gets "demo 2"; its id is new.
+    expect(r.boards).toEqual([{ id: "d1", kind: "design", name: "demo 2", width: 1280, height: 720, html: '<img src="eyeoh-media://file/frame-1200.jpg">', css: "img{width:100%}" }])
+    const grabbed = (requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[])[0]!
+    expect(JSON.stringify(grabbed.content)).toContain("Its URL: eyeoh-media://file/frame-1200.jpg")
+  })
+
+  it("edits the selected design board, with design tools only", async () => {
+    const design: DesignBoard = designBoardFor("d1", "thumbnail", 1280, 720)
+    const { call, requests } = scripted([
+      { content: [tool("t1", "set_design", { css: "main{background:#f2b33d}" }), tool("t2", "cut", { ranges: [{ from_ms: 0, to_ms: 100 }] })], stop: "tool_use" },
+      { content: [text("Made the background yellow.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("yellow background", ctx({ board: design }), hooks().h)
+    expect(r.boards).toEqual([{ ...design, css: "main{background:#f2b33d}" }])
+    expect(requests[0]!.tools!.map((t) => (t as Anthropic.Tool).name)).toEqual(["set_design", "create_design", "look_at", "grab_frame"])
+    const first = requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]
+    expect(first[1]!.text).toContain('The design board "thumbnail" is 1280×720 px.')
+    const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
+    expect(String(results[1]!.content)).toMatch(/no action "cut"|works on video boards/)
+  })
+})
+
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
-    const d = describeRecording(ctx())
+    const d = describeRecording({ source, index })
     expect(d).toContain("The recording: 6.00 s (6000 ms), 1920×1080, 30 fps, loudness -19.2 LUFS.")
     expect(d).toContain("Pauses of half a second or more (start–end ms): 1700–6000")
     expect(d).toContain("4 1100–1600 eyeoh.")
-    expect(describeRecording(ctx({ index: { transcript: "no-audio", words: [], shots: [], silences: [], loudnessLufs: null } }))).toContain("No transcript: the recording has no sound.")
+    expect(describeRecording({ source, index: { transcript: "no-audio", words: [], shots: [], silences: [], loudnessLufs: null } })).toContain("No transcript: the recording has no sound.")
   })
 
   it("describes the board", () => {
     const b = { ...videoBoardFor("b1", "demo", source), clips: [{ source: "s", inMs: 0, outMs: 1000 }, { source: "s", inMs: 2000, outMs: 3000 }] }
-    expect(describeBoard(b, source)).toBe('The board "demo" plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded.')
+    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded. No layers.')
   })
 })

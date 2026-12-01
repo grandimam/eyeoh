@@ -3,7 +3,7 @@
 // channel names; a test checks they match.
 import type { Edit } from "./edit"
 import type { ImportProgress, VideoIndex } from "./media-index"
-import type { VideoBoard } from "./project"
+import type { Board, DesignSize, VideoBoard } from "./project"
 
 export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
@@ -27,6 +27,9 @@ export const IPC = {
   exportProgress: "eyeoh:export:progress",
   // Show an exported file in Finder (the file manager on Linux).
   showFile: "eyeoh:file:show",
+  // Design boards: add one of a standard size, or remove one.
+  newDesign: "eyeoh:design:new",
+  removeBoard: "eyeoh:board:remove",
   // The AI: whether it's set up, a request about a board, and stopping one.
   // As a request goes, aiProgress says what it's doing and shows the draft.
   aiStatus: "eyeoh:ai:status",
@@ -63,22 +66,27 @@ export interface ImportedVideo {
   index: VideoIndex
 }
 
-// EditResult is a board after an edit, an undo or a redo. label says what
+// EditResult is what an edit, an undo or a redo did: the boards it changed or
+// added, as they are now, and the ids of boards it removed. label says what
 // the edit was; changed is false when an edit changed nothing.
 export interface EditResult {
-  board: VideoBoard
+  boards: Board[]
+  removed: string[]
   label: string
   changed: boolean
   canUndo: boolean
   canRedo: boolean
 }
 
-// ExportedVideo is a board rendered to a file.
-export interface ExportedVideo {
+// Exported is a board rendered to a file: a video, or a PNG for a design.
+export interface Exported {
   file: string
   name: string
   displayPath: string // with ~ for the home folder
-  durationMs: number
+  kind: "video" | "image"
+  width: number
+  height: number
+  durationMs: number // 0 for an image
   sizeBytes: number
 }
 
@@ -108,7 +116,7 @@ export interface AskResult {
 export interface AiProgressEvent {
   boardId: string
   step?: string // "cut 4 words"
-  board?: VideoBoard // the draft, as the AI changes it
+  boards?: Board[] // drafts of the boards it's changing or made, as it goes
 }
 
 export interface ExportProgressEvent {
@@ -146,7 +154,12 @@ export interface EyeohBridge {
   undo(): Promise<EditResult | null>
   redo(): Promise<EditResult | null>
   // exportBoard renders a board; onExportProgress follows it.
-  exportBoard(boardId: string): Promise<ExportedVideo>
+  exportBoard(boardId: string): Promise<Exported>
+  // newDesign adds a design board of a standard size, starting a project if
+  // there isn't one.
+  newDesign(size: DesignSize): Promise<EditResult & { project: ImportedVideo["project"] }>
+  // removeBoard removes a design board, as a change that can be undone.
+  removeBoard(boardId: string): Promise<EditResult>
   onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
   // showFile shows an exported file in Finder.
   showFile(file: string): Promise<void>

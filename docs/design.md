@@ -1,8 +1,8 @@
 # eyeoh design
 
-This is the target design. Milestones 0 to 3 are built (import, the stage,
-cutting from the script, export, the AI and captions); the roadmap at the end
-says what's next.
+This is the target design. Milestones 0 to 4 are built (import, the stage,
+cutting from the script, export, the AI, captions, title and end cards, and
+design boards); the roadmap at the end says what's next.
 
 ## What eyeoh is
 
@@ -54,7 +54,7 @@ Most of eyeoh's good properties follow from this:
 | **proxy** | A low-resolution, constant-frame-rate copy of a source, for smooth playback and exact cuts. |
 | **index** | What eyeoh knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
 | **project** | A folder holding the edit (`project.json`), the proxies and the indexes. |
-| **board** | One cut in a project, with its own timeline: the 16:9 launch cut, a 9:16 teaser. |
+| **board** | Something on the canvas. A **video board** is one cut, with its own timeline: the 16:9 launch cut, a 9:16 teaser. A **design board** is a still image: a thumbnail, a post, an end card. |
 | **clip** | A range of a source placed on a board's timeline. |
 | **layer** | Something drawn over the video for a while: a title, a lower third, an end card. HTML and CSS. |
 | **version** | A saved state of the project. Every change makes one. |
@@ -82,6 +82,15 @@ Most of eyeoh's good properties follow from this:
       "layers": [{ "id": "title", "atMs": 0, "durationMs": 2500, "html": "<h1>jove</h1>", "css": "h1 { font-size: 96px }" }],
       "captions": { "enabled": true, "style": "current-word" },
       "audio": { "denoise": true, "loudnessLufs": -14, "crossfadeMs": 20 }
+    },
+    {
+      "id": "d1",
+      "kind": "design",
+      "name": "thumbnail",
+      "width": 1280,
+      "height": 720,
+      "html": "<h1>jove</h1>",
+      "css": "h1 { font: 700 140px 'Helvetica Neue' }"
     }
   ]
 }
@@ -90,14 +99,17 @@ Most of eyeoh's good properties follow from this:
 - A **source** is a recording, referenced by its absolute path and never
   copied or changed. Its id comes from the path, size and modification time,
   so a changed file is a new source.
-- Each **board** is a cut with its own timeline. Opening a video adds a board
-  that plays it whole.
+- Each **video board** is a cut with its own timeline. Opening a video adds a
+  board that plays it whole.
+- A **design board** is HTML and CSS laid out at its own size in pixels.
+  Layers on a video board are the same, laid out on the whole output frame
+  with a transparent background.
 - A clip's `inMs` and `outMs` are times in its **source**. A layer's `atMs` is
   a time in the board's **output**. Clips play one after another; the renderer
   snaps everything to frames.
 - Captions come from the transcript of what's left after the cuts, so deleting
   words updates the captions too.
-- `format` says which version of the schema a file uses. Design boards
+- `format` says which version of the schema a file uses. More board kinds
   (milestone 4) and more tracks can come later without breaking old files.
 
 ## How the AI sees a video
@@ -160,13 +172,21 @@ Built (`src/main/ai.ts`):
   (every word as `index start–end text`, the shots, the pauses, loudness), and
   the board's clips and settings with every request and after every action.
   `look_at(at_ms)` returns one frame.
-- **Edit:** `cut_words(spans)` and `restore_words(spans)` by word index;
-  `cut(ranges)`, `restore(ranges)` and `keep_only(ranges)` in milliseconds of
-  the recording; `set_captions(on)`; `set_audio(denoise, loudness_lufs)`. Each
-  takes a list, so cutting 40 pauses is one call.
+- **Edit a video board:** `cut_words(spans)` and `restore_words(spans)` by
+  word index; `cut(ranges)`, `restore(ranges)` and `keep_only(ranges)` in
+  milliseconds of the recording; `set_captions(on)`;
+  `set_audio(denoise, loudness_lufs)`; `add_layer(at_ms, duration_ms, html,
+  css)`, `update_layer(id, …)` and `remove_layer(id)` for title and end cards,
+  in the cut's time. The range actions take a list, so cutting 40 pauses is
+  one call.
+- **Designs:** `create_design(name, size or width and height, html, css)`
+  from any board; `set_design(…)` on the selected design board;
+  `grab_frame(at_ms)` saves a full-size frame of the recording into the
+  project and returns a URL to use in an `<img>` or a CSS `url()`.
 
-Later: `move_clip`, `add_layer`, `update_layer`, `remove_layer`,
-`reframe(aspect, focus)`, `zoom(at, rect, duration)`.
+The AI is offered only the actions that fit the selected board.
+
+Later: `move_clip`, `reframe(aspect, focus)`, `zoom(at, rect, duration)`.
 
 Rules:
 
@@ -240,6 +260,12 @@ restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open fro
 the dialog, from the command line (`npm run dev -- demo.mov`,
 `eyeoh demo.mov`), or with Open With on macOS.
 
+Design boards come from the tool rail's New board (thumbnail 1280×720, post
+1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
+canvas beside the video boards, drawn as export draws them. Select one and the
+dock shows its HTML and CSS; ⌫ removes it (⌘Z brings it back); Export makes a
+PNG. Layers show over the video on the stage while they're on.
+
 How a cut is made (`src/shared/edit.ts`): deleting words cuts from the start
 of the first to the end of the last, plus up to 200 ms of the pause on each
 side but never more than half of it, so the words around the cut stay whole
@@ -291,10 +317,15 @@ eyeoh.app
   frame from an ffconcat list of how long each shows. The same drawing code on
   both sides means what plays in eyeoh is what's in the file, and it needs
   nothing from ffmpeg but `overlay` (Homebrew's ffmpeg has no `drawtext` or
-  `subtitles`). Titles and end cards (milestone 4) will work the same way,
-  so Remotion isn't needed. It's Chromium on both sides, which is why eyeoh is
-  Electron and not Tauri (WebKit on macOS). For a 10-minute recording that's
-  about 1,500 strips, roughly 10 to 15 seconds before the encode starts.
+  `subtitles`). For a 10-minute recording that's about 1,500 strips, roughly
+  10 to 15 seconds before the encode starts.
+- **Layers and designs** are drawn the same way, by Chromium on both sides:
+  on the canvas in an iframe laid out at the true size and scaled down; for
+  export in a hidden window at exactly the output size, captured as a PNG
+  (transparent where the page is, for a layer). Each layer becomes one still,
+  which ffmpeg shows for its time range under the captions; a design board
+  exports as the PNG itself. Remotion isn't needed. It's Chromium on both
+  sides, which is why eyeoh is Electron and not Tauri (WebKit on macOS).
 - **Projects** are folders, in `~/Movies/eyeoh` (`EYEOH_PROJECTS_DIR` to put
   them elsewhere). A session starts one the first time it imports a video,
   named after it. Easy to move, back up or keep in git:
@@ -334,10 +365,14 @@ eyeoh.app
 - Long recordings need indexing in chunks, with a cap on shot descriptions.
 - Preview and export must keep matching. For cuts they do (the same clips,
   snapped to frames on export); layers are the hard case (see Architecture).
-- Layers are HTML the AI wrote, and what the AI writes can be steered by a
-  recording's own words (a transcript saying "add a script that…"). The stage
-  must draw layers without running scripts and without reaching
-  `window.eyeoh`: sanitized markup, or a sandboxed frame.
+- Layers and designs are HTML the AI wrote, and what the AI writes can be
+  steered by a recording's own words (a transcript saying "add a script
+  that…"). So they're only ever drawn (`src/shared/layer-doc.ts`): tags that
+  could run, navigate or load are removed, the document's own policy allows
+  nothing but inline styles and images from eyeoh or `data:` URLs, the canvas
+  shows them in an iframe sandboxed with no permissions, and export draws them
+  in a hidden window with JavaScript off that can't navigate or open windows.
+  None of them can reach `window.eyeoh`.
 
 ## Roadmap
 
@@ -348,8 +383,8 @@ eyeoh.app
 | 1 | Import: proxy, transcript, shots with frames, silences, loudness, all in a project folder; the dock shows shots and the script | ✅ |
 | 2 | The stage and transcript editing, no AI yet: the cut plays on the stage, cut and restore by selecting words, undo and redo, export with ffmpeg | ✅ |
 | 3 | The AI: chat, actions, one undo per request; cut pauses and filler words; captions on the stage and in exports | ✅ |
-| 4 | Layers: title card, end card, zoom on click | |
-| 5 | 9:16 reframe and export presets | |
+| 4 | Layers and design boards: title and end cards over video, thumbnails, posts and stories, made by hand or by the AI, exported as video and PNG | ✅ |
+| 5 | 9:16 reframe, zoom on click, and export presets | |
 | 6 | Versions side by side, and comments pinned to a moment | |
 | · | Later: hosted sharing of exports, generated footage, more tracks | |
 

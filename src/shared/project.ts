@@ -34,14 +34,16 @@ export const Clip = z
   .refine((c) => c.outMs > c.inMs, { message: "a clip must end after it starts" })
 export type Clip = z.infer<typeof Clip>
 
-// A layer is drawn over a board's video for a while, in output time. It's
-// HTML the AI may have written: the stage draws it without running scripts.
+// A layer is drawn over a board's video for a while, in output time: a title
+// card, an end card. It's HTML and CSS the AI may have written, laid out on
+// the whole output frame with a transparent background; nothing draws it
+// with scripts on (see layer-doc.ts).
 export const Layer = z.object({
   id: z.string().min(1),
   atMs: ms,
   durationMs: z.number().int().positive(),
-  html: z.string(),
-  css: z.string(),
+  html: z.string().max(200_000),
+  css: z.string().max(200_000),
 })
 export type Layer = z.infer<typeof Layer>
 
@@ -86,19 +88,35 @@ export const VideoBoard = z
   })
 export type VideoBoard = z.infer<typeof VideoBoard>
 
+// A design board: a still image made of HTML and CSS, such as a thumbnail,
+// a post or an end card, laid out at its own size in pixels.
+export const DesignBoard = z.object({
+  id: z.string().min(1),
+  kind: z.literal("design"),
+  name: z.string().min(1),
+  width: z.number().int().min(16).max(8192),
+  height: z.number().int().min(16).max(8192),
+  html: z.string().max(200_000),
+  css: z.string().max(200_000),
+})
+export type DesignBoard = z.infer<typeof DesignBoard>
+
+export const Board = z.discriminatedUnion("kind", [VideoBoard, DesignBoard])
+export type Board = z.infer<typeof Board>
+
 export const Project = z
   .object({
     format: z.literal(PROJECT_FORMAT),
     name: z.string().min(1),
     sources: z.array(Source),
-    boards: z.array(VideoBoard),
+    boards: z.array(Board),
   })
   .superRefine((p, ctx) => {
     const sources = new Map(p.sources.map((s) => [s.id, s]))
     if (sources.size !== p.sources.length) ctx.addIssue({ code: "custom", path: ["sources"], message: "source ids must be unique" })
     if (new Set(p.boards.map((b) => b.id)).size !== p.boards.length) ctx.addIssue({ code: "custom", path: ["boards"], message: "board ids must be unique" })
     p.boards.forEach((b, bi) =>
-      b.clips.forEach((c, ci) => {
+      (b.kind === "video" ? b.clips : []).forEach((c, ci) => {
         const s = sources.get(c.source)
         const at = ["boards", bi, "clips", ci]
         if (!s) ctx.addIssue({ code: "custom", path: [...at, "source"], message: `there's no source "${c.source}"` })
@@ -130,4 +148,31 @@ export function videoBoardFor(id: string, name: string, s: Source): VideoBoard {
 // boardDurationMs is how long a board plays: its clips, back to back.
 export function boardDurationMs(b: VideoBoard): number {
   return b.clips.reduce((sum, c) => sum + (c.outMs - c.inMs), 0)
+}
+
+// Sizes for new design boards.
+export const DESIGN_SIZES = {
+  thumbnail: { name: "thumbnail", width: 1280, height: 720 },
+  post: { name: "post", width: 1080, height: 1080 },
+  story: { name: "story", width: 1080, height: 1920 },
+  card: { name: "end card", width: 1920, height: 1080 },
+} as const
+export type DesignSize = keyof typeof DESIGN_SIZES
+
+// designBoardFor makes a design board with a title to start from.
+export function designBoardFor(id: string, name: string, width: number, height: number): DesignBoard {
+  const unit = Math.round(Math.min(width, height) / 10)
+  return {
+    id,
+    kind: "design",
+    name,
+    width,
+    height,
+    html: `<main><h1>Your title</h1><p>A line about it</p></main>`,
+    css: [
+      `main { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding: ${unit}px; background: #121212; color: #fff; font-family: "Helvetica Neue", sans-serif; }`,
+      `h1 { margin: 0; font-size: ${Math.round(unit * 1.4)}px; line-height: 1; letter-spacing: -0.02em; }`,
+      `p { margin: ${Math.round(unit * 0.3)}px 0 0; font-size: ${Math.round(unit * 0.45)}px; color: #f2b33d; }`,
+    ].join("\n"),
+  }
 }

@@ -7,14 +7,20 @@ import fs from "node:fs"
 import path from "node:path"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
-import { emptyProject, Project, videoBoardFor, type Source, type VideoBoard } from "../shared/project"
+import { designBoardFor, DESIGN_SIZES, emptyProject, Project, videoBoardFor, type Board, type DesignBoard, type DesignSize, type Source, type VideoBoard } from "../shared/project"
 
-// A change to one board, kept for undo and redo.
+// A change, kept for undo and redo: each board it touched, before and after.
+// null means the board wasn't there (made, or removed, by the change).
 interface Change {
-  boardId: string
-  before: VideoBoard
-  after: VideoBoard
+  boards: Array<{ id: string; before: Board | null; after: Board | null }>
   label: string
+}
+
+// BoardChange asks for a board to become after: added if it's new, removed
+// if after is null.
+export interface BoardChange {
+  id: string
+  after: Board | null
 }
 
 const MAX_UNDO = 200
@@ -58,7 +64,7 @@ export class ProjectStore {
     this.ensure(stem)
     const p = this.current!.project
     const id = sourceId(abs)
-    const existing = p.boards.find((b) => b.clips.some((c) => c.source === id))
+    const existing = p.boards.find((b) => b.kind === "video" && b.clips.some((c) => c.source === id))
     if (p.sources.some((s) => s.id === id) && existing) return { sourceId: id, boardId: existing.id, created: false }
     const source: Source = {
       id,
@@ -83,9 +89,15 @@ export class ProjectStore {
     return { sourceId: id, boardId, created: true }
   }
 
-  board(id: string): VideoBoard {
+  board(id: string): Board {
     const b = this.current?.project.boards.find((x) => x.id === id)
     if (!b) throw new Error(`there's no board "${id}"`)
+    return b
+  }
+
+  videoBoard(id: string): VideoBoard {
+    const b = this.board(id)
+    if (b.kind !== "video") throw new Error(`"${b.name}" isn't a video board`)
     return b
   }
 
@@ -95,64 +107,119 @@ export class ProjectStore {
     return s
   }
 
-  // edit makes an edit to a board and saves the project. label says what it
-  // was, for undo and the log. An edit that changes nothing isn't kept.
-  edit(boardId: string, edit: Edit, label: string): EditResult {
-    const before = this.board(boardId)
-    if ("source" in edit) this.source(edit.source) // refuses a recording that isn't in the project
-    return this.commit(boardId, applyEdit(before, edit, (id) => this.source(id).durationMs), label)
+  // newBoardId is an id no board has: d1, d2… for designs.
+  newBoardId(prefix: string): string {
+    const taken = new Set(this.current?.project.boards.map((b) => b.id))
+    let n = 1
+    while (taken.has(`${prefix}${n}`)) n++
+    return `${prefix}${n}`
   }
 
-  // commit replaces a board with a changed copy as one change: how the AI's
-  // edits from one request become one step to undo.
-  commit(boardId: string, after: VideoBoard, label: string): EditResult {
-    const before = this.board(boardId)
-    if (after === before || JSON.stringify(after) === JSON.stringify(before)) return this.result(before, label, false)
-    if (after.id !== boardId) throw new Error("a board can't change its id")
-    this.replace(boardId, after)
-    this.done.push({ boardId, before, after, label })
+  // newBoardName is name, or "name 2", "name 3"… if a board has it.
+  newBoardName(name: string): string {
+    const taken = new Set(this.current?.project.boards.map((b) => b.name))
+    let out = name
+    for (let n = 2; taken.has(out); n++) out = `${name} ${n}`
+    return out
+  }
+
+  // addDesign adds a design board of one of the standard sizes, as a change
+  // that can be undone.
+  addDesign(size: DesignSize, nameHint?: string): EditResult {
+    this.ensure("untitled")
+    const s = DESIGN_SIZES[size]
+    const board: DesignBoard = designBoardFor(this.newBoardId("d"), this.newBoardName(nameHint || s.name), s.width, s.height)
+    return this.apply([{ id: board.id, after: board }], `new ${s.name}`)
+  }
+
+  // edit makes an edit to a video board and saves the project. label says
+  // what it was, for undo and the log. An edit that changes nothing isn't
+  // kept.
+  edit(boardId: string, edit: Edit, label: string): EditResult {
+    const before = this.videoBoard(boardId)
+    if ("source" in edit) this.source(edit.source) // refuses a recording that isn't in the project
+    return this.apply([{ id: boardId, after: applyEdit(before, edit, (id) => this.source(id).durationMs) }], label)
+  }
+
+  // commit replaces a board with a changed copy as one change.
+  commit(boardId: string, after: Board, label: string): EditResult {
+    return this.apply([{ id: boardId, after }], label)
+  }
+
+  // apply makes changes to several boards as one step to undo: how the AI's
+  // edits from one request, which may cut a video and make a thumbnail,
+  // become one change. Boards that come out the same aren't counted.
+  apply(changes: BoardChange[], label: string): EditResult {
+    const p = this.current?.project
+    if (!p) throw new Error("open a recording first")
+    const touched: Change["boards"] = []
+    for (const c of changes) {
+      if (c.after && c.after.id !== c.id) throw new Error("a board can't change its id")
+      const before = p.boards.find((b) => b.id === c.id) ?? null
+      if (JSON.stringify(before) === JSON.stringify(c.after)) continue
+      touched.push({ id: c.id, before, after: c.after })
+    }
+    if (touched.length === 0) return this.result([], label, false)
+    this.set(touched.map((t) => ({ id: t.id, after: t.after })))
+    this.done.push({ boards: touched, label })
     if (this.done.length > MAX_UNDO) this.done.shift()
     this.undone = []
-    return this.result(after, label, true)
+    return this.result(touched, label, true)
   }
 
-  // undo takes back the last edit, on whichever board it was; null when
+  // undo takes back the last change, on whichever boards it was; null when
   // there's nothing to undo.
   undo(): EditResult | null {
     const c = this.done.pop()
     if (!c) return null
-    this.replace(c.boardId, c.before)
+    this.set(c.boards.map((b) => ({ id: b.id, after: b.before })))
     this.undone.push(c)
-    return this.result(c.before, c.label, true)
+    return this.result(c.boards.map((b) => ({ ...b, after: b.before })), c.label, true)
   }
 
   redo(): EditResult | null {
     const c = this.undone.pop()
     if (!c) return null
-    this.replace(c.boardId, c.after)
+    this.set(c.boards.map((b) => ({ id: b.id, after: b.after })))
     this.done.push(c)
-    return this.result(c.after, c.label, true)
+    return this.result(c.boards, c.label, true)
   }
 
   // exportPath is a new file in the project's exports/ folder for a board:
   // "launch cut.mp4", then "launch cut 2.mp4", never overwriting one.
-  exportPath(boardName: string): string {
+  exportPath(boardName: string, ext = "mp4"): string {
     const dir = path.join(this.need(), "exports")
     fs.mkdirSync(dir, { recursive: true })
     const base = folderName(boardName)
-    let file = path.join(dir, `${base}.mp4`)
-    for (let n = 2; fs.existsSync(file) || fs.existsSync(`${file}.part`); n++) file = path.join(dir, `${base} ${n}.mp4`)
+    let file = path.join(dir, `${base}.${ext}`)
+    for (let n = 2; fs.existsSync(file) || fs.existsSync(`${file}.part`); n++) file = path.join(dir, `${base} ${n}.${ext}`)
     return file
   }
 
-  private replace(boardId: string, board: VideoBoard) {
+  // set puts boards in place, adds new ones at the end and removes those
+  // whose after is null, then checks and saves the whole project.
+  private set(changes: BoardChange[]) {
     const p = this.current!.project
-    this.current!.project = Project.parse({ ...p, boards: p.boards.map((b) => (b.id === boardId ? board : b)) })
+    let boards = [...p.boards]
+    for (const c of changes) {
+      const i = boards.findIndex((b) => b.id === c.id)
+      if (c.after === null) boards = boards.filter((b) => b.id !== c.id)
+      else if (i >= 0) boards[i] = c.after
+      else boards.push(c.after)
+    }
+    this.current!.project = Project.parse({ ...p, boards })
     this.save()
   }
 
-  private result(board: VideoBoard, label: string, changed: boolean): EditResult {
-    return { board, label, changed, canUndo: this.done.length > 0, canRedo: this.undone.length > 0 }
+  private result(boards: Change["boards"], label: string, changed: boolean): EditResult {
+    return {
+      boards: boards.flatMap((b) => (b.after ? [b.after] : [])),
+      removed: boards.filter((b) => !b.after).map((b) => b.id),
+      label,
+      changed,
+      canUndo: this.done.length > 0,
+      canRedo: this.undone.length > 0,
+    }
   }
 
   proxyPath(id: string): string {

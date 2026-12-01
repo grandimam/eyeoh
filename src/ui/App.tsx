@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
 import type { AiStatus, EditResult, OpenedVideo } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
-import { boardDurationMs, type VideoBoard } from "../shared/project"
+import { boardDurationMs, type Board as ProjectBoard, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
 import { CanvasView } from "./CanvasView"
 import { Chat } from "./Chat"
+import { DesignDock } from "./DesignDock"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
@@ -26,6 +27,8 @@ export function App() {
   const [ai, setAi] = useState<AiStatus | null>(null)
   const [theme, setTheme] = useState<Theme>(savedTheme)
   const [working, setWorking] = useState<{ boardId: string; step: string } | null>(null)
+  const [designs, setDesigns] = useState<DesignBoard[]>([])
+  const [designExport, setDesignExport] = useState<{ id: string; at: number } | null>(null)
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -105,20 +108,14 @@ export function App() {
     void bridge?.aiStatus().then(setAi, () => {})
   }, [bridge])
 
-  // The AI's progress: what it's doing, and the board as it changes it.
-  useEffect(() => {
-    if (!bridge) return
-    return bridge.onAiProgress(({ boardId, step, board }) => {
-      if (step) setWorking((w) => (w && w.boardId === boardId ? { ...w, step } : w))
-      if (board) setBoards((bs) => bs.map((b) => (b.cut?.id === boardId ? { ...b, cut: board } : b)))
-    })
-  }, [bridge])
-
   // Import and export progress.
   useEffect(() => {
     if (!bridge) return
     const stopImport = bridge.onImportProgress(({ path, progress }) => setBoards((bs) => bs.map((b) => (b.id === path && !b.index ? { ...b, importing: progress } : b))))
-    const stopExport = bridge.onExportProgress(({ boardId, overall }) => setBoards((bs) => bs.map((b) => (b.cut?.id === boardId && b.exporting !== undefined ? { ...b, exporting: overall } : b))))
+    const stopExport = bridge.onExportProgress(({ boardId, overall }) => {
+      setBoards((bs) => bs.map((b) => (b.cut?.id === boardId && b.exporting !== undefined ? { ...b, exporting: overall } : b)))
+      setDesignExport((d) => (d && d.id === boardId ? { ...d, at: overall } : d))
+    })
     return () => {
       stopImport()
       stopExport()
@@ -174,11 +171,35 @@ export function App() {
   const seekSource = useCallback((ms: number) => (selected ? players.current.get(selected)?.seekSource(ms) : undefined), [selected])
 
   const sel = boards.find((b) => b.id === selected) ?? null
+  const selDesign = designs.find((d) => d.id === selected) ?? null
 
-  // applied shows an edit, an undo or a redo on the board it changed.
-  const applied = useCallback((r: EditResult) => {
-    setBoards((bs) => bs.map((b) => (b.cut?.id === r.board.id ? { ...b, cut: r.board } : b)))
+  // showBoards puts changed boards on the canvas: a video board's cut, a
+  // design added or changed; and takes removed designs off it.
+  const showBoards = useCallback((changed: ProjectBoard[], removed: string[]) => {
+    const videos = changed.filter((b): b is VideoBoard => b.kind === "video")
+    const made = changed.filter((b): b is DesignBoard => b.kind === "design")
+    if (videos.length > 0) setBoards((bs) => bs.map((b) => ({ ...b, cut: videos.find((v) => v.id === b.cut?.id) ?? b.cut })))
+    if (made.length > 0 || removed.length > 0) {
+      setDesigns((list) => {
+        let out = list.filter((d) => !removed.includes(d.id))
+        for (const d of made) out = out.some((x) => x.id === d.id) ? out.map((x) => (x.id === d.id ? d : x)) : [...out, d]
+        return out
+      })
+    }
+    if (removed.length > 0) setSelected((s) => (s && removed.includes(s) ? null : s))
   }, [])
+
+  // applied shows what an edit, an undo or a redo changed.
+  const applied = useCallback((r: EditResult) => showBoards(r.boards, r.removed), [showBoards])
+
+  // The AI's progress: what it's doing, and the boards as it changes them.
+  useEffect(() => {
+    if (!bridge) return
+    return bridge.onAiProgress(({ boardId, step, boards: drafts }) => {
+      if (step) setWorking((w) => (w && w.boardId === boardId ? { ...w, step } : w))
+      if (drafts) showBoards(drafts, [])
+    })
+  }, [bridge, showBoards])
 
   // editWords cuts the selected words, or restores them.
   const editWords = useCallback(
@@ -194,7 +215,7 @@ export function App() {
         setSelection(null)
         if (!r.changed) return
         applied(r)
-        const after = boardDurationMs(r.board)
+        const after = boardDurationMs(videoIn(r) ?? sel.cut)
         note({ who: "you", text: `${kind === "cut" ? "Cut" : "Restored"} “${said}”.`, detail: `${formatDelta(after - before)} · now ${formatTimecode(after).join("")}` })
       } catch (e) {
         note({ who: "eyeoh", text: `Couldn't ${kind} that.`, detail: cleanError(e), problem: true })
@@ -223,25 +244,61 @@ export function App() {
   // it fails or is stopped, the board goes back to how it was.
   const ask = useCallback(
     async (request: string) => {
-      if (!bridge || !sel?.cut || working) return
-      const before = sel.cut
-      const range = selection ? selectedRange(selection) : null
+      const target: ProjectBoard | null = sel?.cut ?? selDesign
+      if (!bridge || !target || working) return
+      const designsBefore = designs
+      const range = sel && selection ? selectedRange(selection) : null
       note({ who: "you", text: request })
-      setWorking({ boardId: before.id, step: "reading the recording" })
+      setWorking({ boardId: target.id, step: "reading the board" })
       try {
-        const r = await bridge.ask(before.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: clock.sourceMs })
+        const r = await bridge.ask(target.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel ? clock.sourceMs : null })
         applied(r.result)
         setSelection(null)
-        note({ who: "eyeoh", text: r.reply, detail: changes(before, r.result.board, r.costUsd) })
+        note({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd) })
       } catch (e) {
-        setBoards((bs) => bs.map((b) => (b.cut?.id === before.id ? { ...b, cut: before } : b)))
+        // Put back what the drafts changed.
+        if (target.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
+        setDesigns(designsBefore)
         const message = cleanError(e)
         note(message === "stopped" ? { who: "eyeoh", text: "Stopped. Nothing changed." } : { who: "eyeoh", text: "That didn't work.", detail: message, problem: true })
       } finally {
         setWorking(null)
       }
     },
-    [bridge, sel, working, selection, clock.sourceMs, applied, note],
+    [bridge, sel, selDesign, designs, working, selection, clock.sourceMs, applied, note],
+  )
+
+  const newDesign = useCallback(
+    async (size: DesignSize) => {
+      if (!bridge || working) return
+      try {
+        const r = await bridge.newDesign(size)
+        applied(r)
+        setProject(r.project)
+        const made = r.boards[0]
+        if (made) {
+          setSelected(made.id)
+          setSelection(null)
+          note({ who: "you", text: `Made ${made.name}.` })
+        }
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't make the board.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, applied, note],
+  )
+
+  const removeDesign = useCallback(
+    async (d: DesignBoard) => {
+      if (!bridge || working) return
+      try {
+        applied(await bridge.removeBoard(d.id))
+        note({ who: "you", text: `Removed ${d.name}.` })
+      } catch (e) {
+        note({ who: "eyeoh", text: `Couldn't remove ${d.name}.`, detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, applied, note],
   )
 
   const stop = useCallback(() => {
@@ -256,7 +313,8 @@ export function App() {
         if (!r) return
         applied(r)
         setSelection(null)
-        note({ who: "you", text: `${which === "undo" ? "Undid" : "Redid"} ${r.label}.`, detail: `now ${formatTimecode(boardDurationMs(r.board)).join("")}` })
+        const v = videoIn(r)
+        note({ who: "you", text: `${which === "undo" ? "Undid" : "Redid"} ${r.label}.`, ...(v ? { detail: `now ${formatTimecode(boardDurationMs(v)).join("")}` } : {}) })
       } catch (e) {
         note({ who: "eyeoh", text: `Couldn't ${which}.`, detail: cleanError(e), problem: true })
       }
@@ -265,6 +323,19 @@ export function App() {
   )
 
   const exportBoard = useCallback(async () => {
+    if (bridge && selDesign && !designExport) {
+      const d = selDesign
+      setDesignExport({ id: d.id, at: 0 })
+      try {
+        const r = await bridge.exportBoard(d.id)
+        note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${r.width}×${r.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
+      } catch (e) {
+        note({ who: "eyeoh", text: `Couldn't export ${d.name}.`, detail: cleanError(e), problem: true })
+      } finally {
+        setDesignExport(null)
+      }
+      return
+    }
     if (!bridge || !sel?.cut || sel.exporting !== undefined) return
     const { id, cut } = sel
     update(id, { exporting: 0 })
@@ -276,7 +347,7 @@ export function App() {
     } finally {
       update(id, { exporting: undefined })
     }
-  }, [bridge, sel, update, note])
+  }, [bridge, sel, selDesign, designExport, update, note])
 
   // The keyboard, except while typing: space plays and pauses, ⌫ cuts or
   // restores the selected words, ⌘Z undoes, ⇧⌘Z redoes, esc lets go.
@@ -298,13 +369,16 @@ export function App() {
         const clips = sel.cut.clips
         const anyKept = sel.index.words.slice(from, to + 1).some((w) => plays(clips, sel.sourceId ?? "", (w.startMs + w.endMs) / 2))
         void editWords(anyKept ? "cut" : "restore")
+      } else if ((e.key === "Backspace" || e.key === "Delete") && selDesign) {
+        e.preventDefault()
+        void removeDesign(selDesign)
       } else if (e.key === "Escape") {
         setSelection(null)
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggle, history, editWords, selection, sel])
+  }, [toggle, history, editWords, removeDesign, selection, sel, selDesign])
 
   const registerPlayer = useCallback((id: string, p: CutPlayer | null) => {
     if (p) players.current.set(id, p)
@@ -319,7 +393,8 @@ export function App() {
 
   const onOpen = bridge ? () => void open() : undefined
   let exportState: ExportState = { why: "open a recording first" }
-  if (sel && !sel.cut) exportState = { why: sel.importError || sel.error ? "this recording didn't import" : "still importing" }
+  if (selDesign) exportState = designExport?.id === selDesign.id ? { progress: designExport.at } : working?.boardId === selDesign.id ? { why: "the AI is working" } : { ready: true }
+  else if (sel && !sel.cut) exportState = { why: sel.importError || sel.error ? "this recording didn't import" : "still importing" }
   else if (sel?.cut && sel.cut.clips.length === 0) exportState = { why: "every part is cut" }
   else if (sel?.cut && sel.exporting !== undefined) exportState = { progress: sel.exporting }
   else if (sel?.cut && working?.boardId === sel.cut.id) exportState = { why: "the AI is working" }
@@ -341,8 +416,8 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <Chat
           log={log}
-          selection={chip(sel, selection, clock.ms)}
-          canAsk={!!ai?.ready && !!sel?.cut && !working}
+          selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
+          canAsk={!!ai?.ready && !!(sel?.cut || selDesign) && !working}
           footer={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
           working={working?.step ?? null}
           onAsk={(r) => void ask(r)}
@@ -350,7 +425,18 @@ export function App() {
           onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined}
         />
         <main className="flex min-w-0 flex-1 flex-col">
-          <CanvasView boards={boards} selected={selected} onSelect={select} onOpen={onOpen} onPlayer={registerPlayer} onPlaybackError={playbackError} />
+          <CanvasView
+            boards={boards}
+            designs={designs}
+            designExport={designExport}
+            selected={selected}
+            onSelect={select}
+            onOpen={onOpen}
+            onNewDesign={bridge ? (size) => void newDesign(size) : undefined}
+            onPlayer={registerPlayer}
+            onPlaybackError={playbackError}
+          />
+          {selDesign && <DesignDock design={selDesign} />}
           {sel && (
             <Dock
               board={sel}
@@ -382,14 +468,27 @@ function chip(sel: Board | null, selection: WordSelection | null, ms: number): s
   return `${stem(sel.video.name)} @ ${formatTimecode(ms)[0]}`
 }
 
-// changes says what a request changed, in short: "−00:12.4 · +cc · $0.04".
-function changes(before: VideoBoard, after: VideoBoard, costUsd: number | null): string {
+// videoIn is the video board an edit result changed, if any.
+function videoIn(r: EditResult): VideoBoard | undefined {
+  return r.boards.find((b): b is VideoBoard => b.kind === "video")
+}
+
+// changes says what a request changed, in short: "−00:12.4 · +cc captions ·
+// +1 layer · +thumbnail · $0.04".
+function changes(target: ProjectBoard, r: EditResult, designsBefore: DesignBoard[], costUsd: number | null): string {
   const parts: string[] = []
-  const delta = boardDurationMs(after) - boardDurationMs(before)
-  if (Math.abs(delta) >= 50) parts.push(formatDelta(delta))
-  if (after.captions.enabled !== before.captions.enabled) parts.push(after.captions.enabled ? "+cc captions" : "−cc captions")
-  if (after.audio.denoise !== before.audio.denoise) parts.push(after.audio.denoise ? "+denoise" : "−denoise")
-  if (after.audio.loudnessLufs !== before.audio.loudnessLufs) parts.push(after.audio.loudnessLufs === null ? "loudness as recorded" : `${after.audio.loudnessLufs} LUFS`.replace("-", "−"))
+  const after = videoIn(r)
+  if (target.kind === "video" && after) {
+    const delta = boardDurationMs(after) - boardDurationMs(target)
+    if (Math.abs(delta) >= 50) parts.push(formatDelta(delta))
+    if (after.captions.enabled !== target.captions.enabled) parts.push(after.captions.enabled ? "+cc captions" : "−cc captions")
+    if (after.audio.denoise !== target.audio.denoise) parts.push(after.audio.denoise ? "+denoise" : "−denoise")
+    if (after.audio.loudnessLufs !== target.audio.loudnessLufs) parts.push(after.audio.loudnessLufs === null ? "loudness as recorded" : `${after.audio.loudnessLufs} LUFS`.replace("-", "−"))
+    const layers = after.layers.length - target.layers.length
+    if (layers !== 0) parts.push(`${layers > 0 ? "+" : "−"}${Math.abs(layers)} ${Math.abs(layers) === 1 ? "layer" : "layers"}`)
+    else if (JSON.stringify(after.layers) !== JSON.stringify(target.layers)) parts.push("layers changed")
+  }
+  for (const d of r.boards.filter((b): b is DesignBoard => b.kind === "design")) parts.push(designsBefore.some((x) => x.id === d.id) ? `changed ${d.name}` : `+${d.name}`)
   if (parts.length === 0) parts.push("no change")
   if (costUsd !== null) parts.push(costUsd < 0.01 ? "<$0.01" : `$${costUsd.toFixed(2)}`)
   return parts.join(" · ")

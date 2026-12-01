@@ -12,7 +12,11 @@
 //   4. with EYEOH_SMOKE_AI=1 and an OpenRouter key, ask the AI to cut a word
 //      (a real request, about a cent);
 //   5. export, and check the file is as long as the cut, with the captions
-//      burned in.
+//      burned in;
+//   6. make a thumbnail design board, export it as a PNG and check it, then
+//      remove it and undo that;
+//   7. with EYEOH_SMOKE_AI=1: ask the AI for a title card and a thumbnail,
+//      export both, and check the title shows in the video.
 //
 // With EYEOH_SCREENSHOT=<file.png> it also saves what the window shows.
 import { app, type BrowserWindow } from "electron"
@@ -23,7 +27,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
-import { boardDurationMs, Project } from "../shared/project"
+import { boardDurationMs, Project, type VideoBoard } from "../shared/project"
 
 const run = promisify(execFile)
 
@@ -54,7 +58,13 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-smoke-"))
   const problems: string[] = []
   const done: string[] = []
-  const page = <T>(script: string) => win.webContents.executeJavaScript(`(async () => { ${HELPERS}\n${script} })()`) as Promise<T>
+  // page runs a script in the window. Its errors come back with their
+  // message, which executeJavaScript would otherwise lose.
+  const page = async <T>(script: string): Promise<T> => {
+    const r = (await win.webContents.executeJavaScript(`(async () => { try { return { ok: await (async () => { ${HELPERS}\n${script} })() }; } catch (e) { return { error: String(e && e.message || e) }; } })()`)) as { ok?: T; error?: string }
+    if (r.error !== undefined) throw new Error(r.error)
+    return r.ok as T
+  }
   try {
     win.setContentSize(1440, 900)
     const projects = path.join(dir, "projects")
@@ -91,10 +101,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (transcribes && problems.length === 0) {
       const cut = await page<{ selection: string; duration: number; struck: string }>(CUT_CHECK)
       saved = savedProject(projects)
-      const clips = saved?.project.boards[0]?.clips ?? []
+      const clips = videoOf(saved)?.clips ?? []
       if (cut.struck.toLowerCase().replace(/[^a-z ]/g, "") !== CUT_WORDS.join(" ")) problems.push(`struck through "${cut.struck}" after cutting ${CUT_WORDS.join(" ")}`)
       if (clips.length !== 2) problems.push(`project.json has ${clips.length} clips after one cut`)
-      else if (Math.abs(boardDurationMs(saved!.project.boards[0]!) - cut.duration) > 1) problems.push(`the board says ${cut.duration} ms, project.json ${boardDurationMs(saved!.project.boards[0]!)} ms`)
+      else if (Math.abs(boardDurationMs(videoOf(saved)!) - cut.duration) > 1) problems.push(`the board says ${cut.duration} ms, project.json ${boardDurationMs(videoOf(saved)!)} ms`)
       if (!(cut.duration > 3000 && cut.duration < 4800)) problems.push(`the cut is ${cut.duration} ms long`)
       if (clips.length === 2) {
         const a = clips[0]!
@@ -118,7 +128,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (transcribes && problems.length === 0) {
       const cc = await page<{ showing: string }>(CAPTIONS_CHECK)
       saved = savedProject(projects)
-      if (!saved?.project.boards[0]?.captions.enabled) problems.push("project.json doesn't have captions on")
+      if (!videoOf(saved)?.captions.enabled) problems.push("project.json doesn't have captions on")
       if (!/write/i.test(cc.showing)) problems.push(`the stage's captions show "${cc.showing}"`)
       if (problems.length === 0) {
         captions = true
@@ -128,9 +138,9 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
 
     // 4. The AI, when asked to try it: a real request.
     if (transcribes && problems.length === 0 && process.env.EYEOH_SMOKE_AI === "1" && process.env.OPENROUTER_API_KEY) {
-      const before = savedProject(projects)!.project.boards[0]!
+      const before = videoOf(savedProject(projects))!
       const ai = await page<{ reply: string; detail: string; struck: string; duration: number }>(AI_CHECK)
-      const after = savedProject(projects)!.project.boards[0]!
+      const after = videoOf(savedProject(projects))!
       if (!/shared/i.test(ai.struck)) problems.push(`after asking to cut "shared", the struck words are "${ai.struck}" (the AI said "${ai.reply}")`)
       if (boardDurationMs(after) >= boardDurationMs(before)) problems.push(`the AI's cut didn't shorten the board (${boardDurationMs(before)} → ${boardDurationMs(after)} ms)`)
       if (!/\$/.test(ai.detail)) problems.push(`the log doesn't show what the request cost: "${ai.detail}"`)
@@ -140,7 +150,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // 5. Export.
     if (problems.length === 0) {
       saved = savedProject(projects)
-      const expected = saved ? boardDurationMs(saved.project.boards[0]!) : 0
+      const expected = saved ? boardDurationMs(videoOf(saved)!) : 0
       const exp = await page<{ entry: string }>(EXPORT_CHECK)
       const exports = saved ? path.join(saved.dir, "exports") : ""
       const files = exports && fs.existsSync(exports) ? fs.readdirSync(exports) : []
@@ -170,6 +180,51 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
           burned = ", captions burned in"
         }
         if (problems.length === 0) done.push(`exported ${files[0]} (${(ms / 1000).toFixed(2)} s${burned})`)
+      }
+    }
+
+    // 6. A design board, by hand.
+    if (problems.length === 0) {
+      const d = await page<{ srcdoc: string; entry: string; removed: boolean; back: boolean }>(DESIGN_CHECK)
+      saved = savedProject(projects)
+      const png = saved ? path.join(saved.dir, "exports", "thumbnail.png") : ""
+      if (!d.srcdoc.includes("Your title")) problems.push("the new design board doesn't show its starting title")
+      if (!d.entry.startsWith("Exported thumbnail.png")) problems.push(`exporting the design said "${d.entry}"`)
+      else if (!fs.existsSync(png)) problems.push("there's no thumbnail.png in the exports folder")
+      else {
+        const size = pngSize(png)
+        if (size.width !== 1280 || size.height !== 720) problems.push(`thumbnail.png is ${size.width}×${size.height}`)
+        const ffmpeg = binPath("ffmpeg", binDir)
+        const corner = await pixel(ffmpeg, png, 10, 10)
+        const title = await brightest(ffmpeg, png, "640:150:60:450")
+        if (corner.some((c) => c > 40)) problems.push(`thumbnail.png's background is rgb(${corner.join(",")}), not the dark start`)
+        if (title < 200) problems.push(`thumbnail.png has no white title (brightest ${title})`)
+      }
+      if (!d.removed) problems.push("⌫ didn't remove the design board")
+      if (!d.back) problems.push("⌘Z didn't bring the design board back")
+      if (problems.length === 0) done.push("made a thumbnail, exported it as a 1280×720 PNG, removed it and undid that")
+    }
+
+    // 7. The AI makes a title card and a thumbnail: real requests.
+    if (transcribes && problems.length === 0 && process.env.EYEOH_SMOKE_AI === "1" && process.env.OPENROUTER_API_KEY) {
+      const ai = await page<{ reply: string; detail: string; video: string; design: string; designEntry: string }>(AI_DESIGN_CHECK)
+      saved = savedProject(projects)
+      const v = videoOf(saved)
+      const designs = saved?.project.boards.filter((b) => b.kind === "design") ?? []
+      if (!v || v.layers.length === 0) problems.push(`the AI added no layer (it said "${ai.reply}")`)
+      if (designs.length < 2) problems.push(`the AI made no design board (it said "${ai.reply}")`)
+      if (!ai.video.startsWith("Exported")) problems.push(`exporting the video with its title said "${ai.video}"`)
+      if (!ai.designEntry.startsWith("Exported")) problems.push(`exporting the AI's design said "${ai.designEntry}"`)
+      if (problems.length === 0 && saved && v) {
+        // The title card shows in the export: the frame differs from the
+        // recording during it.
+        const files = fs.readdirSync(path.join(saved.dir, "exports")).filter((f) => f.endsWith(".mp4")).sort()
+        const out = path.join(saved.dir, "exports", files[files.length - 1]!)
+        const l = v.layers[0]!
+        const at = (l.atMs + Math.min(l.durationMs, 1500) / 2) / 1000
+        const diff = await frameDiff(binPath("ffmpeg", binDir), out, file, at, "640:360:0:0")
+        if (diff < 6) problems.push(`the title card doesn't show in the export at ${at.toFixed(2)} s (differs by ${diff.toFixed(1)})`)
+        else done.push(`asked for a title card and a thumbnail: "${ai.reply}" (${ai.detail}); exported both, and the title shows`)
       }
     }
 
@@ -232,6 +287,34 @@ async function frameDiff(ffmpeg: string, a: string, b: string, seconds: number, 
   const n = Math.min(x.length, y.length)
   for (let i = 0; i < n; i++) sum += Math.abs(x[i]! - y[i]!)
   return n ? sum / n : 0
+}
+
+// pngSize reads a PNG's size from its header.
+function pngSize(file: string): { width: number; height: number } {
+  const b = fs.readFileSync(file)
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) }
+}
+
+async function grab(ffmpeg: string, file: string, vf: string): Promise<Buffer> {
+  return new Promise((resolve, reject) =>
+    execFile(ffmpeg, ["-v", "error", "-i", file, "-frames:v", "1", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 26 }, (err, out) => (err ? reject(err) : resolve(out))),
+  )
+}
+
+async function pixel(ffmpeg: string, file: string, x: number, y: number): Promise<number[]> {
+  return [...(await grab(ffmpeg, file, `crop=1:1:${x}:${y}`))]
+}
+
+// brightest is the brightest channel value in a crop (w:h:x:y).
+async function brightest(ffmpeg: string, file: string, crop: string): Promise<number> {
+  const b = await grab(ffmpeg, file, `crop=${crop}`)
+  let max = 0
+  for (let i = 0; i + 2 < b.length; i += 3) max = Math.max(max, Math.min(b[i]!, b[i + 1]!, b[i + 2]!))
+  return max
+}
+
+function videoOf(saved: { project: Project } | null | undefined): VideoBoard | undefined {
+  return saved?.project.boards.find((b): b is VideoBoard => b.kind === "video")
 }
 
 function savedProject(root: string): { dir: string; project: Project } | null {
@@ -384,6 +467,63 @@ const AI_CHECK = `
   const detail = last.querySelector("div.font-mono:not(:first-child)")?.textContent ?? "";
   const struck = words().filter((w) => w.hasAttribute("data-cut")).map((w) => w.textContent).join(" ");
   return { reply, detail, struck, duration: duration() };
+`
+
+// Make a thumbnail from the tool rail, export it, remove it, undo.
+const DESIGN_CHECK = `
+  document.querySelector("button[aria-label='New board']").click();
+  (await until(() => document.querySelector("[role=menu] [data-size=thumbnail]"), 3000, "the New board menu didn't open")).click();
+  const design = await until(() => document.querySelector("[data-design]"), 5000, "no design board appeared");
+  const frame = design.querySelector("iframe");
+  const srcdoc = frame ? frame.getAttribute("srcdoc") : "";
+  const before = document.querySelectorAll("[data-entry=eyeoh]").length;
+  const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Export");
+  if (!button || button.disabled) throw new Error("Export is off for the design: " + (button && button.title));
+  button.click();
+  const found = await until(() => [...document.querySelectorAll("[data-entry=eyeoh]")].slice(before).find((el) => /^(Exported|Couldn't export)/.test(el.querySelector("p").textContent)), 20000, "the design didn't export");
+  const entry = found.querySelector("p").textContent + (found.querySelector("div.font-mono:not(:first-child)") ? " (" + found.querySelector("div.font-mono:not(:first-child)").textContent + ")" : "");
+  const id = design.dataset.design;
+  key("Backspace");
+  const removed = !!(await until(() => !document.querySelector("[data-design='" + id + "']") && "gone", 5000, "⌫ didn't remove the design"));
+  key("z", { metaKey: true });
+  const back = !!(await until(() => document.querySelector("[data-design='" + id + "']"), 5000, "⌘Z didn't bring the design back"));
+  return { srcdoc, entry, removed, back };
+`
+
+// Select the video, ask for a title card and a thumbnail, export both.
+const AI_DESIGN_CHECK = `
+  board().querySelector("button[aria-label^='Select']").click();
+  await sleep(100);
+  const box = document.querySelector("#ask");
+  await until(() => !box.disabled, 5000, "the chat box stayed off");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "Add a title card that says “eyeoh” in big white letters for the first two seconds, and make a thumbnail for this video with a frame from it and a short title.");
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  const before = document.querySelectorAll("[data-entry=eyeoh]").length;
+  await sleep(50);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 3000, "the chat didn't show the AI working");
+  await until(() => !document.querySelector("[data-working]"), 180000, "the AI didn't answer");
+  const entries = [...document.querySelectorAll("[data-entry=eyeoh]")];
+  const last = entries[entries.length - 1];
+  const reply = last.querySelector("p").textContent;
+  const detail = last.querySelector("div.font-mono:not(:first-child)")?.textContent ?? "";
+  const exportNow = async () => {
+    const n = document.querySelectorAll("[data-entry=eyeoh]").length;
+    const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Export");
+    if (!button || button.disabled) return "Export is off: " + (button && button.title);
+    button.click();
+    return await until(() => { const ps = [...document.querySelectorAll("[data-entry=eyeoh] p")].slice(n).map((p) => p.textContent); return ps.find((t) => /^(Exported|Couldn't export)/.test(t)); }, 90000, "the export didn't finish");
+  };
+  const video = await exportNow();
+  const designs = [...document.querySelectorAll("[data-design]")];
+  let designEntry = "no design board";
+  if (designs.length > 1) {
+    designs[designs.length - 1].querySelector("button").click();
+    await sleep(100);
+    designEntry = await exportNow();
+  }
+  return { reply, detail, video, design: String(designs.length), designEntry };
 `
 
 const EXPORT_CHECK = `
