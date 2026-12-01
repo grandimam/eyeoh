@@ -5,8 +5,10 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, type IpcMain
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import fs from "node:fs"
 import { BIN_DIR_ENV } from "../shared/bins"
-import { IPC, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { Edit } from "../shared/edit"
+import { IPC, type EditResult, type ExportedVideo, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
 import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { ProjectStore } from "./projects"
@@ -29,6 +31,8 @@ const UI_ROOT = path.join(__dirname, "..", "..", "ui") // dist/app/main -> dist/
 // eyeoh-media: serves those, and what eyeoh made in the project folder.
 const granted = new Set<string>()
 const access = new Access()
+// Files eyeoh exported this session: the only ones showFile shows.
+const exported = new Set<string>()
 
 let win: BrowserWindow | undefined
 let worker: WorkerClient | undefined
@@ -148,9 +152,50 @@ function start() {
     )
     return {
       project: { name: projects.project!.name, dir, displayDir: tildify(dir) },
-      boardId,
+      sourceId,
+      board: projects.board(boardId),
       index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) },
     }
+  })
+
+  ipcMain.handle(IPC.edit, (e, boardId: unknown, edit: unknown, label: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string") throw new Error("this needs a board")
+    const text = typeof label === "string" ? label.slice(0, 200) : "edit"
+    return store().edit(boardId, Edit.parse(edit), text)
+  })
+
+  ipcMain.handle(IPC.undo, (e): EditResult | null => {
+    checkSender(e)
+    return projects ? projects.undo() : null
+  })
+
+  ipcMain.handle(IPC.redo, (e): EditResult | null => {
+    checkSender(e)
+    return projects ? projects.redo() : null
+  })
+
+  ipcMain.handle(IPC.exportBoard, async (e, boardId: unknown): Promise<ExportedVideo> => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
+    const board = projects.board(boardId)
+    if (board.layers.length > 0 || board.captions.enabled) throw new Error("titles and captions don't export yet")
+    const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio }]))
+    const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
+    if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
+    const dest = projects.exportPath(board.name)
+    const sender = e.sender
+    const r = await worker!.call("export", { sources, clips: board.clips, output: board.output, audio: board.audio, dest }, ({ overall }) => {
+      if (!sender.isDestroyed()) sender.send(IPC.exportProgress, { boardId, overall })
+    })
+    exported.add(r.file)
+    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), durationMs: r.durationMs, sizeBytes: r.sizeBytes }
+  })
+
+  ipcMain.handle(IPC.showFile, (e, file: unknown) => {
+    checkSender(e)
+    if (typeof file !== "string" || !exported.has(file)) throw new Error("eyeoh can only show files it exported")
+    shell.showItemInFolder(file)
   })
 
   ipcMain.handle(IPC.takeOpened, (e): OpenedVideo[] => {

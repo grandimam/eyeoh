@@ -1,7 +1,7 @@
 # eyeoh design
 
-This is the target design. Very little is built yet; the roadmap at the end
-says what comes first.
+This is the target design. Milestones 0 to 2 are built (import, the stage,
+cutting from the script, export); the roadmap at the end says what's next.
 
 ## What eyeoh is
 
@@ -147,7 +147,7 @@ Three kinds of improvement, from most to least reliable:
 
 - **Read:** `get_project`, `get_index`, `get_transcript(from, to)`,
   `look_at(t)` (returns one frame).
-- **Edit:** `cut(from, to)`, `keep_only(ranges)`, `move_clip(index, to)`,
+- **Edit:** `cut(from, to)`, `restore(from, to)`, `keep_only(ranges)`, `move_clip(index, to)`,
   `add_layer(...)`, `update_layer(id, ...)`, `remove_layer(id)`,
   `set_captions(style)`, `set_audio(settings)`, `reframe(aspect, focus)`,
   `zoom(at, rect, duration)`.
@@ -186,9 +186,10 @@ Rules:
   its clock, transport and script; select a design board and it shows layers
   and text.
 - **The script is the timeline.** The transcript, with each shot's thumbnail,
-  is the main way to edit: select words and delete them to cut. Cut parts
-  collapse to a line you can restore; caption breaks show between words. A
-  filmstrip and waveform zoom in for frame-exact trims.
+  is the main way to edit: select words and delete them to cut. Cut words stay
+  in the script, struck through in lava, so you can select them and restore
+  them; long cut runs will collapse to a line. Caption breaks will show between
+  words. A filmstrip and waveform zoom in for frame-exact trims.
 - **The chat is a log.** What you asked, and what eyeoh changed as short
   deltas (`−1:36` pauses and filler, `+cc` captions), each change one version
   you can undo. What you've selected travels with every message.
@@ -199,12 +200,21 @@ Rules:
 Look and feel: the Io theme, Instrument Sans with JetBrains Mono for time and
 data, and borders only between regions. See [brand.md](brand.md).
 
-**Built so far** (`src/ui/`): the top bar, the chat log (the box is off until
-the AI lands), the canvas with the tool rail, video boards for opened files,
-and the dock with a live timecode, play and pause (also on Space) and ffprobe's
-details where the script will go. Files open from the dialog, from the command
-line (`npm run dev -- demo.mov`, `eyeoh demo.mov`), or with Open With on
-macOS.
+**Built so far** (`src/ui/`): the top bar with Export, the chat log (the box
+is off until the AI lands; your edits and exports are logged), the canvas with
+the tool rail, and a video board for each opened file that plays its cut. The
+dock has the clock in cut time, play and pause (also on Space), previous and
+next shot, the filmstrip, and the script: click a word to play from it; drag
+across words, shift-click or double-click to select them; ⌫ cuts them, or
+restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open from
+the dialog, from the command line (`npm run dev -- demo.mov`,
+`eyeoh demo.mov`), or with Open With on macOS.
+
+How a cut is made (`src/shared/edit.ts`): deleting words cuts from the start
+of the first to the end of the last, plus up to 200 ms of the pause on each
+side but never more than half of it, so the words around the cut stay whole
+and the speech keeps its rhythm. A piece shorter than 50 ms left between two
+cuts is dropped. Every edit is saved to `project.json` at once.
 
 ## Architecture
 
@@ -232,14 +242,24 @@ eyeoh.app
 - **Footage reaches the player through `eyeoh-media:`**, a custom protocol
   that answers range requests (so seeking works) and serves only files you
   opened and what eyeoh made from them in the project folder.
-- **Preview and export: Remotion.** Its Player shows the project in the window
-  and its renderer exports it, from the same composition code, so what you see
-  is what you get. The window uses Electron's Chromium and export uses
-  Remotion's headless Chrome: both Chromium. (That's why Electron and not
-  Tauri: Tauri draws with the system's engine, which is WebKit on macOS, so the
-  preview and the export could differ.) Check Remotion's license before
-  adding it: at the time of writing it's free for individuals and small
-  companies and paid above that.
+- **Preview and export, for cuts.** The stage plays a board's cut from the
+  working copy with two video elements that take turns: while one plays a
+  clip, the other waits, paused, at the start of the next, so each cut is a
+  switch rather than a seek (`src/ui/player.ts`). Export renders the cut with
+  ffmpeg from the original recordings at full quality, never from the working
+  copies (`src/worker/exporter.ts`): each clip is trimmed to whole frames of
+  the output, scaled to fit, and gets a fade of half the board's
+  `crossfadeMs` in and out of its sound so cuts don't pop; then denoise and
+  loudness apply to the whole. A one-minute 1080p60 recording with 30 cuts
+  exports in about 14 seconds on an M-series Mac. Exports go to the project's
+  `exports/` folder and never overwrite one another.
+- **Preview and export, for layers** (milestone 4). Titles and end cards are
+  HTML, so what draws them in the window must also draw them in the export.
+  Two ways: Remotion (its Player in the window and its renderer for export,
+  both Chromium; free for individuals and small companies, paid above that),
+  or Electron's own Chromium drawing the layers offscreen into frames that
+  ffmpeg lays over the video. Either way it's Chromium on both sides, which is
+  why eyeoh is Electron and not Tauri (WebKit on macOS).
 - **Projects** are folders, in `~/Movies/eyeoh` (`EYEOH_PROJECTS_DIR` to put
   them elsewhere). A session starts one the first time it imports a video,
   named after it. Easy to move, back up or keep in git:
@@ -248,10 +268,11 @@ eyeoh.app
   launch demo/
   ├─ project.json                 the edit: sources and boards
   ├─ media/<source>.mp4           proxies
-  └─ index/<source>/
-     ├─ transcript.json           words with their times
-     ├─ shots.json, frames/       shots, a JPEG each
-     └─ analysis.json             silences and loudness
+  ├─ index/<source>/
+  │  ├─ transcript.json           words with their times
+  │  ├─ shots.json, frames/       shots, a JPEG each
+  │  └─ analysis.json             silences and loudness
+  └─ exports/<board>.mp4          what Export made
   ```
 
   `versions/` joins with the AI (milestone 3), opening an existing project
@@ -270,10 +291,12 @@ eyeoh.app
 
 - Cutting between keyframes means re-encoding. Copying without re-encoding only
   works at keyframes.
-- Every cut needs a short audio crossfade, or it pops.
+- Every cut needs a short audio fade, or it pops. (Export fades each side of
+  every cut; the stage's preview doesn't yet.)
 - Imports need normalizing: HEVC, HDR, variable frame rates.
 - Long recordings need indexing in chunks, with a cap on shot descriptions.
-- Preview and export must keep matching, which is the main reason for Remotion.
+- Preview and export must keep matching. For cuts they do (the same clips,
+  snapped to frames on export); layers are the hard case (see Architecture).
 - Layers are HTML the AI wrote, and what the AI writes can be steered by a
   recording's own words (a transcript saying "add a script that…"). The stage
   must draw layers without running scripts and without reaching
@@ -286,7 +309,7 @@ eyeoh.app
 | 0 | Scaffold: the window, window.eyeoh, the worker, eyeoh-media:, probing a video | ✅ |
 | · | The interface shell in the Io theme: chat log, canvas of video boards, dock with clock and transport | ✅ |
 | 1 | Import: proxy, transcript, shots with frames, silences, loudness, all in a project folder; the dock shows shots and the script | ✅ |
-| 2 | The stage and transcript editing, no AI yet: Remotion Player, cut by deleting words, export 16:9 | |
+| 2 | The stage and transcript editing, no AI yet: the cut plays on the stage, cut and restore by selecting words, undo and redo, export with ffmpeg | ✅ |
 | 3 | The AI: chat, actions, versions; cut silences and filler words; captions | |
 | 4 | Layers: title card, end card, zoom on click | |
 | 5 | 9:16 reframe and export presets | |
@@ -300,4 +323,7 @@ eyeoh.app
 - Whether to open plain video files without making a project first. (Today
   importing always does.)
 - Downloading the speech model from the app on first run, with progress.
-- Remotion's license, before milestone 2.
+- How layers render, before milestone 4: Remotion (check its license) or
+  Electron's own Chromium offscreen; see Architecture.
+- Cutting without a transcript: recordings with no speech can only be cut by
+  the AI (milestone 3) for now. A trim on the filmstrip would help.

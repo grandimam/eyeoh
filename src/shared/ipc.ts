@@ -1,7 +1,9 @@
 // What the UI can ask of the rest of the app, through window.eyeoh. The
 // preload can't import this file (it runs sandboxed), so it repeats the
 // channel names; a test checks they match.
+import type { Edit } from "./edit"
 import type { ImportProgress, VideoIndex } from "./media-index"
+import type { VideoBoard } from "./project"
 
 export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
@@ -15,6 +17,16 @@ export const IPC = {
   takeOpened: "eyeoh:video:take-opened",
   // main → UI: a video opened that way once the UI is listening.
   videoOpened: "eyeoh:video:opened",
+  // Edits to a board, saved to project.json at once, and undo and redo.
+  edit: "eyeoh:project:edit",
+  undo: "eyeoh:project:undo",
+  redo: "eyeoh:project:redo",
+  // Render a board to a video file in the project's exports/ folder.
+  // Progress arrives on exportProgress.
+  exportBoard: "eyeoh:board:export",
+  exportProgress: "eyeoh:export:progress",
+  // Show an exported file in Finder (the file manager on Linux).
+  showFile: "eyeoh:file:show",
 } as const
 
 // OpenedVideo is a file the person picked. url plays it: an eyeoh-media: URL,
@@ -36,12 +48,37 @@ export interface ProbeResult {
   sizeBytes: number
 }
 
-// ImportedVideo is a video once it's in the project. index's proxy and shot
-// frames are eyeoh-media: URLs.
+// ImportedVideo is a video once it's in the project: its board, and what
+// eyeoh knows about it. index's proxy and shot frames are eyeoh-media: URLs.
 export interface ImportedVideo {
   project: { name: string; dir: string; displayDir: string }
-  boardId: string
+  sourceId: string
+  board: VideoBoard
   index: VideoIndex
+}
+
+// EditResult is a board after an edit, an undo or a redo. label says what
+// the edit was; changed is false when an edit changed nothing.
+export interface EditResult {
+  board: VideoBoard
+  label: string
+  changed: boolean
+  canUndo: boolean
+  canRedo: boolean
+}
+
+// ExportedVideo is a board rendered to a file.
+export interface ExportedVideo {
+  file: string
+  name: string
+  displayPath: string // with ~ for the home folder
+  durationMs: number
+  sizeBytes: number
+}
+
+export interface ExportProgressEvent {
+  boardId: string
+  overall: number // 0 to 1
 }
 
 export interface ImportProgressEvent {
@@ -68,4 +105,14 @@ export interface EyeohBridge {
   // onVideoOpened calls listener for each video the main process opens on
   // its own. It returns a function that stops listening.
   onVideoOpened(listener: (video: OpenedVideo) => void): () => void
+  // edit changes a board; label says what for undo and the log.
+  edit(boardId: string, edit: Edit, label: string): Promise<EditResult>
+  // undo and redo resolve to null when there's nothing to undo or redo.
+  undo(): Promise<EditResult | null>
+  redo(): Promise<EditResult | null>
+  // exportBoard renders a board; onExportProgress follows it.
+  exportBoard(boardId: string): Promise<ExportedVideo>
+  onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
+  // showFile shows an exported file in Finder.
+  showFile(file: string): Promise<void>
 }

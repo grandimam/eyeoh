@@ -13,7 +13,9 @@ Put these in `arm64/` and `x64/`, built for that CPU and executable:
 | `whisper-cli` | The transcript (from whisper.cpp), from milestone 1 |
 
 Use static builds, so they don't depend on libraries the user's machine may not
-have. The binaries aren't committed (see `.gitignore`).
+have. ffmpeg needs libx264 (proxies and export) and the usual filters
+(`ebur128`, `loudnorm`, `afftdn`, `silencedetect`); the common static builds
+have them all. The binaries aren't committed (see `.gitignore`).
 
 While developing, eyeoh uses these if they're here and otherwise looks for the
 tools on your PATH.

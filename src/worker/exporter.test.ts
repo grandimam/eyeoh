@@ -1,0 +1,150 @@
+// Export, with the real ffmpeg. The test recording is a second of red, a
+// second of green and a second of blue over a tone, so what plays when in the
+// result says which parts were kept.
+import { execFileSync, spawnSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import type { Audio } from "../shared/project"
+import { exportArgs, exportVideo, type ExportOptions, type ExportProgress } from "./exporter"
+import { integratedLoudness } from "./parse"
+import { probe } from "./probe"
+
+const hasFFmpeg = (() => {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
+})()
+
+const audio: Audio = { denoise: false, loudnessLufs: null, crossfadeMs: 20 }
+const output = { width: 320, height: 240, fps: 30 }
+
+// colorAt is the colour of the first frame at or after seconds: its average,
+// or the pixel at x, y.
+function colorAt(file: string, seconds: number, x?: number, y?: number): [number, number, number] {
+  const vf = x === undefined ? "scale=1:1" : `format=rgb24,crop=1:1:${x}:${y}`
+  const out = execFileSync("ffmpeg", ["-v", "error", "-ss", String(seconds), "-i", file, "-frames:v", "1", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+  return [out[0]!, out[1]!, out[2]!]
+}
+
+// ffmpegLog runs ffmpeg for what it reports on stderr.
+const ffmpegLog = (args: string[]) => spawnSync("ffmpeg", ["-v", "info", "-nostats", ...args, "-f", "null", "-"], { encoding: "utf8" }).stderr
+
+const named = ([r, g, b]: [number, number, number]) => (r > 180 && g < 90 && b < 90 ? "red" : r < 90 && g > 100 && b < 90 ? "green" : r < 90 && g < 90 && b > 180 ? "blue" : r > 180 && g > 180 && b < 90 ? "yellow" : r < 30 && g < 30 && b < 30 ? "black" : `rgb(${r},${g},${b})`)
+
+describe.skipIf(!hasFFmpeg)("exportVideo", () => {
+  let dir: string
+  let rgb: string
+  let square: string
+  const opts = (o: Partial<ExportOptions>): ExportOptions => ({
+    sources: { rgb: { file: rgb, hasAudio: true }, sq: { file: square, hasAudio: false } },
+    clips: [],
+    output,
+    audio,
+    dest: path.join(dir, `out-${Math.random().toString(36).slice(2)}.mp4`),
+    ...o,
+  })
+
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-export-"))
+    rgb = path.join(dir, "rgb.mp4")
+    square = path.join(dir, "square.mp4")
+    const color = (c: string) => ["-f", "lavfi", "-i", `color=c=${c}:size=320x240:rate=30:duration=1`]
+    execFileSync("ffmpeg", [
+      "-v", "error", ...color("red"), ...color("green"), ...color("blue"),
+      "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+      "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
+      "-map", "[v]", "-map", "3:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", rgb,
+    ])
+    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=yellow:size=200x200:rate=25:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", square])
+  }, 60_000)
+
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  it("keeps only the clips, in order, at whole frames", async () => {
+    const progress: ExportProgress[] = []
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 1000 }, { source: "rgb", inMs: 2000, outMs: 3000 }] })
+    const r = await exportVideo(o, (p) => progress.push(p))
+    expect(r).toMatchObject({ file: o.dest, durationMs: 2000 })
+    expect(r.sizeBytes).toBe(fs.statSync(o.dest).size)
+    expect(fs.existsSync(`${o.dest}.part`)).toBe(false)
+    const p = await probe(o.dest)
+    expect(p).toMatchObject({ width: 320, height: 240, fps: 30, videoCodec: "h264", hasAudio: true })
+    expect(Math.abs(p.durationMs - 2000)).toBeLessThan(60)
+    expect(named(colorAt(o.dest, 0.5))).toBe("red")
+    expect(named(colorAt(o.dest, 0.95))).toBe("red") // the last frame of the first clip, at 0.967
+    expect(named(colorAt(o.dest, 1))).toBe("blue") // the first of the second
+    expect(named(colorAt(o.dest, 1.5))).toBe("blue")
+    expect(progress.at(-1)).toEqual({ overall: 1 })
+  })
+
+  it("keeps sound and picture together over many short clips", async () => {
+    const clips = Array.from({ length: 20 }, (_, i) => ({ source: "rgb", inMs: i * 150, outMs: i * 150 + 100 }))
+    const o = opts({ clips })
+    expect((await exportVideo(o)).durationMs).toBe(2000)
+    const streams = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", o.dest], { encoding: "utf8" })
+    for (const line of streams.trim().split("\n")) expect(Math.abs(Number(line.split(",")[1]) - 2), line).toBeLessThan(0.03)
+  })
+
+  it("plays a clip that goes back in its recording", async () => {
+    const o = opts({ clips: [{ source: "rgb", inMs: 2000, outMs: 3000 }, { source: "rgb", inMs: 1000, outMs: 2000 }, { source: "rgb", inMs: 0, outMs: 500 }] })
+    await exportVideo(o)
+    expect(exportArgs(o).args.filter((a) => a === "-i")).toHaveLength(3)
+    expect([0.5, 1.5, 2.25].map((t) => named(colorAt(o.dest, t)))).toEqual(["blue", "green", "red"])
+  })
+
+  it("fits a recording of another shape, with silence where it has no sound", async () => {
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 1000 }, { source: "sq", inMs: 0, outMs: 1000 }] })
+    await exportVideo(o)
+    const p = await probe(o.dest)
+    expect(p).toMatchObject({ width: 320, height: 240, hasAudio: true })
+    expect(named(colorAt(o.dest, 1.5))).toBe("yellow")
+    expect(named(colorAt(o.dest, 1.5, 4, 120))).toBe("black") // pillarboxed
+    const level = (from: number) => Number(/max_volume: (-?[\d.]+) dB/.exec(ffmpegLog(["-ss", String(from), "-t", "0.8", "-i", o.dest, "-af", "volumedetect"]))?.[1])
+    expect(level(0.1)).toBeGreaterThan(-30) // the tone, about −20 dB
+    expect(level(1.1)).toBeLessThan(-60) // silence
+  })
+
+  it("has no audio track when no clip has sound", async () => {
+    const o = opts({ clips: [{ source: "sq", inMs: 0, outMs: 1000 }] })
+    await exportVideo(o)
+    expect(await probe(o.dest)).toMatchObject({ width: 320, height: 240, hasAudio: false })
+  })
+
+  it("applies the board's loudness", async () => {
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 3000 }], audio: { ...audio, loudnessLufs: -16 } })
+    await exportVideo(o)
+    const lufs = integratedLoudness(ffmpegLog(["-i", o.dest, "-af", "ebur128=framelog=quiet"]))
+    expect(lufs).not.toBeNull()
+    expect(Math.abs(lufs! + 16)).toBeLessThan(1.5)
+  })
+
+  it("refuses a board with nothing left, and a clip without a source", () => {
+    expect(() => exportArgs(opts({ clips: [] }))).toThrow(/nothing to export/)
+    expect(() => exportArgs(opts({ clips: [{ source: "zz", inMs: 0, outMs: 10 }] }))).toThrow(/isn't in the project/)
+  })
+
+  it("leaves nothing behind when ffmpeg fails", async () => {
+    const o = opts({ sources: { rgb: { file: path.join(dir, "missing.mp4"), hasAudio: true } }, clips: [{ source: "rgb", inMs: 0, outMs: 1000 }] })
+    await expect(exportVideo(o)).rejects.toThrow(/ffmpeg failed/)
+    expect(fs.existsSync(o.dest)).toBe(false)
+    expect(fs.existsSync(`${o.dest}.part`)).toBe(false)
+  })
+})
+
+describe("exportArgs", () => {
+  const base: ExportOptions = { sources: { s: { file: "/a.mov", hasAudio: true } }, clips: [], output: { width: 1281, height: 721, fps: 30 }, audio, dest: "/out.mp4" }
+
+  it("rounds each clip to whole frames and the frame to even sizes", () => {
+    const r = exportArgs({ ...base, clips: [{ source: "s", inMs: 0, outMs: 1010 }, { source: "s", inMs: 2000, outMs: 2049 }] })
+    expect(r.durationMs).toBe(1033) // 30 frames, then 1.47 frames rounded to 1
+    const graph = r.args[r.args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("trim=start=0:end=1,")
+    expect(graph).toContain("scale=1282:722")
+    expect(r.args.filter((a) => a === "-i")).toHaveLength(1)
+  })
+})

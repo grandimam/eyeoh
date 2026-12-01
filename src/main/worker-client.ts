@@ -2,13 +2,12 @@
 // answers and progress to calls, and fails pending calls if it stops. A
 // worker that stops starts again on the next call.
 import { utilityProcess, type UtilityProcess } from "electron"
-import type { ImportProgress } from "../shared/media-index"
 import type { JobName, Jobs, WorkerResponse } from "../worker/protocol"
 
 interface Pending {
   resolve: (result: unknown) => void
   reject: (err: Error) => void
-  progress?: (p: ImportProgress) => void
+  progress?: (p: never) => void
 }
 
 export class WorkerClient {
@@ -21,11 +20,11 @@ export class WorkerClient {
     private readonly env: Record<string, string>,
   ) {}
 
-  call<K extends JobName>(job: K, args: Jobs[K]["args"], progress?: (p: ImportProgress) => void): Promise<Jobs[K]["result"]> {
+  call<K extends JobName>(job: K, args: Jobs[K]["args"], progress?: (p: Jobs[K]["progress"]) => void): Promise<Jobs[K]["result"]> {
     const proc = this.start()
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (r: unknown) => void, reject, progress })
+      this.pending.set(id, { resolve: resolve as (r: unknown) => void, reject, progress: progress as ((p: never) => void) | undefined })
       proc.postMessage({ id, job, args })
     })
   }
@@ -44,7 +43,7 @@ export class WorkerClient {
       const p = this.pending.get(res.id)
       if (!p) return
       if ("progress" in res) {
-        p.progress?.(res.progress)
+        p.progress?.(res.progress as never)
         return
       }
       this.pending.delete(res.id)

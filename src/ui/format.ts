@@ -38,3 +38,8 @@ export function formatBytes(n: number): string {
   }
   return `${i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`
 }
+
+// formatDelta shows a change in length: "−00:01.2", "+00:00.4".
+export function formatDelta(ms: number): string {
+  return `${ms < 0 ? "−" : "+"}${formatTimecode(Math.abs(ms)).join("")}`
+}

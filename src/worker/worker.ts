@@ -1,16 +1,17 @@
 // The worker: a separate Node process (Electron's utilityProcess) for work
 // that would freeze the window if the main process did it. It answers one
 // message per job, and sends progress for long ones; see protocol.ts.
-import type { ImportProgress } from "../shared/media-index"
+import { exportVideo } from "./exporter"
 import { importVideo } from "./importer"
 import { probe } from "./probe"
 import type { Jobs, WorkerRequest, WorkerResponse } from "./protocol"
 
-type Handler<K extends keyof Jobs> = (args: Jobs[K]["args"], progress: (p: ImportProgress) => void) => Promise<Jobs[K]["result"]>
+type Handler<K extends keyof Jobs> = (args: Jobs[K]["args"], progress: (p: Jobs[K]["progress"]) => void) => Promise<Jobs[K]["result"]>
 
 const handlers: { [K in keyof Jobs]: Handler<K> } = {
   probe: (a) => probe(a.file),
   import: (a, progress) => importVideo(a, progress),
+  export: (a, progress) => exportVideo(a, progress),
 }
 
 process.parentPort.on("message", (e) => {
@@ -22,8 +23,8 @@ async function handle(req: WorkerRequest): Promise<WorkerResponse> {
   try {
     const handler = handlers[req.job] as Handler<typeof req.job> | undefined
     if (!handler) throw new Error(`the worker has no job "${String(req.job)}"`)
-    const progress = (p: ImportProgress) => process.parentPort.postMessage({ id: req.id, progress: p } satisfies WorkerResponse)
-    return { id: req.id, ok: true, result: await handler(req.args as never, progress) }
+    const progress = (p: unknown) => process.parentPort.postMessage({ id: req.id, progress: p } satisfies WorkerResponse)
+    return { id: req.id, ok: true, result: await handler(req.args as never, progress as never) }
   } catch (err) {
     return { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) }
   }

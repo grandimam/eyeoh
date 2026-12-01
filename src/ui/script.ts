@@ -40,3 +40,9 @@ export function indexAt(ranges: Range[], ms: number): number {
   }
   return -1
 }
+
+// quote shows words for the log: all of them, or the first few and "…".
+export function quote(words: Word[], max = 8): string {
+  const text = words.slice(0, max).map((w) => w.text).join(" ")
+  return words.length > max ? `${text} …` : text
+}

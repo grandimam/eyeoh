@@ -1,24 +1,36 @@
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react"
-import { useEffect, useMemo, useRef } from "react"
-import type { VideoIndex } from "../shared/media-index"
+import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react"
+import { clipStarts, plays } from "../shared/edit"
+import type { VideoIndex, Word } from "../shared/media-index"
+import type { Clip } from "../shared/project"
 import { formatBytes, formatTimecode } from "./format"
 import { indexAt, paragraphs } from "./script"
-import type { Board, Clock } from "./types"
+import { selectedRange, type Board, type Clock, type WordSelection } from "./types"
 
 interface DockProps {
   board: Board
   clock: Clock
+  selection: WordSelection | null
+  undoKey: string // "⌘Z" or "ctrl+Z"
+  onSelect: (s: WordSelection | null) => void
+  onEdit: (kind: "cut" | "restore") => void
   onToggle: () => void
-  onSeek: (ms: number) => void
+  onSeek: (boardMs: number) => void
+  onSeekSource: (sourceMs: number) => void
 }
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, onToggle, onSeek }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onToggle, onSeek, onSeekSource }: DockProps) {
   const [time, tenths] = formatTimecode(clock.ms)
   const info = board.info
   const index = board.index
-  const shot = index ? indexAt(index.shots, clock.ms) : -1
+  const clips = board.cut?.clips ?? null
+  const source = board.sourceId ?? ""
+  const shot = index ? indexAt(index.shots, clock.sourceMs) : -1
+  const total = clock.durationMs || info?.durationMs || 0
+  const shortened = info && clips && clock.durationMs < info.durationMs - 50
+  const words = index?.transcript === "done" ? index.words : []
   return (
     <section aria-label={board.video.name} className="flex h-[262px] flex-none border-t border-line bg-panel">
       <div className="flex w-[200px] flex-none flex-col gap-1 border-r border-line p-[18px]">
@@ -26,13 +38,16 @@ export function Dock({ board, clock, onToggle, onSeek }: DockProps) {
           {time}
           <span className="text-fg3">{tenths}</span>
         </div>
-        <div className="font-mono text-[11px] text-fg3">of {info ? formatTimecode(info.durationMs).join("") : "…"}</div>
+        <div className="font-mono text-[11px] text-fg3">
+          of {total > 0 ? formatTimecode(total).join("") : "…"}
+          {shortened && <span className="text-lava"> · was {formatTimecode(info.durationMs)[0]}</span>}
+        </div>
         <div className="mt-3.5 flex items-center gap-1.5">
           <button
             type="button"
             aria-label="Previous shot"
             disabled={!index || shot <= 0}
-            onClick={() => index && shot > 0 && onSeek(index.shots[shot - 1]!.startMs)}
+            onClick={() => index && shot > 0 && onSeekSource(index.shots[shot - 1]!.startMs)}
             className="grid size-[30px] place-items-center rounded-md text-fg2 hover:text-fg disabled:opacity-40"
           >
             <SkipBack size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -44,25 +59,32 @@ export function Dock({ board, clock, onToggle, onSeek }: DockProps) {
             type="button"
             aria-label="Next shot"
             disabled={!index || shot < 0 || shot >= index.shots.length - 1}
-            onClick={() => index && shot >= 0 && shot < index.shots.length - 1 && onSeek(index.shots[shot + 1]!.startMs)}
+            onClick={() => index && shot >= 0 && shot < index.shots.length - 1 && onSeekSource(index.shots[shot + 1]!.startMs)}
             className="grid size-[30px] place-items-center rounded-md text-fg2 hover:text-fg disabled:opacity-40"
           >
             <SkipForward size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
-        <div className="mt-auto font-mono text-[11px] text-fg3">space plays and pauses</div>
+        <div className="mt-auto flex flex-col gap-0.5 font-mono text-[11px] text-fg3">
+          <span>space plays and pauses</span>
+          {words.length > 0 && <span>⌫ cuts · {undoKey} undoes</span>}
+        </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3 px-[22px] pt-4 pb-3">
         {index ? (
           <>
-            <div className="truncate font-mono text-[11px] text-fg3" title={board.video.path}>
-              {info && `${info.width}×${info.height} · ${info.fps} fps · ${info.videoCodec} · `}
-              {index.loudnessLufs !== null && `${index.loudnessLufs.toFixed(0).replace("-", "−")} LUFS · `}
-              {info && `${formatBytes(info.sizeBytes)} · `}
-              {board.video.path}
-            </div>
-            <Filmstrip index={index} current={shot} onSeek={onSeek} />
-            <Script index={index} ms={clock.ms} playing={clock.playing} onSeek={onSeek} />
+            {selection && words.length > 0 ? (
+              <SelectionBar words={words} clips={clips} source={source} selection={selection} onEdit={onEdit} onClear={() => onSelect(null)} />
+            ) : (
+              <div className="truncate font-mono text-[11px] leading-5 text-fg3" title={board.video.path}>
+                {info && `${info.width}×${info.height} · ${info.fps} fps · ${info.videoCodec} · `}
+                {index.loudnessLufs !== null && `${index.loudnessLufs.toFixed(0).replace("-", "−")} LUFS · `}
+                {info && `${formatBytes(info.sizeBytes)} · `}
+                {board.video.path}
+              </div>
+            )}
+            <Filmstrip index={index} clips={clips} source={source} current={shot} onSeekSource={onSeekSource} />
+            <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
           </>
         ) : (
           <Details board={board} />
@@ -72,35 +94,118 @@ export function Dock({ board, clock, onToggle, onSeek }: DockProps) {
   )
 }
 
-function Filmstrip({ index, current, onSeek }: { index: VideoIndex; current: number; onSeek: (ms: number) => void }) {
+interface SelectionBarProps {
+  words: Word[]
+  clips: Clip[] | null
+  source: string
+  selection: WordSelection
+  onEdit: (kind: "cut" | "restore") => void
+  onClear: () => void
+}
+
+// SelectionBar says what's selected and offers what ⌫ does to it: cut, or
+// restore when every selected word is already cut.
+function SelectionBar({ words, clips, source, selection, onEdit, onClear }: SelectionBarProps) {
+  const [from, to] = selectedRange(selection)
+  const picked = words.slice(from, to + 1)
+  const cut = picked.filter((w) => clips && !plays(clips, source, mid(w))).length
+  const kept = picked.length - cut
+  const action = "flex h-5 items-center rounded px-1.5 font-mono text-[11px]"
   return (
-    <div role="list" aria-label="Shots" className="flex flex-none gap-1 overflow-x-auto pb-0.5">
-      {index.shots.map((s, i) => (
-        <div role="listitem" key={s.startMs}>
-          <button
-            type="button"
-            data-shot
-            aria-label={`Shot ${i + 1}, at ${formatTimecode(s.startMs)[0]}`}
-            aria-current={i === current ? "true" : undefined}
-            onClick={() => onSeek(s.startMs)}
-            className={`block overflow-hidden rounded-[3px] ${i === current ? "outline-[1.5px] outline-offset-1 outline-sulfur outline-solid" : "opacity-80 hover:opacity-100"}`}
-          >
-            <img src={s.frame} alt="" className="block h-10 w-auto" />
-          </button>
-        </div>
-      ))}
+    <div role="toolbar" aria-label="Selected words" data-selection={`${from}-${to}`} className="flex items-center gap-2 font-mono text-[11px] leading-5 text-fg2">
+      <span>
+        {picked.length} {picked.length === 1 ? "word" : "words"}
+        {cut > 0 && kept > 0 && <span className="text-fg3"> · {cut} already cut</span>}
+      </span>
+      {kept > 0 ? (
+        <button type="button" onClick={() => onEdit("cut")} className={`${action} bg-sulfur-soft text-sulfur hover:brightness-125`}>
+          cut ⌫
+        </button>
+      ) : (
+        <button type="button" onClick={() => onEdit("restore")} className={`${action} bg-raised text-fg hover:brightness-125`}>
+          restore ⌫
+        </button>
+      )}
+      {kept > 0 && cut > 0 && (
+        <button type="button" onClick={() => onEdit("restore")} className={`${action} text-fg2 hover:text-fg`}>
+          restore
+        </button>
+      )}
+      <button type="button" onClick={onClear} className={`${action} text-fg3 hover:text-fg2`}>
+        esc
+      </button>
     </div>
   )
 }
 
-function Script({ index, ms, playing, onSeek }: { index: VideoIndex; ms: number; playing: boolean; onSeek: (ms: number) => void }) {
+function Filmstrip({ index, clips, source, current, onSeekSource }: { index: VideoIndex; clips: Clip[] | null; source: string; current: number; onSeekSource: (ms: number) => void }) {
+  return (
+    <div role="list" aria-label="Shots" className="flex flex-none gap-1 overflow-x-auto pb-0.5">
+      {index.shots.map((s, i) => {
+        const cut = clips !== null && !clips.some((c) => c.source === source && c.inMs < s.endMs && c.outMs > s.startMs)
+        return (
+          <div role="listitem" key={s.startMs}>
+            <button
+              type="button"
+              data-shot
+              data-cut={cut ? "" : undefined}
+              aria-label={`Shot ${i + 1}, at ${formatTimecode(s.startMs)[0]}${cut ? ", cut" : ""}`}
+              aria-current={i === current ? "true" : undefined}
+              onClick={() => onSeekSource(s.startMs)}
+              className={`block overflow-hidden rounded-[3px] ${i === current ? "outline-[1.5px] outline-offset-1 outline-sulfur outline-solid" : cut ? "opacity-30 grayscale" : "opacity-80 hover:opacity-100"}`}
+            >
+              <img src={s.frame} alt="" className="block h-10 w-auto" />
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+interface ScriptProps {
+  index: VideoIndex
+  clips: Clip[] | null
+  source: string
+  clock: Clock
+  selection: WordSelection | null
+  onSelect: (s: WordSelection | null) => void
+  onSeek: (boardMs: number) => void
+  onSeekSource: (sourceMs: number) => void
+}
+
+// The script is the timeline: the transcript, a paragraph per shot and long
+// pause. Click a word to play from it; drag across words, shift-click or
+// double-click to select them; ⌫ cuts what's selected. Cut words stay, struck
+// through in lava, so they can be selected and restored.
+function Script({ index, clips, source, clock, selection, onSelect, onSeek, onSeekSource }: ScriptProps) {
   const ps = useMemo(() => paragraphs(index.words, index.shots), [index])
-  const word = indexAt(index.words, ms)
+  const kept = useMemo(() => index.words.map((w) => !clips || plays(clips, source, mid(w))), [index, clips, source])
+  const starts = useMemo(() => clipStarts(clips ?? []), [clips])
+  const word = indexAt(index.words, clock.sourceMs)
   const currentPara = ps.findIndex((p) => p.words.some((w) => w.i === word))
   const currentRef = useRef<HTMLDivElement | null>(null)
+  const drag = useRef<{ anchor: number; moved: boolean } | null>(null)
+  const range = selection ? selectedRange(selection) : null
+  const isSelected = (i: number) => range !== null && i >= range[0] && i <= range[1]
+
   useEffect(() => {
-    if (playing) currentRef.current?.scrollIntoView({ block: "nearest" })
-  }, [currentPara, playing])
+    if (clock.playing) currentRef.current?.scrollIntoView({ block: "nearest" })
+  }, [currentPara, clock.playing])
+
+  // A press that didn't become a drag plays from the word.
+  useEffect(() => {
+    const up = () => {
+      const d = drag.current
+      drag.current = null
+      if (d && !d.moved) {
+        onSelect(null)
+        onSeekSource(index.words[d.anchor]!.startMs)
+      }
+    }
+    window.addEventListener("mouseup", up)
+    return () => window.removeEventListener("mouseup", up)
+  }, [index, onSelect, onSeekSource])
 
   if (index.transcript !== "done" || ps.length === 0) {
     const why = index.transcript === "no-audio" ? "no audio, so no transcript" : index.transcript === "done" ? "no speech found" : (index.transcriptNote ?? "no transcript")
@@ -110,24 +215,74 @@ function Script({ index, ms, playing, onSeek }: { index: VideoIndex; ms: number;
       </p>
     )
   }
+
+  const wordAt = (t: EventTarget | null): number | null => {
+    const el = t instanceof Element ? t.closest<HTMLElement>("[data-word]") : null
+    return el ? Number(el.dataset.word) : null
+  }
+  const onMouseDown = (e: ReactMouseEvent) => {
+    if (e.button !== 0) return
+    const i = wordAt(e.target)
+    if (i === null) return
+    e.preventDefault()
+    if (e.shiftKey) {
+      onSelect({ anchor: selection?.anchor ?? (word >= 0 ? word : i), focus: i })
+      return
+    }
+    drag.current = { anchor: i, moved: false }
+  }
+  const onMouseOver = (e: ReactMouseEvent) => {
+    const d = drag.current
+    const i = wordAt(e.target)
+    if (!d || i === null) return
+    if (i !== d.anchor) d.moved = true
+    if (d.moved) onSelect({ anchor: d.anchor, focus: i })
+  }
+  const onDoubleClick = (e: ReactMouseEvent) => {
+    const i = wordAt(e.target)
+    if (i !== null) onSelect({ anchor: i, focus: i })
+  }
+
   return (
-    <div data-transcript="done" className="min-h-0 flex-1 overflow-y-auto">
+    <div data-transcript="done" className="min-h-0 flex-1 overflow-y-auto select-none" onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}>
       <div className="grid max-w-[820px] grid-cols-[48px_1fr] gap-x-3.5 gap-y-1.5 text-[15px] leading-[1.7]">
-        {ps.map((p, pi) => (
-          <div key={p.startMs} ref={pi === currentPara ? currentRef : undefined} className="contents">
-            <button type="button" onClick={() => onSeek(p.startMs)} aria-label={`Play from ${formatTimecode(p.startMs)[0]}`} className={`self-start pt-1 text-left font-mono text-[11px] ${pi === currentPara ? "text-sulfur" : "text-fg3 hover:text-fg2"}`}>
-              {formatTimecode(p.startMs)[0]}
-            </button>
-            <p className={pi === currentPara ? "text-fg" : "text-fg2"}>
-              {p.words.map((w, k) => (
-                <span key={w.i}>
-                  {k > 0 && " "}
-                  <span className={w.i === word ? "shadow-[inset_0_-2px_0_var(--color-sulfur)]" : undefined}>{w.text}</span>
-                </span>
-              ))}
-            </p>
-          </div>
-        ))}
+        {ps.map((p, pi) => {
+          const first = p.words.find((w) => kept[w.i])
+          const at = first ? boardTime(starts, clips, first) : null
+          return (
+            <div key={p.startMs} ref={pi === currentPara ? currentRef : undefined} className="contents">
+              {at === null ? (
+                <span className="self-start pt-1 font-mono text-[11px] text-lava">cut</span>
+              ) : (
+                <button type="button" onClick={() => onSeek(at)} aria-label={`Play from ${formatTimecode(at)[0]}`} className={`self-start pt-1 text-left font-mono text-[11px] ${pi === currentPara ? "text-sulfur" : "text-fg3 hover:text-fg2"}`}>
+                  {formatTimecode(at)[0]}
+                </button>
+              )}
+              <p className={pi === currentPara ? "text-fg" : "text-fg2"}>
+                {p.words.map((w, k) => {
+                  const sel = isSelected(w.i)
+                  return (
+                    <span key={w.i}>
+                      {k > 0 && <span className={sel && isSelected(w.i - 1) ? "bg-sulfur-soft" : undefined}> </span>}
+                      <span
+                        data-word={w.i}
+                        data-cut={kept[w.i] ? undefined : ""}
+                        className={[
+                          "cursor-text rounded-[2px]",
+                          kept[w.i] ? "" : "text-fg3 line-through decoration-lava decoration-[1.5px]",
+                          sel ? "bg-sulfur-soft" : "",
+                          w.i === word && kept[w.i] ? "shadow-[inset_0_-2px_0_var(--color-sulfur)]" : "",
+                        ].join(" ")}
+                      >
+                        {w.text}
+                      </span>
+                    </span>
+                  )
+                })}
+              </p>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -157,4 +312,16 @@ function Details({ board }: { board: Board }) {
       </p>
     </>
   )
+}
+
+// mid is the middle of a word: a word is cut if its middle is.
+function mid(w: { startMs: number; endMs: number }): number {
+  return (w.startMs + w.endMs) / 2
+}
+
+// boardTime is where a kept word starts in the cut.
+function boardTime(starts: number[], clips: Clip[] | null, w: Word): number {
+  if (!clips) return w.startMs
+  const i = clips.findIndex((c) => mid(w) >= c.inMs && mid(w) < c.outMs)
+  return i < 0 ? 0 : starts[i]! + Math.max(0, w.startMs - clips[i]!.inMs)
 }

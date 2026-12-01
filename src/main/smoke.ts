@@ -1,9 +1,15 @@
 // `npm run smoke`: the app checks itself end to end and quits. It makes a
 // five-second test video with two scenes and a spoken sentence (macOS's
-// `say`; a tone elsewhere), opens it the way the command line would, and in
-// the hidden window checks that the video shows up as a board, imports (a
-// working copy, two shots with frames, the transcript when whisper.cpp is
-// set up), plays from the working copy, and that the project was saved.
+// `say`; a tone elsewhere) and opens it the way the command line would. Then,
+// in the hidden window, as a person would:
+//
+//   1. the video shows up as a board and imports: a working copy, two shots
+//      with frames, and the transcript when whisper.cpp is set up;
+//   2. with a transcript: drag across three words and press ⌫ to cut them,
+//      play across the cut and check the cut part never plays, then undo
+//      and redo;
+//   3. export, and check the file is as long as the cut.
+//
 // With EYEOH_SCREENSHOT=<file.png> it also saves what the window shows.
 import { app, type BrowserWindow } from "electron"
 import { execFile } from "node:child_process"
@@ -13,6 +19,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
+import { boardDurationMs, Project } from "../shared/project"
 
 const run = promisify(execFile)
 
@@ -23,7 +30,7 @@ interface SmokeOptions {
   modelPath: string
 }
 
-interface PageResult {
+interface ImportResult {
   board: boolean
   imported: boolean
   proxy: boolean
@@ -36,9 +43,14 @@ interface PageResult {
   litWord: string
 }
 
+const CUT_WORDS = ["tasks", "on", "a"]
+
 export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): Promise<void> {
-  const timer = setTimeout(() => finish(["timed out after 120s"]), 120_000)
+  const timer = setTimeout(() => finish(["timed out after 180s"]), 180_000)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-smoke-"))
+  const problems: string[] = []
+  const done: string[] = []
+  const page = <T>(script: string) => win.webContents.executeJavaScript(`(async () => { ${HELPERS}\n${script} })()`) as Promise<T>
   try {
     win.setContentSize(1440, 900)
     const projects = path.join(dir, "projects")
@@ -49,27 +61,75 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     await makeVideo(binPath("ffmpeg", binDir), dir, file, speaks)
     open(file)
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
-    const page = (await win.webContents.executeJavaScript(pageCheck())) as PageResult
 
-    const problems: string[] = []
-    if (!page.board) problems.push("the video didn't appear as a board")
-    if (!page.imported) problems.push("the import didn't finish")
-    if (!page.proxy) problems.push("the board doesn't play the working copy")
-    if (!(page.duration > 4.8 && page.duration < 5.2)) problems.push(`the working copy played with duration ${page.duration}`)
-    if (page.shots !== 2) problems.push(`expected 2 shots in the dock, got ${page.shots}`)
-    if (page.frames !== page.shots) problems.push(`${page.shots - page.frames} shot frames didn't load`)
-    if (!page.details.includes("640×360")) problems.push(`the dock's details say "${page.details}"`)
+    // 1. Import.
+    const imp = await page<ImportResult>(IMPORT_CHECK)
+    if (!imp.board) problems.push("the video didn't appear as a board")
+    if (!imp.imported) problems.push("the import didn't finish")
+    if (!imp.proxy) problems.push("the board doesn't play the working copy")
+    if (!(imp.duration > 4.8 && imp.duration < 5.2)) problems.push(`the working copy played with duration ${imp.duration}`)
+    if (imp.shots !== 2) problems.push(`expected 2 shots in the dock, got ${imp.shots}`)
+    if (imp.frames !== imp.shots) problems.push(`${imp.shots - imp.frames} shot frames didn't load`)
+    if (!imp.details.includes("640×360")) problems.push(`the dock's details say "${imp.details}"`)
     if (transcribes) {
-      if (page.transcript !== "done") problems.push(`the transcript is "${page.transcript}"`)
-      for (const w of ["write", "tasks", "board"]) if (!page.text.toLowerCase().includes(w)) problems.push(`the transcript lacks "${w}": "${page.text}"`)
-      if (!page.litWord) problems.push("no word lit up after seeking to a paragraph")
-    } else if (page.transcript === "done") {
+      if (imp.transcript !== "done") problems.push(`the transcript is "${imp.transcript}"`)
+      for (const w of ["write", "tasks", "board"]) if (!imp.text.toLowerCase().includes(w)) problems.push(`the transcript lacks "${w}": "${imp.text}"`)
+      if (!imp.litWord) problems.push("no word lit up after seeking to a paragraph")
+    } else if (imp.transcript === "done") {
       problems.push("a transcript appeared without whisper.cpp set up")
     }
-    const saved = savedProject(projects)
+    let saved = savedProject(projects)
     if (!saved) problems.push("no project.json was saved")
-    else if (saved.boards !== 1 || saved.sources !== 1) problems.push(`project.json has ${saved.boards} boards and ${saved.sources} sources`)
-    if (saved && !fs.existsSync(path.join(saved.dir, "media")) ) problems.push("the project has no media folder")
+    else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
+    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"})`)
+
+    // 2. Cut three words, play across the cut, undo and redo.
+    if (transcribes && problems.length === 0) {
+      const cut = await page<{ selection: string; duration: number; struck: string }>(CUT_CHECK)
+      saved = savedProject(projects)
+      const clips = saved?.project.boards[0]?.clips ?? []
+      if (cut.struck.toLowerCase().replace(/[^a-z ]/g, "") !== CUT_WORDS.join(" ")) problems.push(`struck through "${cut.struck}" after cutting ${CUT_WORDS.join(" ")}`)
+      if (clips.length !== 2) problems.push(`project.json has ${clips.length} clips after one cut`)
+      else if (Math.abs(boardDurationMs(saved!.project.boards[0]!) - cut.duration) > 1) problems.push(`the board says ${cut.duration} ms, project.json ${boardDurationMs(saved!.project.boards[0]!)} ms`)
+      if (!(cut.duration > 3000 && cut.duration < 4800)) problems.push(`the cut is ${cut.duration} ms long`)
+      if (clips.length === 2) {
+        const a = clips[0]!
+        const b = clips[1]!
+        const play = await page<{ samples: number[]; played: boolean }>(PLAY_CHECK)
+        const inside = play.samples.filter((ms) => ms > a.outMs + 60 && ms < b.inMs - 60)
+        if (!play.played) problems.push("the board didn't play")
+        else if (inside.length > 0) problems.push(`played ${inside.length} moments of the cut part (${a.outMs}–${b.inMs} ms): ${inside.slice(0, 5).join(", ")}`)
+        else if (!play.samples.some((ms) => ms >= b.inMs)) problems.push(`playing never got past the cut (${a.outMs}–${b.inMs} ms); last at ${play.samples.at(-1)} ms`)
+        else done.push(`cut "${cut.struck}" (${a.outMs}–${b.inMs} ms) and played across it`)
+      }
+      const history = await page<{ undone: number; redone: number; log: string }>(UNDO_CHECK)
+      if (Math.abs(history.undone - 5000) > 50) problems.push(`undo left the board ${history.undone} ms long`)
+      if (history.redone !== cut.duration) problems.push(`redo left the board ${history.redone} ms long, not ${cut.duration}`)
+      if (!/Undid cut/.test(history.log) || !/Redid cut/.test(history.log)) problems.push(`the log doesn't show undo and redo: "${history.log}"`)
+      if (problems.length === 0) done.push("undid and redid it")
+    }
+
+    // 3. Export.
+    if (problems.length === 0) {
+      saved = savedProject(projects)
+      const expected = saved ? boardDurationMs(saved.project.boards[0]!) : 0
+      const exp = await page<{ entry: string }>(EXPORT_CHECK)
+      const exports = saved ? path.join(saved.dir, "exports") : ""
+      const files = exports && fs.existsSync(exports) ? fs.readdirSync(exports) : []
+      if (!exp.entry.startsWith("Exported")) problems.push(`exporting said "${exp.entry}"`)
+      else if (files.length !== 1 || !files[0]!.endsWith(".mp4")) problems.push(`the exports folder has ${JSON.stringify(files)}`)
+      else {
+        const out = path.join(exports, files[0]!)
+        const { stdout } = await run(binPath("ffprobe", binDir), ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", out])
+        const info = JSON.parse(stdout) as { streams: Array<{ codec_type: string; width?: number; height?: number }>; format: { duration: string } }
+        const ms = Math.round(Number(info.format.duration) * 1000)
+        const video = info.streams.find((s) => s.codec_type === "video")
+        if (Math.abs(ms - expected) > 120) problems.push(`the export is ${ms} ms long, the cut ${expected} ms`)
+        if (!video || video.width !== 640 || video.height !== 360) problems.push(`the export is ${video?.width}×${video?.height}`)
+        if (!info.streams.some((s) => s.codec_type === "audio")) problems.push("the export has no sound")
+        if (problems.length === 0) done.push(`exported ${files[0]} (${(ms / 1000).toFixed(2)} s)`)
+      }
+    }
 
     const shot = process.env.EYEOH_SCREENSHOT
     if (shot && problems.length === 0) {
@@ -77,10 +137,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG())
     }
     clearTimeout(timer)
-    finish(problems, page, transcribes)
+    finish(problems, done)
   } catch (err) {
     clearTimeout(timer)
-    finish([err instanceof Error ? err.message : String(err)])
+    finish([...problems, err instanceof Error ? err.message : String(err)], done)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -116,13 +176,11 @@ async function makeVideo(ffmpeg: string, dir: string, out: string, speaks: boole
   ])
 }
 
-function savedProject(root: string): { dir: string; boards: number; sources: number } | null {
+function savedProject(root: string): { dir: string; project: Project } | null {
   try {
     for (const name of fs.readdirSync(root)) {
       const file = path.join(root, name, "project.json")
-      if (!fs.existsSync(file)) continue
-      const p = JSON.parse(fs.readFileSync(file, "utf8")) as { boards: unknown[]; sources: unknown[] }
-      return { dir: path.join(root, name), boards: p.boards.length, sources: p.sources.length }
+      if (fs.existsSync(file)) return { dir: path.join(root, name), project: Project.parse(JSON.parse(fs.readFileSync(file, "utf8"))) }
     }
   } catch {
     // fall through
@@ -130,50 +188,116 @@ function savedProject(root: string): { dir: string; boards: number; sources: num
   return null
 }
 
-function finish(problems: string[], page?: PageResult, transcribes?: boolean) {
+function finish(problems: string[], done: string[] = []) {
   if (problems.length === 0) {
-    const t = transcribes ? `transcript "${page?.text}"` : "no transcript (whisper.cpp isn't set up)"
-    console.log(`smoke: ok (imported; ${page?.shots} shots; played ${page?.duration.toFixed(2)}s of the working copy; ${t})`)
+    console.log(`smoke: ok\n  ${done.join("\n  ")}`)
     app.exit(0)
   } else {
-    console.error(`smoke: FAILED\n  ${problems.join("\n  ")}`)
+    console.error(`smoke: FAILED\n  ${problems.join("\n  ")}${done.length ? `\n  (before that: ${done.join("; ")})` : ""}`)
     app.exit(1)
   }
 }
 
-// pageCheck runs in the window and waits for each step, as a person would.
-function pageCheck(): string {
-  return `(async () => {
-    const until = async (fn, ms, what) => {
-      for (let t = 0; t < ms; t += 100) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); }
-      throw new Error(what + " within " + ms / 1000 + "s");
-    };
-    const board = await until(() => document.querySelector("[data-board]"), 10000, "no board appeared");
-    await until(() => board.dataset.import === "done" || board.dataset.import === "failed", 90000, "the import didn't finish");
-    const imported = board.dataset.import === "done";
-    const video = board.querySelector("video");
-    const proxy = video.getAttribute("src").includes("%2Fmedia%2F");
-    const duration = await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("the working copy didn't load and seek within 15s")), 15000);
-      const seek = () => { video.currentTime = 1; };
-      video.addEventListener("seeked", () => { clearTimeout(t); resolve(video.duration); }, { once: true });
-      video.addEventListener("error", () => { clearTimeout(t); reject(new Error("the working copy failed to load (media error " + (video.error && video.error.code) + ")")); }, { once: true });
-      if (video.readyState >= 1 && video.currentSrc.includes("%2Fmedia%2F")) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
-    });
-    const shotButtons = [...document.querySelectorAll("[data-shot]")];
-    await until(() => shotButtons.every((b) => b.querySelector("img").complete), 10000, "the shot frames didn't load");
-    const frames = shotButtons.filter((b) => b.querySelector("img").naturalWidth > 0).length;
-    const details = document.querySelector("section[aria-label='smoke test.mp4']")?.textContent ?? "";
-    const tEl = await until(() => document.querySelector("[data-transcript]"), 5000, "the dock showed no transcript state");
-    const transcript = tEl.dataset.transcript;
-    let text = "", litWord = "";
-    if (transcript === "done") {
-      text = [...tEl.querySelectorAll("p")].map((p) => p.textContent).join(" ").trim();
-      tEl.querySelector("button").click();
-      await new Promise((r) => setTimeout(r, 120));
-      video.currentTime = video.currentTime + 0.05;
-      litWord = await until(() => { const s = [...tEl.querySelectorAll("span")].find((x) => x.className.includes("inset")); return s ? s.textContent : ""; }, 3000, "no word lit up");
-    }
-    return { board: true, imported, proxy, duration, shots: shotButtons.length, frames, details, transcript, text, litWord };
-  })()`
-}
+// The page scripts. Each runs in the window and waits for each step.
+const HELPERS = `
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, ms, what) => {
+    for (let t = 0; t < ms; t += 50) { const v = fn(); if (v) return v; await sleep(50); }
+    throw new Error(what + " within " + ms / 1000 + "s");
+  };
+  const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k === " " ? "Space" : "", bubbles: true, ...mods }));
+  const board = () => document.querySelector("[data-board]");
+  const duration = () => Number(board().dataset.duration);
+  const words = () => [...document.querySelectorAll("[data-word]")];
+  const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+`
+
+const IMPORT_CHECK = `
+  const b = await until(board, 10000, "no board appeared");
+  await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish");
+  const imported = b.dataset.import === "done";
+  const video = b.querySelector("video[data-active]");
+  const proxy = video.getAttribute("src").includes("%2Fmedia%2F");
+  const dur = await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("the working copy didn't load and seek within 15s")), 15000);
+    const seek = () => { video.currentTime = 1; };
+    video.addEventListener("seeked", () => { clearTimeout(t); resolve(video.duration); }, { once: true });
+    video.addEventListener("error", () => { clearTimeout(t); reject(new Error("the working copy failed to load (media error " + (video.error && video.error.code) + ")")); }, { once: true });
+    if (video.readyState >= 1 && video.currentSrc.includes("%2Fmedia%2F")) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
+  });
+  const shotButtons = [...document.querySelectorAll("[data-shot]")];
+  await until(() => shotButtons.every((s) => s.querySelector("img").complete), 10000, "the shot frames didn't load");
+  const frames = shotButtons.filter((s) => s.querySelector("img").naturalWidth > 0).length;
+  const details = document.querySelector("section[aria-label='smoke test.mp4']")?.textContent ?? "";
+  const tEl = await until(() => document.querySelector("[data-transcript]"), 5000, "the dock showed no transcript state");
+  const transcript = tEl.dataset.transcript;
+  let text = "", litWord = "";
+  if (transcript === "done") {
+    text = words().map((w) => w.textContent).join(" ").trim();
+    tEl.querySelector("button[aria-label^='Play from']").click();
+    await sleep(120);
+    video.currentTime = video.currentTime + 0.05;
+    litWord = await until(() => { const s = words().find((x) => x.className.includes("inset")); return s ? s.textContent : ""; }, 3000, "no word lit up");
+  }
+  return { board: true, imported, proxy, duration: dur, shots: shotButtons.length, frames, details, transcript, text, litWord };
+`
+
+// Drag from the first of the words to the last, then press ⌫.
+const CUT_CHECK = `
+  const want = ${JSON.stringify(CUT_WORDS)};
+  const ws = words();
+  const start = ws.findIndex((w, i) => want.every((x, k) => ws[i + k] && bare(ws[i + k].textContent) === x));
+  if (start < 0) throw new Error("couldn't find " + want.join(" ") + " in the script");
+  const first = ws[start], last = ws[start + want.length - 1];
+  first.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  last.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  const bar = await until(() => document.querySelector("[data-selection]"), 3000, "dragging didn't select the words");
+  const selection = bar.dataset.selection;
+  const before = duration();
+  key("Backspace");
+  await until(() => duration() < before - 100, 5000, "⌫ didn't cut the words");
+  await until(() => !document.querySelector("[data-selection]"), 3000, "the selection stayed after cutting");
+  const struck = words().filter((w) => w.hasAttribute("data-cut")).map((w) => w.textContent).join(" ");
+  return { selection, duration: duration(), struck };
+`
+
+// Click the second word to play from it, press space, and note where the
+// recording is on every frame until playing has gone past the cut.
+const PLAY_CHECK = `
+  const ws = words();
+  ws[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  await sleep(150);
+  const samples = [];
+  let played = false;
+  key(" ");
+  const started = performance.now();
+  while (performance.now() - started < 2500) {
+    const v = board().querySelector("video[data-active]");
+    if (v && !v.paused) { played = true; samples.push(Math.round(v.currentTime * 1000)); }
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  key(" ");
+  return { samples, played };
+`
+
+const UNDO_CHECK = `
+  const cutTo = duration();
+  key("z", { metaKey: true });
+  await until(() => duration() > cutTo + 100, 5000, "⌘Z didn't undo the cut");
+  const undone = duration();
+  key("z", { metaKey: true, shiftKey: true });
+  await until(() => duration() === cutTo, 5000, "⇧⌘Z didn't redo the cut");
+  const log = document.querySelector("[role=log]").textContent;
+  return { undone, redone: duration(), log };
+`
+
+const EXPORT_CHECK = `
+  const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Export");
+  if (!button || button.disabled) throw new Error("the Export button is " + (button ? "off: " + button.title : "missing"));
+  button.click();
+  await until(() => board().dataset.export === "running", 3000, "the board didn't show the export");
+  const entry = await until(() => [...document.querySelectorAll("[data-entry=eyeoh] p")].map((p) => p.textContent).find((t) => /^(Exported|Couldn't export)/.test(t)), 60000, "the export didn't finish");
+  return { entry };
+`

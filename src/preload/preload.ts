@@ -3,7 +3,8 @@
 // repeat IPC in shared/ipc.ts (a test checks they match), and types are
 // imported for checking only.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
-import type { EyeohBridge, ImportedVideo, ImportProgressEvent, OpenedVideo, ProbeResult } from "../shared/ipc"
+import type { Edit } from "../shared/edit"
+import type { EditResult, ExportedVideo, ExportProgressEvent, EyeohBridge, ImportedVideo, ImportProgressEvent, OpenedVideo, ProbeResult } from "../shared/ipc"
 
 function arg(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -29,6 +30,18 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
         ipcRenderer.removeListener("eyeoh:import:progress", handler)
       }
     },
+    edit: (boardId: string, edit: Edit, label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:project:edit", String(boardId), edit, String(label)),
+    undo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:undo"),
+    redo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:redo"),
+    exportBoard: (boardId: string): Promise<ExportedVideo> => ipcRenderer.invoke("eyeoh:board:export", String(boardId)),
+    onExportProgress: (listener: (e: ExportProgressEvent) => void) => {
+      const handler = (_e: IpcRendererEvent, ev: ExportProgressEvent) => listener(ev)
+      ipcRenderer.on("eyeoh:export:progress", handler)
+      return () => {
+        ipcRenderer.removeListener("eyeoh:export:progress", handler)
+      }
+    },
+    showFile: (file: string): Promise<void> => ipcRenderer.invoke("eyeoh:file:show", String(file)),
     onVideoOpened: (listener: (video: OpenedVideo) => void) => {
       const handler = (_e: IpcRendererEvent, video: OpenedVideo) => listener(video)
       ipcRenderer.on("eyeoh:video:opened", handler)

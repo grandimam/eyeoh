@@ -1,5 +1,6 @@
 import type { OpenedVideo, ProbeResult } from "../shared/ipc"
 import type { ImportProgress, VideoIndex } from "../shared/media-index"
+import type { VideoBoard } from "../shared/project"
 
 // A board on the canvas. For now every board is a video someone opened; design
 // boards come with layers (milestone 4).
@@ -11,6 +12,9 @@ export interface Board {
   importing?: ImportProgress
   index?: VideoIndex // once imported; proxy and frames are eyeoh-media: URLs
   importError?: string
+  sourceId?: string // once imported
+  cut?: VideoBoard // once imported: the board in the project, with its clips
+  exporting?: number // 0 to 1 while it exports
 }
 
 // One line in the chat's log: something someone, or eyeoh, did.
@@ -20,12 +24,26 @@ export interface LogEntry {
   text: string
   detail?: string
   problem?: boolean
+  file?: string // an export, which the entry offers to show
 }
 
-// Clock is where the selected board's video is.
+// Clock is where the selected board is.
 export interface Clock {
-  ms: number
+  ms: number // in the cut
+  sourceMs: number // in the recording
   playing: boolean
+  durationMs: number // of the cut
+}
+
+// Words selected in the script, by their index in the transcript. anchor is
+// where the selection started; focus where it ends, before or after.
+export interface WordSelection {
+  anchor: number
+  focus: number
+}
+
+export function selectedRange(s: WordSelection): [number, number] {
+  return s.anchor <= s.focus ? [s.anchor, s.focus] : [s.focus, s.anchor]
 }
 
 // stem drops a file name's extension: "demo.mov" → "demo".

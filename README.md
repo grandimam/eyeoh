@@ -16,10 +16,12 @@ eyeoh is a desktop app for macOS and Linux. Your footage stays on your
 computer. Only the transcript and a few small frames go to the model.
 
 > [!NOTE]
-> **Early.** The app opens videos as boards on a canvas and imports them: a
+> **Early.** Open a recording and eyeoh imports it into a project folder: a
 > working copy that always plays, the transcript word by word, shots with a
-> frame each, silences and loudness, all saved in a project folder. Nothing
-> edits yet. The plan is in [docs/design.md](docs/design.md).
+> frame each, silences and loudness. Select words in the transcript and press
+> ⌫ to cut them; the board plays the cut at once, ⌘Z undoes, and Export
+> renders it at full quality. The AI isn't connected yet. The plan is in
+> [docs/design.md](docs/design.md).
 
 ## What it's for
 
@@ -59,14 +61,16 @@ Then:
 ```sh
 npm run dev               # the UI on a Vite dev server, inside the Electron window
 npm run dev -- demo.mov   # the same, opening a video
-npm run check             # typecheck and tests, including a real import
-npm run smoke             # build, open the app hidden, import a test video end to end, quit
+npm run check             # typecheck and tests, including a real import and export
+npm run smoke             # build, open the app hidden, then import, cut, undo, redo
+                          # and export a test video end to end, and quit
 npm run dist              # package for macOS (a DMG per CPU) into dist/release
 ```
 
-Imported videos go into a project folder in `~/Movies/eyeoh`. Without the
-model or `whisper-cli`, importing still works and says why there's no
-transcript.
+Imported videos go into a project folder in `~/Movies/eyeoh`, and exports
+into its `exports/` folder. Without the model or `whisper-cli`, importing
+still works and says why there's no transcript (and there's nothing to cut by
+hand yet).
 
 Packaged apps carry their own `ffmpeg`, `ffprobe` and `whisper-cli`. Put them
 in `resources/bin/<arch>/` (`arm64` or `x64`) before `npm run dist`; see
@@ -79,9 +83,9 @@ in `resources/bin/<arch>/` (`arm64` or `x64`) before `npm run dist`; see
 src/main/      Electron's main process: the window, menus, the eyeoh: and
                eyeoh-media: protocols, file dialogs
 src/preload/   window.eyeoh, the UI's only way to the rest of the app
-src/worker/    a separate Node process for heavy work: probing, and later
-               import, the AI loop and export
-src/shared/    the project file's schema, and the IPC channel names
+src/worker/    a separate Node process for heavy work: probing, import and
+               export, and later the AI loop
+src/shared/    the project file's schema, edits to it, and the IPC channels
 src/ui/        the React UI
 resources/bin/ ffmpeg, ffprobe and whisper-cli, bundled per CPU
 scripts/       packaging hooks

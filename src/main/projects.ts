@@ -5,11 +5,24 @@
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import type { ProbeResult } from "../shared/ipc"
-import { emptyProject, Project, videoBoardFor, type Source } from "../shared/project"
+import { applyEdit, type Edit } from "../shared/edit"
+import type { EditResult, ProbeResult } from "../shared/ipc"
+import { emptyProject, Project, videoBoardFor, type Source, type VideoBoard } from "../shared/project"
+
+// A change to one board, kept for undo and redo.
+interface Change {
+  boardId: string
+  before: VideoBoard
+  after: VideoBoard
+  label: string
+}
+
+const MAX_UNDO = 200
 
 export class ProjectStore {
   private current: { dir: string; project: Project } | null = null
+  private undone: Change[] = []
+  private done: Change[] = []
 
   constructor(private readonly root: string) {}
 
@@ -68,6 +81,70 @@ export class ProjectStore {
     this.current!.project = Project.parse(next)
     this.save()
     return { sourceId: id, boardId, created: true }
+  }
+
+  board(id: string): VideoBoard {
+    const b = this.current?.project.boards.find((x) => x.id === id)
+    if (!b) throw new Error(`there's no board "${id}"`)
+    return b
+  }
+
+  source(id: string): Source {
+    const s = this.current?.project.sources.find((x) => x.id === id)
+    if (!s) throw new Error(`there's no source "${id}"`)
+    return s
+  }
+
+  // edit makes an edit to a board and saves the project. label says what it
+  // was, for undo and the log. An edit that changes nothing isn't kept.
+  edit(boardId: string, edit: Edit, label: string): EditResult {
+    const before = this.board(boardId)
+    const after = applyEdit(before, edit, this.source(edit.source).durationMs)
+    if (after === before) return this.result(before, label, false)
+    this.replace(boardId, after)
+    this.done.push({ boardId, before, after, label })
+    if (this.done.length > MAX_UNDO) this.done.shift()
+    this.undone = []
+    return this.result(after, label, true)
+  }
+
+  // undo takes back the last edit, on whichever board it was; null when
+  // there's nothing to undo.
+  undo(): EditResult | null {
+    const c = this.done.pop()
+    if (!c) return null
+    this.replace(c.boardId, c.before)
+    this.undone.push(c)
+    return this.result(c.before, c.label, true)
+  }
+
+  redo(): EditResult | null {
+    const c = this.undone.pop()
+    if (!c) return null
+    this.replace(c.boardId, c.after)
+    this.done.push(c)
+    return this.result(c.after, c.label, true)
+  }
+
+  // exportPath is a new file in the project's exports/ folder for a board:
+  // "launch cut.mp4", then "launch cut 2.mp4", never overwriting one.
+  exportPath(boardName: string): string {
+    const dir = path.join(this.need(), "exports")
+    fs.mkdirSync(dir, { recursive: true })
+    const base = folderName(boardName)
+    let file = path.join(dir, `${base}.mp4`)
+    for (let n = 2; fs.existsSync(file) || fs.existsSync(`${file}.part`); n++) file = path.join(dir, `${base} ${n}.mp4`)
+    return file
+  }
+
+  private replace(boardId: string, board: VideoBoard) {
+    const p = this.current!.project
+    this.current!.project = Project.parse({ ...p, boards: p.boards.map((b) => (b.id === boardId ? board : b)) })
+    this.save()
+  }
+
+  private result(board: VideoBoard, label: string, changed: boolean): EditResult {
+    return { board, label, changed, canUndo: this.done.length > 0, canRedo: this.undone.length > 0 }
   }
 
   proxyPath(id: string): string {

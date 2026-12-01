@@ -1,0 +1,143 @@
+// Edits to a board, and how a board's timeline maps to its sources. Pure, so
+// the main process applies them, the UI previews them, and the AI (milestone
+// 3) will call the same actions. See docs/design.md, "The AI's actions".
+import { z } from "zod"
+import type { Range, Word } from "./media-index"
+import type { Clip, VideoBoard } from "./project"
+
+// A piece shorter than this left between two cuts is dropped: it would only
+// flash on screen.
+export const MIN_CLIP_MS = 50
+
+// How far a cut reaches into the pause on each side of the words it removes,
+// at most. The rest of the pause stays, so the speech keeps its rhythm.
+export const WORD_PAD_MS = 200
+
+const ms = z.number().int().nonnegative()
+
+// An edit someone, or the AI, makes to a board. Both take a range of one
+// source, in the source's own time.
+export const Edit = z.discriminatedUnion("kind", [
+  // cut removes the range wherever the board plays it.
+  z.object({ kind: z.literal("cut"), source: z.string().min(1), inMs: ms, outMs: ms }),
+  // restore puts a cut range back.
+  z.object({ kind: z.literal("restore"), source: z.string().min(1), inMs: ms, outMs: ms }),
+])
+export type Edit = z.infer<typeof Edit>
+
+// applyEdit returns the board with the edit made. A range that changes
+// nothing returns the same board.
+export function applyEdit(board: VideoBoard, edit: Edit, sourceDurationMs: number): VideoBoard {
+  if (edit.outMs <= edit.inMs) throw new Error("the range must end after it starts")
+  if (edit.kind === "cut") return cut(board, edit.source, edit.inMs, edit.outMs)
+  return restore(board, edit.source, edit.inMs, Math.min(edit.outMs, sourceDurationMs))
+}
+
+// cut removes [inMs, outMs) of a source from every clip that plays it,
+// splitting clips where needed.
+export function cut(board: VideoBoard, source: string, inMs: number, outMs: number): VideoBoard {
+  let changed = false
+  const clips: Clip[] = []
+  for (const c of board.clips) {
+    if (c.source !== source || c.outMs <= inMs || c.inMs >= outMs) {
+      clips.push(c)
+      continue
+    }
+    changed = true
+    if (c.inMs < inMs && inMs - c.inMs >= MIN_CLIP_MS) clips.push({ ...c, outMs: inMs })
+    if (c.outMs > outMs && c.outMs - outMs >= MIN_CLIP_MS) clips.push({ ...c, inMs: outMs })
+  }
+  return changed ? { ...board, clips } : board
+}
+
+// restore puts [inMs, outMs) of a source back. It works on boards that play
+// one source in recording order, which is every board until clips can move;
+// anything else is undone instead.
+export function restore(board: VideoBoard, source: string, inMs: number, outMs: number): VideoBoard {
+  if (!inRecordingOrder(board, source)) throw new Error("this board's clips aren't in recording order, so a cut can only be undone")
+  const ranges = board.clips.map((c) => ({ startMs: c.inMs, endMs: c.outMs }))
+  const merged = union([...ranges, { startMs: inMs, endMs: outMs }])
+  const clips = merged.map((r) => ({ source, inMs: r.startMs, outMs: r.endMs }))
+  const same = clips.length === board.clips.length && clips.every((c, i) => c.inMs === board.clips[i]!.inMs && c.outMs === board.clips[i]!.outMs)
+  return same ? board : { ...board, clips }
+}
+
+function inRecordingOrder(board: VideoBoard, source: string): boolean {
+  return board.clips.every((c, i) => c.source === source && (i === 0 || c.inMs >= board.clips[i - 1]!.outMs))
+}
+
+// union merges ranges that overlap or touch, in order.
+export function union(ranges: Range[]): Range[] {
+  const sorted = [...ranges].sort((a, b) => a.startMs - b.startMs)
+  const out: Range[] = []
+  for (const r of sorted) {
+    const last = out[out.length - 1]
+    if (last && r.startMs <= last.endMs) last.endMs = Math.max(last.endMs, r.endMs)
+    else out.push({ ...r })
+  }
+  return out
+}
+
+// wordsRange is the part of a recording to cut, or restore, for words
+// first..last of its transcript: the words, and up to WORD_PAD_MS of the
+// pause on either side, never more than half of it, so the neighbouring words
+// stay whole.
+export function wordsRange(words: Word[], first: number, last: number, durationMs: number): { inMs: number; outMs: number } {
+  const a = words[first]
+  const b = words[last]
+  if (!a || !b || last < first) throw new Error("no such words")
+  const before = first > 0 ? words[first - 1]!.endMs : 0
+  const after = last + 1 < words.length ? words[last + 1]!.startMs : durationMs
+  const lead = Math.min(WORD_PAD_MS, Math.max(0, a.startMs - before) / 2)
+  const tail = Math.min(WORD_PAD_MS, Math.max(0, after - b.endMs) / 2)
+  return { inMs: Math.max(0, Math.round(a.startMs - lead)), outMs: Math.min(durationMs, Math.round(b.endMs + tail)) }
+}
+
+// A place on a board's timeline: which clip, and where in its source.
+export interface Position {
+  clip: number // index into the board's clips; clips.length at the very end
+  boardMs: number
+  sourceMs: number
+}
+
+// clipStarts is where each clip starts on the board, plus where the last ends.
+export function clipStarts(clips: Clip[]): number[] {
+  const starts = [0]
+  for (const c of clips) starts.push(starts[starts.length - 1]! + (c.outMs - c.inMs))
+  return starts
+}
+
+// atBoardTime finds what plays at boardMs. Past the end it's the end.
+export function atBoardTime(clips: Clip[], boardMs: number): Position {
+  const starts = clipStarts(clips)
+  const total = starts[starts.length - 1]!
+  const t = Math.min(Math.max(0, boardMs), total)
+  for (let i = 0; i < clips.length; i++) {
+    if (t < starts[i + 1]! || i === clips.length - 1) {
+      const c = clips[i]!
+      return { clip: i, boardMs: t, sourceMs: c.inMs + Math.min(t - starts[i]!, c.outMs - c.inMs) }
+    }
+  }
+  return { clip: 0, boardMs: 0, sourceMs: 0 }
+}
+
+// atSourceTime finds where a moment of a source plays on the board: there,
+// if it isn't cut; else the next moment that plays; else the end.
+export function atSourceTime(clips: Clip[], source: string, sourceMs: number): Position {
+  const starts = clipStarts(clips)
+  let next: Position | null = null
+  for (let i = 0; i < clips.length; i++) {
+    const c = clips[i]!
+    if (c.source !== source) continue
+    if (sourceMs >= c.inMs && sourceMs < c.outMs) return { clip: i, boardMs: starts[i]! + (sourceMs - c.inMs), sourceMs }
+    if (c.inMs >= sourceMs && (!next || c.inMs < next.sourceMs)) next = { clip: i, boardMs: starts[i]!, sourceMs: c.inMs }
+  }
+  if (next) return next
+  const last = clips[clips.length - 1]
+  return { clip: Math.max(0, clips.length - 1), boardMs: starts[starts.length - 1]!, sourceMs: last ? last.outMs : 0 }
+}
+
+// plays says whether a moment of a source is on the board.
+export function plays(clips: Clip[], source: string, sourceMs: number): boolean {
+  return clips.some((c) => c.source === source && sourceMs >= c.inMs && sourceMs < c.outMs)
+}

@@ -1,6 +1,9 @@
 import { Frame, Hand, MessageCircle, MousePointer, Type, type LucideIcon } from "lucide-react"
+import { useEffect, useRef } from "react"
+import { boardDurationMs, type Clip } from "../shared/project"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
+import { CutPlayer } from "./player"
 import { stem, type Board } from "./types"
 
 interface CanvasProps {
@@ -8,13 +11,13 @@ interface CanvasProps {
   selected: string | null
   onSelect: (id: string) => void
   onOpen?: () => void
-  onVideo: (id: string, el: HTMLVideoElement | null) => void
+  onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
 
 // The canvas: every board in the project, side by side. Pan, zoom and the
 // other tools come later; for now boards flow left to right.
-export function CanvasView({ boards, selected, onSelect, onOpen, onVideo, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, selected, onSelect, onOpen, onPlayer, onPlaybackError }: CanvasProps) {
   return (
     <section aria-label="Canvas" className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
       <div className="absolute inset-0 overflow-auto">
@@ -23,7 +26,7 @@ export function CanvasView({ boards, selected, onSelect, onOpen, onVideo, onPlay
         ) : (
           <div className="flex flex-wrap items-start gap-x-10 gap-y-12 py-[30px] pr-10 pl-[84px]">
             {boards.map((b) => (
-              <VideoBoard key={b.id} board={b} selected={b.id === selected} onSelect={() => onSelect(b.id)} onVideo={(el) => onVideo(b.id, el)} onPlaybackError={() => onPlaybackError(b.id)} />
+              <VideoBoard key={b.id} board={b} selected={b.id === selected} onSelect={() => onSelect(b.id)} onPlayer={(p) => onPlayer(b.id, p)} onPlaybackError={() => onPlaybackError(b.id)} />
             ))}
           </div>
         )}
@@ -82,29 +85,33 @@ interface BoardProps {
   board: Board
   selected: boolean
   onSelect: () => void
-  onVideo: (el: HTMLVideoElement | null) => void
+  onPlayer: (player: CutPlayer | null) => void
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, selected, onSelect, onVideo, onPlaybackError }: BoardProps) {
+function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: BoardProps) {
   const w = board.info?.width || 16
   const h = board.info?.height || 9
   const size = h > w ? { height: 300, aspectRatio: `${w} / ${h}` } : { width: 480, aspectRatio: `${w} / ${h}` }
   const state = board.importing ? "running" : board.index ? "done" : board.importError ? "failed" : "none"
+  const duration = board.cut ? boardDurationMs(board.cut) : board.info?.durationMs
   let meta = board.error && !board.info ? "can't read" : "reading…"
-  if (board.info) meta = `${aspectLabel(w, h)} · ${formatTimecode(board.info.durationMs)[0]}`
+  if (duration !== undefined) meta = `${aspectLabel(w, h)} · ${formatTimecode(duration)[0]}`
+  if (board.cut && board.info && duration! < board.info.durationMs - 50) meta += ` of ${formatTimecode(board.info.durationMs)[0]}`
   if (board.index) meta += ` · ${board.index.shots.length} ${board.index.shots.length === 1 ? "shot" : "shots"}`
   if (board.importing) meta = `importing · ${board.importing.step} · ${Math.round(board.importing.overall * 100)}%`
+  if (board.exporting !== undefined) meta = `exporting · ${Math.round(board.exporting * 100)}%`
   if (board.importError) meta += " · not imported"
+  const progress = board.importing ? { what: "Importing", at: board.importing.overall } : board.exporting !== undefined ? { what: "Exporting", at: board.exporting } : null
   return (
-    <div data-board data-import={state} className="flex flex-col gap-2" style={{ width: size.width }}>
+    <div data-board data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
       <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
-        <span className={selected ? "text-sulfur" : "text-fg2"}>{stem(board.video.name)}</span>
+        <span className={selected ? "text-sulfur" : "text-fg2"}>{board.cut?.name ?? stem(board.video.name)}</span>
         <span className={board.importError ? "text-lava" : "text-fg3"}>{meta}</span>
       </div>
-      {board.importing && (
-        <div role="progressbar" aria-label={`Importing ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(board.importing.overall * 100)} className="-mt-1 h-[2px] overflow-hidden rounded-full bg-line">
-          <div className="h-full bg-sulfur transition-[width] duration-300" style={{ width: `${board.importing.overall * 100}%` }} />
+      {progress && (
+        <div role="progressbar" aria-label={`${progress.what} ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.at * 100)} className="-mt-1 h-[2px] overflow-hidden rounded-full bg-line">
+          <div className="h-full bg-sulfur transition-[width] duration-300" style={{ width: `${progress.at * 100}%` }} />
         </div>
       )}
       <button
@@ -115,9 +122,42 @@ function VideoBoard({ board, selected, onSelect, onVideo, onPlaybackError }: Boa
         style={size}
         className={`relative overflow-hidden rounded-[3px] bg-black ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
       >
-        <video ref={onVideo} src={board.index?.proxy ?? board.video.url} preload="metadata" playsInline onError={onPlaybackError} className="size-full object-contain" />
+        <Stage src={board.index?.proxy ?? board.video.url} clips={board.cut?.clips ?? null} onPlayer={onPlayer} onPlaybackError={onPlaybackError} />
+        {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center font-mono text-[11px] text-fg3">everything is cut</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left font-mono text-[11px] text-lava">{board.error}</span>}
       </button>
     </div>
+  )
+}
+
+// Stage plays a board's cut: two video elements of the same file, which the
+// player switches between at each cut.
+function Stage({ src, clips, onPlayer, onPlaybackError }: { src: string; clips: Clip[] | null; onPlayer: (p: CutPlayer | null) => void; onPlaybackError: () => void }) {
+  const a = useRef<HTMLVideoElement | null>(null)
+  const b = useRef<HTMLVideoElement | null>(null)
+  const player = useRef<CutPlayer | null>(null)
+  const report = useRef(onPlayer)
+  report.current = onPlayer
+
+  useEffect(() => {
+    const p = new CutPlayer(a.current!, b.current!)
+    player.current = p
+    report.current(p)
+    return () => {
+      p.dispose()
+      player.current = null
+      report.current(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    player.current?.setClips(clips)
+  }, [clips])
+
+  return (
+    <>
+      <video ref={a} src={src} preload="auto" playsInline onError={onPlaybackError} className="absolute inset-0 size-full object-contain" />
+      <video ref={b} src={src} preload="auto" playsInline className="absolute inset-0 size-full object-contain" />
+    </>
   )
 }

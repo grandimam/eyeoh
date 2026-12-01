@@ -1,23 +1,28 @@
 // The app: the chat on the left, the canvas of boards on the right, and the
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { ImportedVideo, OpenedVideo } from "../shared/ipc"
+import { plays, wordsRange } from "../shared/edit"
+import type { EditResult, OpenedVideo } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
+import { boardDurationMs } from "../shared/project"
 import { CanvasView } from "./CanvasView"
 import { Chat } from "./Chat"
 import { Dock } from "./Dock"
-import { formatTimecode } from "./format"
-import { TopBar } from "./TopBar"
-import { stem, type Board, type Clock, type LogEntry } from "./types"
+import { formatBytes, formatDelta, formatTimecode } from "./format"
+import type { CutPlayer } from "./player"
+import { quote } from "./script"
+import { TopBar, type ExportState } from "./TopBar"
+import { selectedRange, stem, type Board, type Clock, type LogEntry, type WordSelection } from "./types"
 
 export function App() {
   const bridge = window.eyeoh
   const [boards, setBoards] = useState<Board[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  const [selection, setSelection] = useState<WordSelection | null>(null)
   const [log, setLog] = useState<LogEntry[]>([])
-  const [clock, setClock] = useState<Clock>({ ms: 0, playing: false })
-  const [project, setProject] = useState<ImportedVideo["project"] | null>(null)
-  const videos = useRef(new Map<string, HTMLVideoElement>())
+  const [clock, setClock] = useState<Clock>({ ms: 0, sourceMs: 0, playing: false, durationMs: 0 })
+  const [project, setProject] = useState<{ name: string; displayDir: string } | null>(null)
+  const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
 
@@ -38,7 +43,7 @@ export function App() {
       try {
         const r = await bridge.importVideo(video.path)
         setProject(r.project)
-        update(id, { index: r.index, importing: undefined, error: undefined, importError: undefined })
+        update(id, { index: r.index, sourceId: r.sourceId, cut: r.board, importing: undefined, error: undefined, importError: undefined })
         note({ who: "eyeoh", text: `Imported ${video.name}.`, detail: summary(r.index) })
         if (r.index.transcript === "unavailable") note({ who: "eyeoh", text: "No transcript for it yet.", detail: r.index.transcriptNote })
       } catch (e) {
@@ -92,26 +97,29 @@ export function App() {
     return bridge.onVideoOpened((v) => void add(v))
   }, [bridge, add])
 
-  // Import progress, for boards still importing.
+  // Import and export progress.
   useEffect(() => {
     if (!bridge) return
-    return bridge.onImportProgress(({ path, progress }) => setBoards((bs) => bs.map((b) => (b.id === path && !b.index ? { ...b, importing: progress } : b))))
+    const stopImport = bridge.onImportProgress(({ path, progress }) => setBoards((bs) => bs.map((b) => (b.id === path && !b.index ? { ...b, importing: progress } : b))))
+    const stopExport = bridge.onExportProgress(({ boardId, overall }) => setBoards((bs) => bs.map((b) => (b.cut?.id === boardId && b.exporting !== undefined ? { ...b, exporting: overall } : b))))
+    return () => {
+      stopImport()
+      stopExport()
+    }
   }, [bridge])
 
-  // The clock follows the selected board's video, a tenth of a second at a time.
+  // The clock follows the selected board's player.
   useEffect(() => {
     if (!selected) return
     let frame = 0
     let last = ""
     const tick = () => {
-      const v = videos.current.get(selected)
-      if (v) {
-        const ms = Math.round(v.currentTime * 1000)
-        const playing = !v.paused && !v.ended
-        const key = `${Math.floor(ms / 100)}${playing}`
+      const s = players.current.get(selected)?.state()
+      if (s) {
+        const key = `${Math.floor(s.boardMs / 100)} ${Math.floor(s.sourceMs / 100)} ${s.playing} ${s.durationMs}`
         if (key !== last) {
           last = key
-          setClock({ ms, playing })
+          setClock({ ms: s.boardMs, sourceMs: s.sourceMs, playing: s.playing, durationMs: s.durationMs })
         }
       }
       frame = requestAnimationFrame(tick)
@@ -120,51 +128,123 @@ export function App() {
     return () => cancelAnimationFrame(frame)
   }, [selected])
 
-  const pauseAll = () => videos.current.forEach((v) => v.pause())
+  const pauseAll = () => players.current.forEach((p) => p.pause())
 
   const select = useCallback(
     (id: string) => {
-      if (id !== selected) pauseAll()
+      if (id !== selected) {
+        pauseAll()
+        setSelection(null)
+      }
       setSelected(id)
     },
     [selected],
   )
 
   const toggle = useCallback(() => {
-    const v = selected ? videos.current.get(selected) : undefined
-    if (!v) return
-    if (v.paused || v.ended) {
+    const p = selected ? players.current.get(selected) : undefined
+    if (!p) return
+    if (p.state().playing) p.pause()
+    else {
       pauseAll()
-      void v.play().catch(() => {})
-    } else {
-      v.pause()
+      p.play()
     }
   }, [selected])
 
-  const seek = useCallback(
-    (ms: number) => {
-      const v = selected ? videos.current.get(selected) : undefined
-      if (v) v.currentTime = ms / 1000
+  const seek = useCallback((ms: number) => (selected ? players.current.get(selected)?.seek(ms) : undefined), [selected])
+  const seekSource = useCallback((ms: number) => (selected ? players.current.get(selected)?.seekSource(ms) : undefined), [selected])
+
+  const sel = boards.find((b) => b.id === selected) ?? null
+
+  // applied shows an edit, an undo or a redo on the board it changed.
+  const applied = useCallback((r: EditResult) => {
+    setBoards((bs) => bs.map((b) => (b.cut?.id === r.board.id ? { ...b, cut: r.board } : b)))
+  }, [])
+
+  // editWords cuts the selected words, or restores them.
+  const editWords = useCallback(
+    async (kind: "cut" | "restore") => {
+      if (!bridge || !sel?.cut || !sel.index || !sel.sourceId || !selection) return
+      const [from, to] = selectedRange(selection)
+      const words = sel.index.words
+      const { inMs, outMs } = wordsRange(words, from, to, sel.index.durationMs)
+      const said = quote(words.slice(from, to + 1))
+      const before = boardDurationMs(sel.cut)
+      try {
+        const r = await bridge.edit(sel.cut.id, { kind, source: sel.sourceId, inMs, outMs }, `${kind} “${said}”`)
+        setSelection(null)
+        if (!r.changed) return
+        applied(r)
+        const after = boardDurationMs(r.board)
+        note({ who: "you", text: `${kind === "cut" ? "Cut" : "Restored"} “${said}”.`, detail: `${formatDelta(after - before)} · now ${formatTimecode(after).join("")}` })
+      } catch (e) {
+        note({ who: "eyeoh", text: `Couldn't ${kind} that.`, detail: cleanError(e), problem: true })
+      }
     },
-    [selected],
+    [bridge, sel, selection, applied, note],
   )
 
-  // Space plays and pauses, except while typing.
+  const history = useCallback(
+    async (which: "undo" | "redo") => {
+      if (!bridge) return
+      try {
+        const r = await (which === "undo" ? bridge.undo() : bridge.redo())
+        if (!r) return
+        applied(r)
+        setSelection(null)
+        note({ who: "you", text: `${which === "undo" ? "Undid" : "Redid"} ${r.label}.`, detail: `now ${formatTimecode(boardDurationMs(r.board)).join("")}` })
+      } catch (e) {
+        note({ who: "eyeoh", text: `Couldn't ${which}.`, detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, applied, note],
+  )
+
+  const exportBoard = useCallback(async () => {
+    if (!bridge || !sel?.cut || sel.exporting !== undefined) return
+    const { id, cut } = sel
+    update(id, { exporting: 0 })
+    try {
+      const r = await bridge.exportBoard(cut.id)
+      note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${formatTimecode(r.durationMs).join("")} · ${cut.output.width}×${cut.output.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
+    } catch (e) {
+      note({ who: "eyeoh", text: `Couldn't export ${cut.name}.`, detail: cleanError(e), problem: true })
+    } finally {
+      update(id, { exporting: undefined })
+    }
+  }, [bridge, sel, update, note])
+
+  // The keyboard, except while typing: space plays and pauses, ⌫ cuts or
+  // restores the selected words, ⌘Z undoes, ⇧⌘Z redoes, esc lets go.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.repeat) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable)) return
-      e.preventDefault()
-      toggle()
+      const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
+      if (e.code === "Space" && !mod) {
+        e.preventDefault()
+        if (!e.repeat) toggle()
+      } else if (mod && (key === "z" || key === "y")) {
+        e.preventDefault()
+        void history(key === "y" || e.shiftKey ? "redo" : "undo")
+      } else if ((e.key === "Backspace" || e.key === "Delete") && selection && sel?.cut && sel.index) {
+        e.preventDefault()
+        const [from, to] = selectedRange(selection)
+        const clips = sel.cut.clips
+        const anyKept = sel.index.words.slice(from, to + 1).some((w) => plays(clips, sel.sourceId ?? "", (w.startMs + w.endMs) / 2))
+        void editWords(anyKept ? "cut" : "restore")
+      } else if (e.key === "Escape") {
+        setSelection(null)
+      }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggle])
+  }, [toggle, history, editWords, selection, sel])
 
-  const registerVideo = useCallback((id: string, el: HTMLVideoElement | null) => {
-    if (el) videos.current.set(id, el)
-    else videos.current.delete(id)
+  const registerPlayer = useCallback((id: string, p: CutPlayer | null) => {
+    if (p) players.current.set(id, p)
+    else players.current.delete(id)
   }, [])
 
   // A file the player can't open (ProRes, say) plays once its working copy is ready.
@@ -173,16 +253,38 @@ export function App() {
     [],
   )
 
-  const sel = boards.find((b) => b.id === selected) ?? null
   const onOpen = bridge ? () => void open() : undefined
+  let exportState: ExportState = { why: "open a recording first" }
+  if (sel && !sel.cut) exportState = { why: sel.importError || sel.error ? "this recording didn't import" : "still importing" }
+  else if (sel?.cut && sel.cut.clips.length === 0) exportState = { why: "every part is cut" }
+  else if (sel?.cut && sel.exporting !== undefined) exportState = { progress: sel.exporting }
+  else if (sel?.cut) exportState = { ready: true }
   return (
     <div className="flex h-full flex-col">
-      <TopBar title={project?.name ?? (sel ? stem(sel.video.name) : "eyeoh")} place={project ? `saved · ${project.displayDir}` : "not saved yet"} onOpen={onOpen} />
+      <TopBar
+        title={project?.name ?? (sel ? stem(sel.video.name) : "eyeoh")}
+        place={project ? `saved · ${project.displayDir}` : "not saved yet"}
+        onOpen={onOpen}
+        exportState={exportState}
+        onExport={() => void exportBoard()}
+      />
       <div className="flex min-h-0 flex-1">
-        <Chat log={log} selection={sel ? `${stem(sel.video.name)} @ ${formatTimecode(clock.ms)[0]}` : null} />
+        <Chat log={log} selection={sel ? `${stem(sel.video.name)} @ ${formatTimecode(clock.ms)[0]}` : null} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
         <main className="flex min-w-0 flex-1 flex-col">
-          <CanvasView boards={boards} selected={selected} onSelect={select} onOpen={onOpen} onVideo={registerVideo} onPlaybackError={playbackError} />
-          {sel && <Dock board={sel} clock={clock} onToggle={toggle} onSeek={seek} />}
+          <CanvasView boards={boards} selected={selected} onSelect={select} onOpen={onOpen} onPlayer={registerPlayer} onPlaybackError={playbackError} />
+          {sel && (
+            <Dock
+              board={sel}
+              clock={clock}
+              selection={selection}
+              undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
+              onSelect={setSelection}
+              onEdit={(kind) => void editWords(kind)}
+              onToggle={toggle}
+              onSeek={seek}
+              onSeekSource={seekSource}
+            />
+          )}
         </main>
       </div>
     </div>

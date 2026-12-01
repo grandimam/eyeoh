@@ -50,6 +50,7 @@ export const Output = z.object({
   height: z.number().int().positive().max(7680),
   fps: z.number().positive().max(240),
 })
+export type Output = z.infer<typeof Output>
 
 export const Captions = z.object({
   enabled: z.boolean(),
@@ -61,6 +62,7 @@ export const Audio = z.object({
   loudnessLufs: z.number().min(-70).max(0).nullable(), // null: leave loudness as it is
   crossfadeMs: z.number().int().min(0).max(1000), // at every cut, so cuts don't pop
 })
+export type Audio = z.infer<typeof Audio>
 
 // A video board: one cut of the project, like the 16:9 launch cut or a 9:16
 // teaser. Design boards (thumbnails, end cards) join with milestone 4.
