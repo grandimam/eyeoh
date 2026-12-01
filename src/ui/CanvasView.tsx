@@ -1,8 +1,8 @@
 import { Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Page } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Page } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
@@ -23,8 +23,11 @@ interface CanvasProps {
   onPageAction: (what: "new" | "rename" | "remove" | "move", a?: string, b?: string) => void
   designExport: { id: string; at: number } | null
   selected: string | null
+  inside: boolean // inside the selected design, at its layers
   onSelect: (id: string) => void
+  onEnter: (id: string) => void // a double-click on a design: go inside
   onDeselect: () => void // a click on empty canvas
+  onMoveBoard: (boardId: string, x: number, y: number) => Promise<void>
   onOpen?: () => void
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void // of the selected video board
@@ -37,33 +40,263 @@ interface CanvasProps {
   onDesignChange: (boardId: string, change: { html?: string; css?: string }, label: string) => void
   onDesignEditor: (editor: DesignEditor | null) => void
   onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
-  onDropFiles?: (files: File[]) => void // on the canvas, not on a design
+  onDropFiles?: (files: File[], at?: At) => void // on the canvas, not inside a design; at, where
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
 
-// The canvas: every board on the page, side by side. A selected design
-// grows to fit the space the layers and the inspector leave it.
-export type Tool = "select" | "zoom" | "text" | "shape"
+// The canvas: a page's boards, each where it was put, on a surface that pans
+// and zooms, as in Figma. A click selects a whole board (drag it to move
+// it); a double-click goes inside a design to work on its layers.
+export type Tool = "select" | "hand" | "zoom" | "text" | "shape"
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
+// View: where the canvas's origin is on screen, and the zoom.
+type View = { x: number; y: number; k: number }
+
+// Item: a board as the canvas places it. id is what selects it (a video's
+// board in the window, a design's id); boardId the project's, to move it.
+interface Item {
+  id: string
+  boardId: string | null
+  kind: "video" | "design"
+  at: At
+  width: number
+  height: number
+}
+
+const MIN_ZOOM = 0.02
+const MAX_ZOOM = 4
+const zoomIn = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k))
+
+// The room the panels leave the boards, for fitting them: clear of the tools
+// (and the layers, with a design selected) on the left, the inspector on the
+// right, the page pill above and the ask bar below.
+const DESIGN_LEFT = 60 + LAYERS_WIDTH + 28
+const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
+
+type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
+
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
-  const scroller = useRef<HTMLDivElement | null>(null)
+  const viewport = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    const el = scroller.current
+    const el = viewport.current
     if (!el) return
     const ro = new ResizeObserver(() => setArea({ width: el.clientWidth, height: el.clientHeight }))
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  // A view for each page, kept while the window is open.
+  const [views, setViews] = useState<Record<string, View>>({})
+  const pageKey = page ?? "-"
+  const view = views[pageKey] ?? null
+  const setView = useCallback((next: View | ((v: View) => View)) => setViews((vs) => ({ ...vs, [pageKey]: typeof next === "function" ? next(vs[pageKey] ?? { x: 0, y: 0, k: 1 }) : next })), [pageKey])
+  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
+  const [panning, setPanning] = useState(false)
+
   const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
   const selectedDesign = designs.find((d) => d.id === selected) ?? null
   const movable = selectedVideo ? { id: selectedVideo.id, name: selectedVideo.name } : selectedDesign ? { id: selectedDesign.id, name: selectedDesign.name } : null
-  // The room a selected design has: between the layers and the inspector,
-  // below the page pill and above the ask bar.
-  const pad = selectedDesign ? { left: DESIGN_LEFT, right: DESIGN_RIGHT } : { left: 84, right: 40 }
-  const fit = selectedDesign && area.width > 0 ? fitScale(selectedDesign, area.width - pad.left - pad.right, area.height - 64 - 120 - 22) : null
+
+  // Every board, placed: where it was put, or (a video still importing, say)
+  // the next free spot.
+  const items = useMemo<Item[]>(() => {
+    const all = [
+      ...boards.map((b) => ({ id: b.id, boardId: b.cut?.id ?? null, kind: "video" as const, at: b.cut?.at, width: b.cut?.output.width || b.info?.width || 1920, height: b.cut?.output.height || b.info?.height || 1080 })),
+      ...designs.map((d) => ({ id: d.id, boardId: d.id, kind: "design" as const, at: d.at, width: d.width, height: d.height })),
+    ]
+    const placed = all.flatMap((i) => (i.at ? [{ at: i.at, width: i.width, height: i.height }] : []))
+    return all.map((i) => {
+      if (i.at) return { ...i, at: i.at }
+      const at = freeSpot(placed, i.width, i.height)
+      placed.push({ at, width: i.width, height: i.height })
+      return { ...i, at }
+    })
+  }, [boards, designs])
+  const live = useRef({ items, view, selected })
+  live.current = { items, view, selected }
+
+  const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 64, bottom: 110 }
+  const room = { width: Math.max(80, area.width - inset.left - inset.right), height: Math.max(80, area.height - inset.top - inset.bottom) }
+
+  // fitTo zooms and pans so boards fill the room, no closer than cap.
+  const fitTo = useCallback(
+    (list: Item[], cap: number) => {
+      if (list.length === 0 || area.width === 0) return
+      const x0 = Math.min(...list.map((i) => i.at.x))
+      const y0 = Math.min(...list.map((i) => i.at.y))
+      const x1 = Math.max(...list.map((i) => i.at.x + i.width))
+      const y1 = Math.max(...list.map((i) => i.at.y + i.height))
+      const k = zoomIn(Math.min(room.width / (x1 - x0), room.height / (y1 - y0), cap))
+      setView({ k, x: inset.left + (room.width - (x1 - x0) * k) / 2 - x0 * k, y: inset.top + (room.height - (y1 - y0) * k) / 2 - y0 * k })
+    },
+    [area.width, room.width, room.height, inset.left, inset.top, setView],
+  )
+
+  // A page seen for the first time fits its boards, before it's painted.
+  useLayoutEffect(() => {
+    if (!view && area.width > 0 && items.length > 0) fitTo(items, 1)
+  }, [view, area.width, items, fitTo])
+
+  // A board that becomes selected while mostly out of sight (one the AI just
+  // made, say) comes into view: panned to if it fits, fitted if it doesn't.
+  // One you can see, you clicked or dragged: the canvas stays put.
+  const shown = useRef<string | null>(null)
+  useEffect(() => {
+    if (!selected) return void (shown.current = null)
+    const it = items.find((i) => i.id === selected)
+    if (!it || !view || shown.current === selected) return
+    shown.current = selected
+    const sx = view.x + it.at.x * view.k
+    const sy = view.y + it.at.y * view.k
+    const sw = it.width * view.k
+    const sh = it.height * view.k
+    const seen = (Math.max(0, Math.min(sx + sw, area.width) - Math.max(sx, 0)) * Math.max(0, Math.min(sy + sh, area.height) - Math.max(sy, 0))) / Math.max(1, sw * sh)
+    if (seen >= 0.4) return
+    if (sw <= room.width && sh <= room.height) setView({ k: view.k, x: inset.left + (room.width - sw) / 2 - it.at.x * view.k, y: inset.top + (room.height - sh) / 2 - it.at.y * view.k })
+    else fitTo([it], 2)
+  }, [selected, items, view, area, inset.left, inset.right, inset.top, inset.bottom, room.width, room.height, fitTo, setView])
+
+  // Going inside a design brings it close, to work on.
+  useEffect(() => {
+    if (!inside || !selected) return
+    const it = live.current.items.find((i) => i.id === selected)
+    if (it) fitTo([it], 2)
+    // Only on going inside, not as the room changes after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inside, selected])
+
+  // zoomBy zooms by a factor around a point of the viewport (its centre if
+  // none).
+  const zoomBy = useCallback(
+    (f: number, at?: { x: number; y: number }) => {
+      const el = viewport.current
+      if (!el) return
+      const px = at?.x ?? el.clientWidth / 2
+      const py = at?.y ?? el.clientHeight / 2
+      setView((v) => {
+        const k = zoomIn(v.k * f)
+        return { k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) }
+      })
+    },
+    [setView],
+  )
+
+  // Two fingers pan; a pinch, or ⌘ and the wheel, zooms where the pointer is.
+  const wheelBy = useCallback(
+    (e: WheelLike) => {
+      const el = viewport.current
+      if (!el) return
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1
+      if (e.ctrlKey || e.metaKey) {
+        const r = el.getBoundingClientRect()
+        zoomBy(Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0025)), { x: e.clientX - r.left, y: e.clientY - r.top })
+      } else {
+        setView((v) => ({ ...v, x: v.x - e.deltaX * unit, y: v.y - e.deltaY * unit }))
+      }
+    },
+    [zoomBy, setView],
+  )
+  useEffect(() => {
+    const el = viewport.current
+    if (!el) return
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      wheelBy(e)
+    }
+    el.addEventListener("wheel", wheel, { passive: false })
+    return () => el.removeEventListener("wheel", wheel)
+  }, [wheelBy])
+
+  // Keys: ⇧1 fits everything, ⇧2 the selection, ⌘0 is 100%, ⌘+ and ⌘−
+  // zoom; H and V pick the hand and select tools.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
+      const mod = e.metaKey || e.ctrlKey
+      const { items: all, selected: sel } = live.current
+      if (e.shiftKey && e.code === "Digit1") {
+        e.preventDefault()
+        fitTo(all, 1)
+      } else if (e.shiftKey && e.code === "Digit2") {
+        e.preventDefault()
+        const it = all.find((i) => i.id === sel)
+        if (it) fitTo([it], 2)
+      } else if (mod && (e.key === "=" || e.key === "+")) {
+        e.preventDefault()
+        zoomBy(1.25)
+      } else if (mod && e.key === "-") {
+        e.preventDefault()
+        zoomBy(1 / 1.25)
+      } else if (mod && e.key === "0") {
+        e.preventDefault()
+        const v = live.current.view
+        if (v) zoomBy(1 / v.k)
+      } else if (!mod && !e.altKey && e.key.toLowerCase() === "h") {
+        onTool("hand")
+      } else if (!mod && !e.altKey && e.key.toLowerCase() === "v") {
+        onTool("select")
+      }
+    }
+    window.addEventListener("keydown", key)
+    return () => window.removeEventListener("keydown", key)
+  }, [fitTo, zoomBy, onTool])
+
+  // Pressing: on empty canvas (or anywhere with the hand) it pans, and a
+  // click there lets go of the selection; on a board it moves the board once
+  // dragged, and a click selects it.
+  const swallowClick = useRef(false)
+  const press = (e: React.PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return
+    const v = live.current.view
+    if (!v) return
+    const target = e.target as HTMLElement
+    const empty = target === e.currentTarget || target.dataset.world !== undefined
+    const itemEl = target.closest<HTMLElement>("[data-item]")
+    const it = itemEl ? live.current.items.find((i) => i.id === itemEl.dataset.item) : undefined
+    const pan = e.button === 1 || tool === "hand" || empty
+    if (!pan && (!it || !it.boardId || tool !== "select")) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let moved = false
+    if (pan) setPanning(true)
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0
+      const dy = ev.clientY - y0
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return
+      moved = true
+      if (pan) setView({ ...v, x: v.x + dx, y: v.y + dy })
+      else setDrag({ id: it!.id, dx: dx / v.k, dy: dy / v.k })
+    }
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      setPanning(false)
+      if (pan) {
+        if (!moved && empty) onDeselect()
+        return
+      }
+      if (!moved) return
+      // The click a drag ends with isn't a click; one that never comes
+      // mustn't eat the next.
+      swallowClick.current = true
+      setTimeout(() => (swallowClick.current = false), 0)
+      if (it!.id !== live.current.selected) onSelect(it!.id)
+      const to = { x: it!.at.x + (ev.clientX - x0) / v.k, y: it!.at.y + (ev.clientY - y0) / v.k }
+      void onMoveBoard(it!.boardId!, to.x, to.y).finally(() => setDrag(null))
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+
+  // Until a page has its view (the next layout effect fits it), boards are
+  // drawn small at the corner rather than not at all: unmounting them would
+  // restart their players.
+  const shownView = view ?? { x: inset.left, y: inset.top, k: 0.2 }
+  const k = shownView.k
   return (
     <section
       aria-label="Canvas"
@@ -80,45 +313,78 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
         setDropping(false)
         if (!onDropFiles || e.dataTransfer.files.length === 0) return
         e.preventDefault()
-        onDropFiles(Array.from(e.dataTransfer.files))
+        const r = viewport.current?.getBoundingClientRect()
+        const v = view ?? { x: 0, y: 0, k: 1 }
+        onDropFiles(Array.from(e.dataTransfer.files), r ? { x: (e.clientX - r.left - v.x) / v.k, y: (e.clientY - r.top - v.y) / v.k } : undefined)
       }}
     >
-      <div ref={scroller} data-canvas-scroll className="absolute inset-0 overflow-auto" onClick={(e) => (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasFlow !== undefined) && onDeselect()}>
-        {boards.length === 0 && designs.length === 0 ? (
+      <div
+        ref={viewport}
+        data-canvas-viewport
+        className={`absolute inset-0 overflow-hidden ${panning ? "cursor-grabbing" : tool === "hand" ? "cursor-grab" : ""}`}
+        onPointerDown={press}
+        onClickCapture={(e) => {
+          if (!swallowClick.current) return
+          swallowClick.current = false
+          e.stopPropagation()
+          e.preventDefault()
+        }}
+        onDoubleClick={(e) => {
+          const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item]")
+          const it = el ? items.find((i) => i.id === el.dataset.item) : undefined
+          if (it?.kind === "design" && tool !== "hand") onEnter(it.id)
+        }}
+      >
+        {items.length === 0 ? (
           <Empty onOpen={onOpen} onNewDesign={onNewDesign} />
         ) : (
-          <div data-canvas-flow className="flex min-h-full flex-wrap content-start items-start justify-center gap-x-10 gap-y-12 pt-[64px] pb-[120px]" style={{ paddingLeft: pad.left, paddingRight: pad.right }}>
-            {boards.map((b) => (
-              <VideoBoard
-                key={b.id}
-                board={b}
-                selected={b.id === selected}
-                tool={tool}
-                onSelect={() => onSelect(b.id)}
-                onReframe={(x, y) => b.cut && onReframe(b.cut.id, x, y)}
-                onZoomAt={(x, y) => b.cut && onZoomAt(b.cut.id, x, y)}
-                onPlayer={(p) => onPlayer(b.id, p)}
-                onPlaybackError={() => onPlaybackError(b.id)}
-              />
-            ))}
-            {designs.map((d) => (
-              <DesignBoardView
-                key={d.id}
-                design={d}
-                selected={d.id === selected}
-                scale={d.id === selected ? fit : null}
-                exporting={designExport?.id === d.id ? designExport.at : undefined}
-                element={d.id === selected ? designElement : null}
-                tool={tool === "text" || tool === "shape" ? tool : "select"}
-                onToolDone={() => onTool("select")}
-                onSelect={() => onSelect(d.id)}
-                onElement={onDesignElement}
-                onChange={(change, label) => onDesignChange(d.id, change, label)}
-                onEditor={onDesignEditor}
-                onDropImage={(file, at) => onDropImage(d.id, file, at)}
-              />
-            ))}
-          </div>
+          (
+            <div data-world className="absolute top-0 left-0" style={{ transform: `translate(${shownView.x}px, ${shownView.y}px)` }}>
+              {items.map((it) => {
+                const dx = drag?.id === it.id ? drag.dx : 0
+                const dy = drag?.id === it.id ? drag.dy : 0
+                const box = { left: (it.at.x + dx) * k, top: (it.at.y + dy) * k, width: it.width * k, height: it.height * k }
+                if (it.kind === "video") {
+                  const b = boards.find((x) => x.id === it.id)!
+                  return (
+                    <VideoBoard
+                      key={it.id}
+                      board={b}
+                      box={box}
+                      selected={b.id === selected}
+                      tool={tool}
+                      onSelect={() => onSelect(b.id)}
+                      onReframe={(x, y) => b.cut && onReframe(b.cut.id, x, y)}
+                      onZoomAt={(x, y) => b.cut && onZoomAt(b.cut.id, x, y)}
+                      onPlayer={(p) => onPlayer(b.id, p)}
+                      onPlaybackError={() => onPlaybackError(b.id)}
+                    />
+                  )
+                }
+                const d = designs.find((x) => x.id === it.id)!
+                return (
+                  <DesignBoardView
+                    key={d.id}
+                    design={d}
+                    box={box}
+                    selected={d.id === selected}
+                    inside={d.id === selected && inside}
+                    exporting={designExport?.id === d.id ? designExport.at : undefined}
+                    element={d.id === selected ? designElement : null}
+                    tool={tool === "text" || tool === "shape" ? tool : "select"}
+                    onToolDone={() => onTool("select")}
+                    onSelect={() => onSelect(d.id)}
+                    onEnter={() => onEnter(d.id)}
+                    onElement={onDesignElement}
+                    onChange={(change, label) => onDesignChange(d.id, change, label)}
+                    onEditor={onDesignEditor}
+                    onDropImage={(file, at) => onDropImage(d.id, file, at)}
+                    onWheel={wheelBy}
+                  />
+                )
+              })}
+            </div>
+          )
         )}
       </div>
       {pages.length > 0 && (
@@ -134,9 +400,17 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
         />
       )}
       <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
-      {fit !== null && (
-        <div data-zoom className="absolute bottom-3 left-3.5 text-[11px] text-fg3">
-          {Math.round(fit * 100)}%
+      {items.length > 0 && (
+        <div className="absolute bottom-3 left-3.5 flex items-center gap-0.5 rounded-md border border-line bg-panel p-0.5 text-[11px] text-fg2">
+          <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={() => zoomBy(1 / 1.25)} className="grid size-6 place-items-center rounded hover:bg-raised hover:text-fg">
+            −
+          </button>
+          <button type="button" data-zoom={k.toFixed(3)} title="Zoom to fit (⇧1)" onClick={() => fitTo(items, 1)} className="h-6 min-w-[44px] rounded px-1 hover:bg-raised hover:text-fg">
+            {Math.round(k * 100)}%
+          </button>
+          <button type="button" aria-label="Zoom in" title="Zoom in (⌘+)" onClick={() => zoomBy(1.25)} className="grid size-6 place-items-center rounded hover:bg-raised hover:text-fg">
+            +
+          </button>
         </div>
       )}
     </section>
@@ -154,8 +428,8 @@ const TOOLS: Array<[string, LucideIcon]> = [
 ]
 
 // The tools the rail's buttons pick, and what each says on hover.
-const TOOL_OF: Record<string, Tool> = { Select: "select", Zoom: "zoom", Text: "text", Shape: "shape" }
-const TOOL_TITLE: Record<string, string> = { Zoom: "Zoom: click the video where it should zoom in", Text: "Text: click a design to add text", Shape: "Shape: drag on a design to draw a rectangle" }
+const TOOL_OF: Record<string, Tool> = { Select: "select", Hand: "hand", Zoom: "zoom", Text: "text", Shape: "shape" }
+const TOOL_TITLE: Record<string, string> = { Select: "Select (V): click a board, double-click a design to go inside", Hand: "Hand (H): drag to move around the canvas", Zoom: "Zoom: click the video where it should zoom in", Text: "Text: click a design to add text", Shape: "Shape: drag on a design to draw a rectangle" }
 
 // SIZE_LABELS name the sizes in the New board menu.
 const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }
@@ -307,8 +581,12 @@ function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (si
   )
 }
 
+// Box: where a board is on screen, inside the canvas's world.
+type Box = { left: number; top: number; width: number; height: number }
+
 interface BoardProps {
   board: Board
+  box: Box
   selected: boolean
   tool: Tool
   onSelect: () => void
@@ -318,14 +596,11 @@ interface BoardProps {
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
+function VideoBoard({ board, box, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
   const h = board.cut?.output.height || board.info?.height || 9
-  // An explicit width and height: the column would stretch a frame sized by
-  // aspect-ratio to the width of its label.
-  const size = h > w ? { width: Math.round((300 * w) / h), height: 300 } : { width: 480, height: Math.round((480 * h) / w) }
   const state = board.importing ? "running" : board.index ? "done" : board.importError ? "failed" : "none"
   const duration = board.cut ? boardDurationMs(board.cut) : board.info?.durationMs
   let meta = board.error && !board.info ? "can't read" : "reading…"
@@ -338,29 +613,30 @@ function VideoBoard({ board, selected, tool, onSelect, onReframe, onZoomAt, onPl
   const progress = board.importing ? { what: "Importing", at: board.importing.overall } : board.exporting !== undefined ? { what: "Exporting", at: board.exporting } : null
   const words = board.index?.transcript === "done" ? board.index.words : null
   const captions = useMemo(() => (board.cut?.captions.enabled && words && board.sourceId ? captionLines(words, board.cut.clips, board.sourceId) : null), [board.cut, words, board.sourceId])
-  const ref = useInView(selected)
   const cut = board.cut
   const camera = useMemo<CameraSetup | null>(
     () => (cut && board.info ? { framing: cut.framing, zooms: cut.zooms, source: { width: board.info.width, height: board.info.height }, output: { width: cut.output.width, height: cut.output.height } } : null),
     [cut, board.info],
   )
   return (
-    <div ref={ref} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
-      <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap" title={meta}>
-        <span className={`flex-none font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{board.cut?.name ?? stem(board.video.name)}</span>
-        <span className={`min-w-0 truncate ${board.importError ? "text-lava" : "text-fg3"}`}>{meta}</span>
-      </div>
-      {progress && (
-        <div role="progressbar" aria-label={`${progress.what} ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.at * 100)} className="-mt-1 h-[2px] overflow-hidden rounded-full bg-line">
-          <div className="h-full bg-sulfur transition-[width] duration-300" style={{ width: `${progress.at * 100}%` }} />
+    <div data-item={board.id} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
+      <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] flex-col gap-1">
+        <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap" title={meta}>
+          <span className={`flex-none font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{board.cut?.name ?? stem(board.video.name)}</span>
+          <span className={`min-w-0 truncate ${board.importError ? "text-lava" : "text-fg3"}`}>{meta}</span>
         </div>
-      )}
+        {progress && (
+          <div role="progressbar" aria-label={`${progress.what} ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.at * 100)} className="h-[2px] overflow-hidden rounded-full bg-line">
+            <div className="h-full bg-sulfur transition-[width] duration-300" style={{ width: `${progress.at * 100}%` }} />
+          </div>
+        )}
+      </div>
       <button
         type="button"
         aria-label={`Select ${board.video.name}`}
         aria-pressed={selected}
         onClick={onSelect}
-        style={size}
+        style={{ width: box.width, height: box.height }}
         className={`relative overflow-hidden rounded-[3px] bg-black ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
       >
         <Stage
@@ -478,6 +754,9 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
       ? {}
       : {
           onPointerDown: (e: React.PointerEvent) => {
+            // The stage's own: dragging the crop, or a zoom's click, doesn't
+            // move the board.
+            e.stopPropagation()
             if (interaction !== "reframe" || !setup.current) return
             e.currentTarget.setPointerCapture(e.pointerId)
             dragging.current = { x0: e.clientX, y0: e.clientY, from: setup.current.framing, framing: setup.current.framing, moved: false }
@@ -623,72 +902,57 @@ function LayerFrames({ layers, output, player }: { layers: Layer[]; output: Outp
   )
 }
 
-// Where a selected design's room starts and ends: clear of the tools and
-// layers on the left, and of the inspector on the right.
-const DESIGN_LEFT = 60 + LAYERS_WIDTH + 28
-const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
-
-// fitScale is the scale that fits a design in a box: never past 2× (a small
-// design shouldn't blur), and never below a sliver.
-function fitScale(d: DesignBoard, width: number, height: number): number {
-  return Math.max(0.05, Math.min(2, width / d.width, height / d.height))
-}
-
 interface DesignBoardProps {
   design: DesignBoard
+  box: Box
   selected: boolean
-  scale: number | null // when selected: fitted to the canvas
+  inside: boolean // gone inside: its layers can be picked and moved
   exporting: number | undefined
   element: string | null
   tool: DesignTool
   onToolDone: () => void
   onSelect: () => void
+  onEnter: () => void
   onElement: (path: string | null) => void
   onChange: (change: { html?: string; css?: string }, label: string) => void
   onEditor: (editor: DesignEditor | null) => void
   onDropImage: (file: File, at: { x: number; y: number }) => void
+  onWheel: (e: WheelLike) => void
 }
 
-// DesignBoardView is a design board on the canvas, drawn as export draws it,
-// and edited by hand once it's selected.
-function DesignBoardView({ design, selected, scale, exporting, element, tool, onToolDone, onSelect, onElement, onChange, onEditor, onDropImage }: DesignBoardProps) {
-  // Fitted to the canvas when selected, for working on it; a thumbnail's
-  // size otherwise.
-  const width = scale !== null ? Math.round(design.width * scale) : design.width >= design.height ? 480 : Math.round((300 * design.width) / design.height)
-  const height = Math.round((width * design.height) / design.width)
-  const ref = useInView(selected)
+// DesignBoardView is a design board on the canvas, drawn as export draws it.
+// Selected, it's one thing to move; inside it, its layers are edited by
+// hand. The Text and Shape tools go straight inside.
+function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onElement, onChange, onEditor, onDropImage, onWheel }: DesignBoardProps) {
+  const direct = tool === "text" || tool === "shape"
   return (
-    <div ref={ref} data-design={design.id} data-export={exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width }}>
-      <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap">
+    <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
+      <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
         <span className={`min-w-0 truncate font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{design.name}</span>
-        <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `design · ${design.width}×${design.height}`}</span>
+        <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `${design.width}×${design.height}`}</span>
       </div>
       <div
         role="button"
-        tabIndex={selected ? -1 : 0}
+        tabIndex={inside ? -1 : 0}
         aria-label={`Select ${design.name}`}
         aria-pressed={selected}
-        onClick={selected ? undefined : onSelect}
-        onKeyDown={(e) => !selected && (e.key === "Enter" || e.key === " ") && onSelect()}
-        style={{ width, height }}
-        className={`relative rounded-[3px] bg-white ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "cursor-pointer overflow-hidden ring-1 ring-boardline"}`}
+        onClick={
+          inside
+            ? undefined
+            : () => {
+                onSelect()
+                if (direct) onEnter()
+              }
+        }
+        onKeyDown={(e) => !inside && e.key === "Enter" && (selected ? onEnter() : onSelect())}
+        style={{ width: box.width, height: box.height }}
+        className={`relative rounded-[2px] ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default ring-1 ring-boardline"}`}
       >
-        <div className={`absolute inset-0 rounded-[3px] ${selected ? "" : "overflow-hidden"}`}>
-          <DesignSurface design={design} scale={width / design.width} active={selected} tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} />
+        <div className={`absolute inset-0 rounded-[2px] ${inside ? "" : "overflow-hidden"}`}>
+          <DesignSurface design={design} scale={box.width / design.width} active={inside} tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} />
         </div>
       </div>
     </div>
   )
 }
 
-// useInView scrolls a board into view when it becomes selected, such as a
-// design the AI just made below the fold.
-function useInView(selected: boolean) {
-  const ref = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    // Centred: a selected design is fitted to the canvas's height, so
-    // "nearest" would leave its bottom under the ask bar.
-    if (selected) void ref.current?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" })
-  }, [selected])
-  return ref
-}

@@ -99,6 +99,11 @@ export const Page = z.object({
 })
 export type Page = z.infer<typeof Page>
 
+// At: where a board sits on its page's canvas, its top left corner, in
+// canvas units (a design's pixels at 100%).
+export const At = z.object({ x: z.number(), y: z.number() })
+export type At = z.infer<typeof At>
+
 // A video board: one cut of the project, like the 16:9 launch cut or a 9:16
 // teaser.
 export const VideoBoard = z
@@ -114,6 +119,7 @@ export const VideoBoard = z
     framing: Framing.default({ mode: "fill", x: 0.5, y: 0.5 }),
     zooms: z.array(Zoom).default([]),
     page: z.string().optional(),
+    at: At.optional(),
   })
   .superRefine((b, ctx) => {
     for (const [what, items] of [["layer", b.layers], ["zoom", b.zooms]] as const) {
@@ -137,6 +143,7 @@ export const DesignBoard = z.object({
   html: z.string().max(200_000),
   css: z.string().max(200_000),
   page: z.string().optional(),
+  at: At.optional(),
 })
 export type DesignBoard = z.infer<typeof DesignBoard>
 
@@ -169,6 +176,29 @@ export type Project = z.infer<typeof Project>
 
 export function emptyProject(name: string): Project {
   return { format: PROJECT_FORMAT, name, sources: [], boards: [], pages: [] }
+}
+
+// boardSize is how much canvas a board takes: a design its pixels, a video
+// its output's.
+export function boardSize(b: Board): { width: number; height: number } {
+  return b.kind === "design" ? { width: b.width, height: b.height } : { width: b.output.width, height: b.output.height }
+}
+
+// BOARD_GAP is the room left between boards placed for you.
+export const BOARD_GAP = 160
+
+// freeSpot is where a board of a size can go among others without
+// overlapping: from start (or right of them all, level with the topmost),
+// moving right past anything in the way.
+export function freeSpot(others: Array<{ at: At; width: number; height: number }>, width: number, height: number, start?: At): At {
+  let x = start?.x ?? (others.length ? Math.max(...others.map((o) => o.at.x + o.width)) + BOARD_GAP : 0)
+  const y = start?.y ?? (others.length ? Math.min(...others.map((o) => o.at.y)) : 0)
+  for (let i = 0; i < 500; i++) {
+    const hit = others.find((o) => x < o.at.x + o.width + BOARD_GAP && x + width + BOARD_GAP > o.at.x && y < o.at.y + o.height + BOARD_GAP && y + height + BOARD_GAP > o.at.y)
+    if (!hit) break
+    x = hit.at.x + hit.width + BOARD_GAP
+  }
+  return { x: Math.round(x), y: Math.round(y) }
 }
 
 // pageOf is the page a board shows on: its own, if that page is there, else

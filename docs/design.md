@@ -248,9 +248,18 @@ Rules:
 └──────────────┴──────────┴───────────────────────────────┘
 ```
 
-- **A canvas of boards.** A project holds several boards side by side: video
-  boards (the 16:9 cut, a 9:16 cut) and design boards (a thumbnail, an end
-  card, a post). Versions appear as boards too, next to what they came from.
+- **A canvas of boards.** A project holds several boards: video boards (the
+  16:9 cut, a 9:16 cut) and design boards (a thumbnail, an end card, a post),
+  each where it was put on an endless canvas, as in Figma. Two fingers pan; a
+  pinch or ⌘ and scroll zooms where the pointer is; dragging empty canvas, or
+  the Hand (H), pans too; ⇧1 fits everything, ⇧2 the selection, ⌘0 is 100%,
+  ⌘+ and ⌘− zoom. A click selects a whole board, and dragging it (or its
+  name) moves it, one step to undo. A double-click goes inside a design, to
+  its layers, and brings it close; esc comes back out a level at a time.
+  New boards, copies and versions find room beside what they came from; a
+  file dropped on the canvas lands where it's dropped (an image as a board of
+  its own, with no fill behind it). Space stays play and pause, as in a video
+  editor, not a pan.
 - **The panels follow the selection.** Select a video board and the dock
   below the canvas shows its clock, transport and script: time runs left to
   right, so it gets the width. Select a design board and its panels float on
@@ -312,7 +321,8 @@ for a video or an image (an image becomes a design board at its own size, up
 to 4096 px on the long side); a file dropped on the canvas opens the same
 way. The AI needs nothing selected: asked for something new, it makes design
 boards. Clicking empty canvas lets go of the selection; esc steps back a
-level at a time (what's picked in a board, the tool, then the board).
+level at a time (what's picked in a design, the tool, out of the design,
+then the board).
 
 The AI's bar. There's no chat column: the canvas has the screen. The AI is a
 bar at the bottom of the canvas (⌘K or / to focus it): chat history, the

@@ -327,6 +327,18 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (problems.length === 0) done.push("added text and a shape with the tools, resized it from a handle, snapped the text to the centre, aligned, reordered, duplicated, copied and pasted, renamed, recoloured and resized the board")
     }
 
+    // The canvas: a board moves where it's dragged, as one step to undo; two
+    // fingers pan, a pinch zooms, a double-click goes inside, esc comes out.
+    if (problems.length === 0) {
+      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean }>(CANVAS_CHECK)
+      if (Math.abs(c.moved - 120) > 2) problems.push(`dragging a board by its name moved it ${c.moved} px, not 120`)
+      else if (Math.abs(c.undone) > 2) problems.push(`undoing the move left the board ${c.undone} px off`)
+      else if (Math.abs(c.panned + 50) > 2) problems.push(`two fingers panned the canvas ${c.panned} px, not −50`)
+      else if (!c.zoomed) problems.push("a pinch didn't zoom the canvas")
+      else if (!c.inside || !c.out) problems.push(`a double-click ${c.inside ? "" : "didn't go "}inside the design${c.out ? "" : ", and esc didn't come out"}`)
+      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out")
+    }
+
     // 11. Pages and chats.
     if (problems.length === 0) {
       const pc = await page<{ first: string; emptyPage: boolean; moved: boolean; renamed: string; back: boolean; undone: boolean; freshChat: boolean; oldLog: boolean; chatsAfterDelete: number }>(PAGES_CHECK)
@@ -490,6 +502,8 @@ const HELPERS = `
     throw new Error(what + " within " + ms / 1000 + "s");
   };
   const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k === " " ? "Space" : "", bubbles: true, ...mods }));
+  // enter goes inside a design board, as a double-click does.
+  const enter = async (card) => { card.querySelector("[role=button]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await until(() => card.hasAttribute("data-inside"), 2000, "a double-click didn't go inside the design"); await sleep(150); };
   // exportSelected clicks Export (and a preset, if it offers them) and waits
   // for the chat to say how it went.
   // The toasts so far, to tell a new one.
@@ -505,7 +519,7 @@ const HELPERS = `
     const item = document.querySelector("[role=menu][aria-label=Export] [data-preset='" + preset + "']") || document.querySelector("[role=menu][aria-label=Export] [data-preset]");
     if (item) item.click();
     const found = await newToast(seen, /^(Exported|Couldn't export)/, 120000, "the export didn't finish");
-    const detail = found.querySelector("div.font-mono:not(:first-child)");
+    const detail = found.querySelector("[data-detail]");
     return found.querySelector("p").textContent + (detail ? " (" + detail.textContent + ")" : "");
   };
   const board = () => document.querySelector("[data-board]");
@@ -625,7 +639,7 @@ const AI_CHECK = `
   if (entries.length <= before) throw new Error("the AI's answer isn't in the log");
   const last = entries[entries.length - 1];
   const reply = last.querySelector("p").textContent;
-  const detail = last.querySelector("div.font-mono:not(:first-child)")?.textContent ?? "";
+  const detail = last.querySelector("[data-detail]")?.textContent ?? "";
   const struck = words().filter((w) => w.hasAttribute("data-cut")).map((w) => w.textContent).join(" ");
   return { reply, detail, struck, duration: duration() };
 `
@@ -663,7 +677,7 @@ const AI_DESIGN_CHECK = `
   const entries = [...document.querySelectorAll("[data-entry=eyeoh]")];
   const last = entries[entries.length - 1];
   const reply = last.querySelector("p").textContent;
-  const detail = last.querySelector("div.font-mono:not(:first-child)")?.textContent ?? "";
+  const detail = last.querySelector("[data-detail]")?.textContent ?? "";
   const video = await exportSelected();
   const designs = [...document.querySelectorAll("[data-design]")];
   let designEntry = "no design board";
@@ -724,6 +738,7 @@ const HAND_DESIGN_CHECK = `
   const name = card.querySelector("span").textContent;
   const frame = card.querySelector("iframe");
   const doc = await until(() => frame.contentDocument && frame.contentDocument.querySelector("h1") && frame.contentDocument, 5000, "the design's frame didn't load");
+  await enter(card);
   // pointer presses, moves or lets go at an offset from where the element
   // was when pressed, as a hand dragging it would.
   let origin = null;
@@ -933,10 +948,54 @@ const AI_CHATS_CHECK = `
   return { fresh, old, count };
 `
 
+const CANVAS_CHECK = `
+  key("Escape"); key("Escape"); await sleep(150);
+  // ⇧1 fits the page, so the boards are in sight.
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "!", code: "Digit1", shiftKey: true, bubbles: true }));
+  await sleep(150);
+  const card = document.querySelector("[data-design]");
+  const vw = document.querySelector("[data-canvas-viewport]").getBoundingClientRect();
+  const cr = card.getBoundingClientRect();
+  if (cr.left < vw.left || cr.right > vw.right || cr.top < vw.top || cr.bottom > vw.bottom) throw new Error("⇧1 didn't fit the page: a board is at " + JSON.stringify(cr) + " in " + JSON.stringify(vw));
+  const id = card.dataset.design;
+  const x = () => card.getBoundingClientRect().left;
+  // Drag it by its name, 120 px right.
+  const label = card.querySelector("[data-label]");
+  const r = label.getBoundingClientRect();
+  const at = (type, dx, dy) => (type === "pointerdown" ? label : window).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: r.left + 5 + dx, clientY: r.top + 5 + dy }));
+  const x0 = x();
+  at("pointerdown", 0, 0); at("pointermove", 40, 10); at("pointermove", 120, 30); at("pointerup", 120, 30);
+  await until(() => Math.abs(x() - x0 - 120) < 2 && !document.querySelector("[data-saving]"), 3000, "dragging the board didn't move it");
+  await sleep(300);
+  const moved = x() - x0;
+  key("z", { metaKey: true });
+  await until(() => Math.abs(x() - x0) < 2, 3000, "undo didn't put the board back");
+  const undone = x() - x0;
+  // Two fingers: 50 px to the right moves everything left.
+  const vp = document.querySelector("[data-canvas-viewport]");
+  const before = x();
+  vp.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 50, deltaY: 0, clientX: 400, clientY: 300 }));
+  await sleep(100);
+  const panned = x() - before;
+  const zoom0 = document.querySelector("[data-zoom]").dataset.zoom;
+  vp.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -20, ctrlKey: true, clientX: 400, clientY: 300 }));
+  await sleep(100);
+  const zoomed = document.querySelector("[data-zoom]").dataset.zoom !== zoom0;
+  await enter(card);
+  const inside = card.hasAttribute("data-inside");
+  key("Escape"); await sleep(150);
+  const out = !card.hasAttribute("data-inside") && !!card.querySelector("[aria-pressed=true]");
+  key("Escape"); await sleep(100);
+  return { id, moved, undone, panned, zoomed, inside, out };
+`
+
 // Nothing selected: ask for something new.
 const AI_NOTHING_CHECK = `
   // Let go of everything: a click on empty canvas.
-  document.querySelector("[data-canvas-flow]").click(); await sleep(150);
+  const vp = document.querySelector("[data-canvas-viewport]");
+  vp.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 6, clientY: 6 }));
+  window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 6, clientY: 6 }));
+  await sleep(150);
   if (document.querySelector("[data-inspector], section[aria-label$='.mp4']")) throw new Error("clicking empty canvas didn't let go of the board");
   const before = new Set([...document.querySelectorAll("[data-design]")].map((d) => d.dataset.design));
   const box = document.querySelector("#ask");

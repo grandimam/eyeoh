@@ -14,6 +14,7 @@ export const IPC = {
   // Open a file from the dialog, or one dropped on the canvas: a video
   // becomes a video board, an image a design board.
   open: "eyeoh:file:open",
+  placeBoards: "eyeoh:boards:place",
   openPath: "eyeoh:file:open-path",
   probe: "eyeoh:video:probe",
   // Videos opened some other way than the dialog (the command line, the
@@ -180,8 +181,10 @@ export interface EyeohBridge {
   // open shows the open dialog; null when the person cancels.
   // An image goes on the given page.
   open(page?: string): Promise<OpenResult | null>
-  // openPath opens a file dropped on the canvas.
-  openPath(path: string, page?: string): Promise<OpenResult>
+  // openPath opens a file dropped on the canvas; an image lands at at.
+  openPath(path: string, page?: string, at?: { x: number; y: number }): Promise<OpenResult>
+  // placeBoards moves boards on their canvas, as one step to undo.
+  placeBoards(moves: Array<{ id: string; x: number; y: number }>): Promise<EditResult>
   // probe reads a video's details. Only files from openVideo.
   probe(path: string): Promise<ProbeResult>
   // importVideo brings an opened video into the project.

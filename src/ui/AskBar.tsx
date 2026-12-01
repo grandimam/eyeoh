@@ -129,7 +129,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, selection
               {log.map((e) => (
                 <div key={e.id} data-entry={e.who} className={e.who === "you" ? "self-end max-w-[85%] rounded-lg bg-raised px-3 py-2" : ""}>
                   <p className={`text-[13px] whitespace-pre-wrap ${e.who === "you" ? "text-fg" : e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
-                  {e.detail && <div className="mt-1 text-[11px] text-fg3">{e.detail}</div>}
+                  {e.detail && <div data-detail className="mt-1 text-[11px] text-fg3">{e.detail}</div>}
                 </div>
               ))}
               {working && (

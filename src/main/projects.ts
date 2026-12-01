@@ -7,7 +7,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
-import { designBoardFor, DESIGN_SIZES, emptyProject, pageOf, Project, versionOf, videoBoardFor, type Aspect, type Board, type DesignBoard, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
+import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, Project, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
 
 // A change, kept for undo and redo: each board it touched, before and after.
 // null means the board wasn't there (made, or removed, by the change).
@@ -85,7 +85,7 @@ export class ProjectStore {
     const next: Project = {
       ...p,
       sources: p.sources.some((s) => s.id === id) ? p.sources : [...p.sources, source],
-      boards: [...p.boards, { ...videoBoardFor(boardId, name, source), page: page.id }],
+      boards: [...p.boards, { ...videoBoardFor(boardId, name, source), page: page.id, at: { x: 0, y: 0 } }],
       pages: [...p.pages, page],
     }
     this.current!.project = Project.parse(next)
@@ -166,10 +166,11 @@ export class ProjectStore {
 
   // addDesignBoard adds a design board made elsewhere (an opened image) to a
   // page, under a new id and name.
-  addDesignBoard(d: Omit<DesignBoard, "id" | "kind" | "page">, pageId?: string): EditResult {
+  // at, if given, is where it was dropped.
+  addDesignBoard(d: Omit<DesignBoard, "id" | "kind" | "page" | "at">, pageId?: string, at?: At): EditResult {
     this.ensure(d.name)
     const page = this.pageFor(pageId)
-    const board: DesignBoard = { ...d, id: this.newBoardId("d"), kind: "design", name: this.newBoardName(d.name), page: page.id }
+    const board: DesignBoard = { ...d, id: this.newBoardId("d"), kind: "design", name: this.newBoardName(d.name), page: page.id, ...(at ? { at } : {}) }
     return this.apply([{ id: board.id, after: board }], `open ${d.name}`, page.pages)
   }
 
@@ -213,7 +214,7 @@ export class ProjectStore {
   // on. Undoable.
   duplicate(boardId: string): EditResult {
     const b = this.board(boardId)
-    const copy = { ...structuredClone(b), id: this.newBoardId(b.kind === "design" ? "d" : "b"), name: this.newBoardName(`${b.name} copy`) }
+    const copy = { ...structuredClone(b), id: this.newBoardId(b.kind === "design" ? "d" : "b"), name: this.newBoardName(`${b.name} copy`), at: beside(b) }
     return this.apply([{ id: copy.id, after: copy }], `duplicate ${b.name}`)
   }
 
@@ -221,7 +222,7 @@ export class ProjectStore {
   // a 9:16 cut of the 16:9 one, as a change that can be undone.
   addVersion(boardId: string, aspect: Aspect): EditResult {
     const b = this.videoBoard(boardId)
-    const v = { ...versionOf(b, this.newBoardId("b"), this.newBoardName(`${b.name} ${aspect}`), aspect), page: pageOf(this.pages, b) ?? undefined }
+    const v = { ...versionOf(b, this.newBoardId("b"), this.newBoardName(`${b.name} ${aspect}`), aspect), page: pageOf(this.pages, b) ?? undefined, at: beside(b) }
     return this.apply([{ id: v.id, after: v }], `new ${aspect} version`)
   }
 
@@ -232,6 +233,12 @@ export class ProjectStore {
     const before = this.videoBoard(boardId)
     if ("source" in edit) this.source(edit.source) // refuses a recording that isn't in the project
     return this.apply([{ id: boardId, after: applyEdit(before, edit, (id) => this.source(id).durationMs) }], label)
+  }
+
+  // place moves boards on their canvas, as one change.
+  place(moves: Array<{ id: string; x: number; y: number }>): EditResult {
+    const changes = moves.map((m) => ({ id: m.id, after: { ...this.board(m.id), at: { x: Math.round(m.x), y: Math.round(m.y) } } }))
+    return this.apply(changes, moves.length === 1 ? `move ${this.board(moves[0]!.id).name}` : `move ${moves.length} boards`)
   }
 
   // commit replaces a board with a changed copy as one change.
@@ -248,6 +255,7 @@ export class ProjectStore {
     const p = this.current?.project
     if (!p) throw new Error("open a recording first")
     const touched: Change["boards"] = []
+    changes = this.placed(changes, pages ?? p.pages)
     for (const c of changes) {
       if (c.after && c.after.id !== c.id) throw new Error("a board can't change its id")
       const before = p.boards.find((b) => b.id === c.id) ?? null
@@ -261,6 +269,30 @@ export class ProjectStore {
     if (this.done.length > MAX_UNDO) this.done.shift()
     this.undone = []
     return this.result(touched, label, true)
+  }
+
+  // placed gives boards a spot on the canvas: a new board one clear of the
+  // others on its page (from where it asked to be, if it did), a board that
+  // moved page one there; any other keeps where it was unless it moved.
+  private placed(changes: BoardChange[], pages: Page[]): BoardChange[] {
+    const p = this.current!.project
+    const changing = new Set(changes.map((c) => c.id))
+    const settled: Board[] = p.boards.filter((b) => !changing.has(b.id))
+    return changes.map((c) => {
+      if (!c.after) return c
+      const before = p.boards.find((b) => b.id === c.id)
+      const page = pageOf(pages, c.after)
+      const movedPage = before && pageOf(p.pages, before) !== page
+      let at = c.after.at ?? before?.at
+      if (!before || movedPage || !at) {
+        const others = settled.filter((b) => b.at && pageOf(pages, b) === page).map((b) => ({ at: b.at!, ...boardSize(b) }))
+        const { width, height } = boardSize(c.after)
+        at = freeSpot(others, width, height, before && !movedPage ? undefined : !before ? c.after.at : undefined)
+      }
+      const after = { ...c.after, at }
+      settled.push(after)
+      return { id: c.id, after }
+    })
   }
 
   // undo takes back the last change, on whichever boards it was; null when
@@ -340,6 +372,12 @@ export class ProjectStore {
     fs.writeFileSync(`${file}.part`, JSON.stringify(Project.parse(project), null, 2) + "\n")
     fs.renameSync(`${file}.part`, file)
   }
+}
+
+// beside is the spot just right of a board, where its copy or version starts
+// looking for room.
+function beside(b: Board): At | undefined {
+  return b.at ? { x: b.at.x + boardSize(b).width + BOARD_GAP, y: b.at.y } : undefined
 }
 
 // sourceId names a recording by its path, size and modification time, so the

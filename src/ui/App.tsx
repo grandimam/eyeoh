@@ -45,6 +45,9 @@ export function App() {
   const [tool, setTool] = useState<Tool>("select")
   // The element selected in the selected design, and what can be done to it.
   const [designElement, setDesignElement] = useState<string | null>(null)
+  // Inside the selected design: its layers are what's picked and moved,
+  // rather than the board as a whole.
+  const [inside, setInside] = useState(false)
   const designEditor = useRef<DesignEditor | null>(null)
   // Elements copied with ⌘C, to paste into any design.
   const clipboard = useRef<string | null>(null)
@@ -211,6 +214,7 @@ export function App() {
         pauseAll()
         setSelection(null)
         setDesignElement(null)
+        setInside(false)
       }
       setSelected(id)
     },
@@ -315,6 +319,12 @@ export function App() {
     [bridge, working, pages, applied, showPage, note],
   )
 
+  // The Text and Shape tools work inside a design: picking one with a design
+  // selected goes inside it.
+  useEffect(() => {
+    if ((tool === "text" || tool === "shape") && selDesign) setInside(true)
+  }, [tool, selDesign])
+
   // opened shows what Open, or a drop, made of a file: a video to import, or
   // an image as a design board on this page.
   const opened = useCallback(
@@ -342,11 +352,12 @@ export function App() {
   }, [bridge, currentPage, opened, note])
 
   const dropFiles = useCallback(
-    async (files: File[]) => {
+    async (files: File[], at?: { x: number; y: number }) => {
       if (!bridge) return
-      for (const f of files) {
+      for (const [i, f] of files.entries()) {
         try {
-          opened(await bridge.openPath(bridge.pathForFile(f), currentPage ?? undefined))
+          // Several at once land in a row from where they were dropped.
+          opened(await bridge.openPath(bridge.pathForFile(f), currentPage ?? undefined, at ? { x: at.x + i * 80, y: at.y + i * 80 } : undefined))
         } catch (e) {
           note({ who: "eyeoh", text: `Couldn't open ${f.name}.`, detail: cleanError(e), problem: true })
         }
@@ -714,6 +725,8 @@ export function App() {
           setSelection(null)
           setDesignElement(null)
           setTool("select")
+        } else if (inside) {
+          setInside(false)
         } else {
           setSelected(null)
         }
@@ -721,7 +734,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggle, history, editWords, removeDesign, removeVersion, duplicate, selection, sel, selDesign, designElement, tool])
+  }, [toggle, history, editWords, removeDesign, removeVersion, duplicate, selection, sel, selDesign, designElement, tool, inside])
 
   const registerPlayer = useCallback((id: string, p: CutPlayer | null) => {
     if (p) players.current.set(id, p)
@@ -779,11 +792,25 @@ export function App() {
             onPageAction={(what, a, b) => void pageAction(what, a, b)}
             designExport={designExport}
             selected={selected}
+            inside={inside}
             onSelect={select}
+            onEnter={(id) => {
+              if (id !== selected) select(id)
+              setInside(true)
+            }}
             onDeselect={() => {
               setSelected(null)
               setDesignElement(null)
               setSelection(null)
+              setInside(false)
+            }}
+            onMoveBoard={async (id, x, y) => {
+              if (!bridge) return
+              try {
+                applied(await bridge.placeBoards([{ id, x, y }]))
+              } catch (e) {
+                note({ who: "eyeoh", text: "Couldn't move that.", detail: cleanError(e), problem: true })
+              }
             }}
             onOpen={onOpen}
             onNewDesign={bridge ? (size) => void newDesign(size) : undefined}
@@ -800,7 +827,7 @@ export function App() {
               setEditor(ed)
             }}
             onDropImage={(id, file, at) => void placeImage(id, file, at)}
-            onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}
+            onDropFiles={bridge ? (files, at) => void dropFiles(files, at) : undefined}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
@@ -820,7 +847,16 @@ export function App() {
           />
           {selDesign && (
             <>
-              <LayersPanel design={selDesign} selected={designElement} open={layersOpen} onOpen={setLayersOpen} onSelect={setDesignElement} />
+              <LayersPanel
+                design={selDesign}
+                selected={designElement}
+                open={layersOpen}
+                onOpen={setLayersOpen}
+                onSelect={(path) => {
+                  setInside(true)
+                  setDesignElement(path)
+                }}
+              />
               <DesignInspector design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />
             </>
           )}

@@ -197,6 +197,32 @@ describe("ProjectStore", () => {
     expect(() => store.removePage("p1")).toThrow(/at least one page/)
   })
 
+  it("places boards on the canvas clear of each other, and moves them as steps to undo", () => {
+    const store = new ProjectStore(root)
+    const a = store.addDesign("thumbnail").boards[0]! // 1280×720
+    const b = store.addDesign("post").boards[0]! // 1080×1080
+    expect(a.at).toEqual({ x: 0, y: 0 })
+    expect(b.at).toEqual({ x: 1280 + 160, y: 0 }) // right of the first, with a gap
+    // A copy starts beside what it copies, past anything in the way.
+    const copy = store.duplicate(a.id).boards[0]!
+    expect(copy.at).toEqual({ x: 1440 + 1080 + 160, y: 0 })
+    // Moving is one step; undo puts it back.
+    const moved = store.place([{ id: b.id, x: 100.4, y: 2000.6 }])
+    expect(moved.boards[0]!.at).toEqual({ x: 100, y: 2001 })
+    expect(read(store.dir!).boards.find((x) => x.id === b.id)!.at).toEqual({ x: 100, y: 2001 })
+    store.undo()
+    expect(store.board(b.id).at).toEqual({ x: 1440, y: 0 })
+    // An edit keeps a board where it is; a board moved to another page gets
+    // a spot there.
+    const edited = store.commit(a.id, { ...a, name: "renamed", at: undefined }, "rename")
+    expect(edited.boards[0]!.at).toEqual({ x: 0, y: 0 })
+    const page = store.addPage("Other").pages.at(-1)!
+    expect(store.moveBoard(b.id, page.id).boards[0]!.at).toEqual({ x: 0, y: 0 })
+    // A dropped image lands where it was dropped.
+    const dropped = store.addDesignBoard({ name: "photo", width: 200, height: 100, html: "", css: "" }, page.id, { x: 5000, y: 300 }).boards[0]!
+    expect(dropped.at).toEqual({ x: 5000, y: 300 })
+  })
+
   it("names exports after the board and never overwrites one", () => {
     const store = new ProjectStore(root)
     store.addVideo(path.join(videos, "launch demo.mov"), info)

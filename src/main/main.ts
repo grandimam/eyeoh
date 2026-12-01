@@ -16,7 +16,7 @@ import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
 import { cleanHtml } from "../shared/layer-doc"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type DesignSize } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
 import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
@@ -103,7 +103,14 @@ function copyImage(file: string): ImportedImage {
 // openAny opens a video or an image: a video is granted, for the UI to
 // import; an image becomes a design board at its own size (at most 4096 px
 // on the long side), on the given page.
-function openAny(file: string, page?: string): OpenResult {
+// point is a spot on the canvas, if v is one.
+function point(v: unknown): { x: number; y: number } | undefined {
+  if (!v || typeof v !== "object") return undefined
+  const { x, y } = v as { x?: unknown; y?: unknown }
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) < 1e7 && Math.abs(y) < 1e7 ? { x, y } : undefined
+}
+
+function openAny(file: string, page?: string, at?: { x: number; y: number }): OpenResult {
   const ext = path.extname(file).slice(1).toLowerCase()
   if (VIDEO_EXTENSIONS.includes(ext)) return { video: grant(file) }
   if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("eyeoh opens videos (mov, mp4, m4v, webm, mkv) and images (png, jpg, gif, webp)")
@@ -114,7 +121,8 @@ function openAny(file: string, page?: string): OpenResult {
   const k = Math.min(1, 4096 / Math.max(img.width, img.height))
   const width = Math.max(16, Math.round(img.width * k))
   const height = Math.max(16, Math.round(img.height * k))
-  const r = s.addDesignBoard({ name: path.basename(file, path.extname(file)) || "image", width, height, html: `<img src="${img.url}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">`, css: "" }, page)
+  // No fill behind the picture: it's the board.
+  const r = s.addDesignBoard({ name: path.basename(file, path.extname(file)) || "image", width, height, html: `<img src="${img.url}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">`, css: "html, body { background: transparent; }" }, page, at ? { x: Math.round(at.x - width / 2), y: Math.round(at.y - height / 2) } : undefined)
   const dir = s.dir!
   return { design: { ...r, project: { name: s.project!.name, dir, displayDir: tildify(dir) } } }
 }
@@ -226,10 +234,21 @@ function start() {
 
   // A file dropped on the canvas: the person chose it as much as from the
   // dialog.
-  ipcMain.handle(IPC.openPath, (e, file: unknown, page: unknown): OpenResult => {
+  ipcMain.handle(IPC.openPath, (e, file: unknown, page: unknown, at: unknown): OpenResult => {
     checkSender(e)
     if (typeof file !== "string" || !fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error("there's no such file")
-    return openAny(file, typeof page === "string" ? page : undefined)
+    return openAny(file, typeof page === "string" ? page : undefined, point(at))
+  })
+
+  ipcMain.handle(IPC.placeBoards, (e, moves: unknown): EditResult => {
+    checkSender(e)
+    if (!Array.isArray(moves) || moves.length === 0 || moves.length > 500) throw new Error("this needs boards to move")
+    const clean = moves.map((m) => {
+      const p = point(m)
+      if (!p || typeof (m as { id?: unknown }).id !== "string") throw new Error("a move needs a board and a spot")
+      return { id: (m as { id: string }).id, ...p }
+    })
+    return store().place(clean)
   })
 
   ipcMain.handle(IPC.probe, async (e, file: unknown) => {
@@ -500,8 +519,11 @@ function start() {
         chat,
       )
       // Someone may have edited the board by hand meanwhile; don't undo that.
-      if (board && JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
-      const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: b })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit", r.pages ?? undefined)
+      // (Moving it on the canvas doesn't count, and stays.)
+      const unplaced = (b: Board) => JSON.stringify({ ...b, at: undefined })
+      if (board && unplaced(projects.board(boardId)) !== unplaced(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
+      const where = (id: string) => projects!.project!.boards.find((x) => x.id === id)?.at
+      const result = projects.apply(r.boards.map((b) => ({ id: b.id, after: { ...b, at: where(b.id) ?? b.at } })), r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit", r.pages ?? undefined)
       // A version the AI made plays the same recording.
       for (const b of result.boards) if (b.kind === "video" && !boardSources.has(b.id) && recording) boardSources.set(b.id, recording.source.id)
       return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd }

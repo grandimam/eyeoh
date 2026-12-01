@@ -47,13 +47,16 @@ interface Props {
   onEditor: (editor: DesignEditor | null) => void
   onToolDone: () => void
   onDropImage?: (file: File, at: { x: number; y: number }) => void
+  // Scrolling and pinching over the open design, in the window's terms, for
+  // the canvas to pan and zoom: the frame would keep them otherwise.
+  onWheel?: (e: { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }) => void
 }
 
 const SNAP_PX = 6 // on screen
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const
 type Handle = (typeof HANDLES)[number]
 
-export function DesignSurface({ design, scale, active, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage }: Props) {
+export function DesignSurface({ design, scale, active, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel }: Props) {
   const frame = useRef<HTMLIFrameElement | null>(null)
   const [ready, setReady] = useState(false)
   const [hover, setHover] = useState<string | null>(null)
@@ -61,8 +64,8 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] })
   // The design as the document has it now, as last written or saved by us.
   const shown = useRef({ html: design.html, css: design.css, width: design.width, height: design.height })
-  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, selected, active, tool, scale, width: design.width, height: design.height })
-  live.current = { onSelect, onChange, onDropImage, onToolDone, selected, active, tool, scale, width: design.width, height: design.height }
+  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height })
+  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height }
 
   // The document is written once per board; changes are patched in below.
   const doc = useMemo(() => layerDocument(design.html, design.css, design.width, design.height, false, CANVAS_FONTS), [design.id])
@@ -386,8 +389,18 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
       ["pointerleave", onLeave],
     ]
     for (const [type, fn] of listeners) d.addEventListener(type, fn as EventListener)
+    const onWheelIn = (e: WheelEvent) => {
+      const f = frame.current
+      if (!f || !live.current.onWheel) return
+      e.preventDefault()
+      const r = f.getBoundingClientRect()
+      const k = live.current.scale
+      live.current.onWheel({ deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, metaKey: e.metaKey, clientX: r.left + e.clientX * k, clientY: r.top + e.clientY * k })
+    }
+    d.addEventListener("wheel", onWheelIn, { passive: false })
     return () => {
       stopEditing(true)
+      d.removeEventListener("wheel", onWheelIn)
       for (const [type, fn] of listeners) d.removeEventListener(type, fn as EventListener)
       setHover(null)
     }
