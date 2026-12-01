@@ -284,14 +284,22 @@ Design boards come from the tool rail's New board (thumbnail 1280×720, post
 1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
 canvas beside the video boards, drawn as export draws them. A selected design
 grows and can be edited by hand (`src/ui/DesignSurface.tsx`): click an
-element to select it, drag to move it, double-click text to retype it, arrows
-nudge it (shift for 10 px), ⌫ deletes it; drop a PNG, JPEG, GIF or WebP on it
-to place the image (copied into the project's `media/images/`). The dock shows
-the design's layers (its elements, outermost first) and the selected one's
-properties: font, size, weight, colour, fill, alignment, spacing, opacity; or
-the HTML and CSS when nothing is selected. Each hand edit saves the design's
-HTML as one step to undo. ⌘D duplicates a board, to try a variant on; ⌫ with
-no element selected removes the design. Export offers PNG, PNG @2x and JPEG.
+element to select it, drag to move it (it snaps to the board's edges and
+centre and to other elements, with a guide line; Alt drags freely), drag a
+handle to resize it (corners keep an image's shape, or anything's with
+shift), double-click text to retype it, arrows nudge it (shift for 10 px), ⌫
+deletes it. The Text tool adds a text box where you click; the Shape tool
+draws a rectangle where you drag. Drop a PNG, JPEG, GIF or WebP on it to place
+the image (copied into the project's `media/images/`). The dock shows the
+design's layers (its elements, outermost first) and the selected one's
+properties: font, size, weight, colour, fill, alignment, letter spacing, line
+height, corner radius, opacity; buttons to align it to the board's edges or
+centre, bring it forward or send it back, duplicate or delete it. With
+nothing selected, the dock shows the board: its name, size (or a standard
+one), background, and its HTML and CSS. ⌘D duplicates the selected element,
+or the board when nothing is; ⌘C and ⌘V copy and paste elements, between
+designs too. Each hand edit saves as one step to undo. ⌫ with no element
+selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
 How hand edits are kept: a moved element gets the CSS `translate` property,
@@ -453,6 +461,7 @@ eyeoh.app
 | 4 | Layers and design boards: title and end cards over video, thumbnails, posts and stories, made by hand or by the AI, exported as video and PNG | ✅ |
 | 5 | Versions in 9:16, 1:1 and 4:5, with fill and fit; zoom on click; export presets | ✅ |
 | · | Design by hand: select, move, retype and restyle elements, layers and properties, bundled fonts, images, duplicate, PNG @2x and JPEG | ✅ |
+| · | Design tools: text and shape tools, resize handles, snapping with guides, align to the board, layer order, copy and paste, the board's name, size and background | ✅ |
 | 6 | Versions side by side, and comments pinned to a moment | |
 | · | Later: hosted sharing of exports, generated footage, more tracks | |
 

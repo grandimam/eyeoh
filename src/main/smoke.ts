@@ -27,7 +27,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
-import { boardDurationMs, Project, type VideoBoard } from "../shared/project"
+import { boardDurationMs, Project, type DesignBoard, type VideoBoard } from "../shared/project"
 
 const run = promisify(execFile)
 
@@ -291,6 +291,29 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         }
       }
       if (problems.length === 0) done.push("designed by hand: selected, moved, retyped and restyled the title, deleted a layer, placed an image, exported at 2× (2560×1440), duplicated and undid")
+    }
+
+    // 10. Tools and layout: text and shape tools, resizing, snapping, aligning,
+    // ordering, duplicating, copy and paste, and the board's own settings.
+    if (problems.length === 0) {
+      const t = await page<{ snapped: number; guide: boolean; right: number; shapeIndex: [number, number]; shapes: number; name: string; widthShown: string }>(TOOLS_CHECK)
+      if (t.widthShown !== "1080") problems.push(`after picking the post size, the board panel shows width ${t.widthShown}`)
+      saved = savedProject(projects)
+      const design = saved?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.name === "cover")
+      const html = design?.html ?? ""
+      if (!design) problems.push(`renaming the board to "cover" didn't save (the board is "${t.name}")`)
+      else {
+        if (design.width !== 1080 || design.height !== 1080) problems.push(`picking the post size left the board ${design.width}×${design.height}`)
+        if (!html.includes("New line")) problems.push("the text tool's text didn't save")
+        if (!/width:\s*300px/.test(html)) problems.push(`resizing the shape from its corner didn't make it 300 px wide: ${html.slice(-400)}`)
+        if (!/#2b6cb0|rgb\(43, 108, 176\)/.test(html + design.css)) problems.push("the board's new background didn't save")
+      }
+      if (Math.abs(t.snapped - 640) > 0.6) problems.push(`dragging the text near the middle didn't snap its centre to 640 (it's at ${t.snapped})`)
+      if (!t.guide) problems.push("no guide line showed while snapping")
+      if (Math.abs(t.right - 1280) > 0.6) problems.push(`aligning the shape right left its edge at ${t.right}`)
+      if (!(t.shapeIndex[1] < t.shapeIndex[0])) problems.push(`sending the shape back didn't move it back (${t.shapeIndex.join(" → ")})`)
+      if (t.shapes !== 3) problems.push(`duplicating and pasting the shape made ${t.shapes} shapes, not 3`)
+      if (problems.length === 0) done.push("added text and a shape with the tools, resized it from a handle, snapped the text to the centre, aligned, reordered, duplicated, copied and pasted, renamed, recoloured and resized the board")
     }
 
     const shot = process.env.EYEOH_SCREENSHOT
@@ -645,7 +668,7 @@ const HAND_DESIGN_CHECK = `
   // pointer presses, moves or lets go at an offset from where the element
   // was when pressed, as a hand dragging it would.
   let origin = null;
-  const pointer = (type, el, dx = 0, dy = 0) => { if (type === "pointerdown") { const r = el.getBoundingClientRect(); origin = { x: r.left + 10, y: r.top + 10 }; } el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: origin.x + dx, clientY: origin.y + dy })); };
+  const pointer = (type, el, dx = 0, dy = 0) => { if (type === "pointerdown") { const r = el.getBoundingClientRect(); origin = { x: r.left + 10, y: r.top + 10 }; } el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: origin.x + dx, clientY: origin.y + dy, altKey: true })); }; // alt: exact moves, no snapping
   const saved = (text) => until(() => document.querySelector("[data-design-dock]") && !document.querySelector("[data-saving]") && frame.contentDocument.body.innerHTML.includes(text) && true, 3000, "the change didn't show");
   // Select and move the title.
   let h1 = doc.querySelector("h1");
@@ -681,12 +704,86 @@ const HAND_DESIGN_CHECK = `
   const exported = await exportSelected("png2x");
   // Duplicate, then undo.
   const count = () => [...document.querySelectorAll("[data-design]")].filter((d) => d.querySelector("span").textContent.startsWith(name + " copy")).length;
+  // Let go of the element first: with one selected, ⌘D duplicates it instead.
+  key("Escape");
+  await sleep(100);
   key("d", { metaKey: true });
   await until(() => count() === 1, 3000, "⌘D didn't duplicate the design");
   const copies = count();
   key("z", { metaKey: true });
   await until(() => count() === 0, 3000, "⌘Z didn't take the copy back");
   return { name, outline, layer, exported, copies, afterUndo: count(), image: imageResult };
+`
+
+// The tools and layout controls, by hand, on the thumbnail from step 9.
+const TOOLS_CHECK = `
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello eyeoh/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
+  card.querySelector("[role=button]").click();
+  await sleep(200);
+  const frame = card.querySelector("iframe");
+  const doc = frame.contentDocument;
+  const at = (type, el, x, y, mods = {}) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y, ...mods }));
+  const tool = async (name) => { document.querySelector("button[aria-label=" + name + "]").click(); await sleep(120); };
+  // Text tool: click, type, Enter.
+  await tool("Text");
+  at("pointerdown", doc.body, 300, 200);
+  const p = await until(() => doc.querySelector("[data-eyeoh-editing]"), 2000, "the text tool didn't start a text box");
+  p.textContent = "New line";
+  p.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(300);
+  // Shape tool: drag from (800, 100) to (1000, 250).
+  await tool("Shape");
+  at("pointerdown", doc.body, 800, 100); at("pointermove", doc.body, 900, 180); at("pointermove", doc.body, 1000, 250); at("pointerup", doc.body, 1000, 250);
+  await sleep(300);
+  const shapeEl = () => [...doc.body.querySelectorAll("div")].find((d) => d.style.background && d.style.width && !d.querySelector("*"));
+  const shape = await until(shapeEl, 2000, "the shape tool drew nothing");
+  // Resize it from its bottom-right handle: 100 design pixels wider.
+  const handle = await until(() => card.querySelector("[data-handle=se]"), 2000, "no resize handles");
+  const scale = card.querySelector("[role=button]").clientWidth / 1280;
+  const hr = handle.getBoundingClientRect();
+  const hx = hr.left + hr.width / 2, hy = hr.top + hr.height / 2;
+  at("pointerdown", handle, hx, hy); at("pointermove", handle, hx + 100 * scale, hy); at("pointerup", handle, hx + 100 * scale, hy);
+  await sleep(300);
+  // Drag the text so its centre comes 3 px short of the middle: it snaps.
+  const text = [...doc.querySelectorAll("p")].find((x) => x.textContent === "New line");
+  const tr = text.getBoundingClientRect();
+  const dx = 640 - 3 - (tr.left + tr.width / 2);
+  at("pointerdown", text, tr.left + 5, tr.top + 5); at("pointermove", text, tr.left + 5 + dx / 2, tr.top + 5); at("pointermove", text, tr.left + 5 + dx, tr.top + 5);
+  const guide = !!(await until(() => card.querySelector("[data-guide=x]"), 1000, "no guide").catch(() => null));
+  at("pointerup", text, tr.left + 5 + dx, tr.top + 5);
+  await sleep(300);
+  const nr = text.getBoundingClientRect();
+  const snapped = nr.left + nr.width / 2;
+  // Align the shape to the board's right, then send it back.
+  at("pointerdown", shape, shape.getBoundingClientRect().left + 5, shape.getBoundingClientRect().top + 5); at("pointerup", shape, shape.getBoundingClientRect().left + 5, shape.getBoundingClientRect().top + 5);
+  await sleep(150);
+  [...document.querySelectorAll("button[aria-label^='Align to the board']")].find((b) => b.getAttribute("aria-label").endsWith("right")).click();
+  await sleep(300);
+  const right = shape.getBoundingClientRect().right;
+  const index = () => Array.prototype.indexOf.call(doc.body.children, shapeEl());
+  const before = index();
+  [...document.querySelectorAll("[data-properties] button")].find((b) => b.textContent.trim() === "Back").click();
+  await sleep(300);
+  const after = index();
+  // Duplicate with ⌘D, copy and paste with ⌘C and ⌘V.
+  key("d", { metaKey: true }); await sleep(300);
+  key("c", { metaKey: true }); key("v", { metaKey: true }); await sleep(300);
+  const shapes = [...doc.body.querySelectorAll("div")].filter((d) => d.style.background && d.style.width && !d.querySelector("*")).length;
+  // The board itself: let go of the element, rename, recolour, resize.
+  key("Escape"); await sleep(200);
+  const panel = await until(() => document.querySelector("[data-board-panel]"), 2000, "the board panel didn't show");
+  const set = (el, value, proto = HTMLInputElement) => { Object.getOwnPropertyDescriptor(proto.prototype, "value").set.call(el, value); el.dispatchEvent(new Event(proto === HTMLSelectElement ? "change" : "input", { bubbles: true })); };
+  const nameInput = panel.querySelector("input[aria-label='Board name']");
+  set(nameInput, "cover"); nameInput.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); // React's onBlur
+  await sleep(300);
+  // The panel is drawn again after a rename: look it up afresh.
+  const bg = await until(() => document.querySelector("[data-board-panel] input[aria-label=Background]"), 2000, "no background control");
+  set(bg, "#2b6cb0");
+  await sleep(300);
+  set(document.querySelector("[data-board-panel] select[aria-label='Board size']"), "post", HTMLSelectElement);
+  await sleep(400);
+  const widthShown = document.querySelector("[data-board-panel] input[aria-label='Board width']").value;
+  return { snapped, guide, right, shapeIndex: [before, after], shapes, name: card.querySelector("span").textContent, widthShown };
 `
 
 const EXPORT_CHECK = `

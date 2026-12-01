@@ -1,10 +1,10 @@
-import { Frame, Hand, MessageCircle, MousePointer, Type, ZoomIn, type LucideIcon } from "lucide-react"
+import { Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
-import { DesignSurface, type DesignEditor } from "./DesignSurface"
+import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
@@ -26,7 +26,7 @@ interface CanvasProps {
   onZoomAt: (boardId: string, x: number, y: number) => void
   designElement: string | null // the selected element of the selected design
   onDesignElement: (path: string | null) => void
-  onDesignChange: (boardId: string, html: string, label: string) => void
+  onDesignChange: (boardId: string, change: { html?: string; css?: string }, label: string) => void
   onDesignEditor: (editor: DesignEditor | null) => void
   onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
@@ -35,7 +35,7 @@ interface CanvasProps {
 
 // The canvas: every board in the project, side by side. Pan, zoom and the
 // other tools come later; for now boards flow left to right.
-export type Tool = "select" | "zoom"
+export type Tool = "select" | "zoom" | "text" | "shape"
 
 export function CanvasView({ boards, designs, designExport, selected, onSelect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onPlayer, onPlaybackError }: CanvasProps) {
   const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
@@ -66,9 +66,11 @@ export function CanvasView({ boards, designs, designExport, selected, onSelect, 
                 selected={d.id === selected}
                 exporting={designExport?.id === d.id ? designExport.at : undefined}
                 element={d.id === selected ? designElement : null}
+                tool={tool === "text" || tool === "shape" ? tool : "select"}
+                onToolDone={() => onTool("select")}
                 onSelect={() => onSelect(d.id)}
                 onElement={onDesignElement}
-                onChange={(html, label) => onDesignChange(d.id, html, label)}
+                onChange={(change, label) => onDesignChange(d.id, change, label)}
                 onEditor={onDesignEditor}
                 onDropImage={(file, at) => onDropImage(d.id, file, at)}
               />
@@ -88,8 +90,13 @@ const TOOLS: Array<[string, LucideIcon]> = [
   ["Hand", Hand],
   ["New board", Frame],
   ["Text", Type],
+  ["Shape", Square],
   ["Comment", MessageCircle],
 ]
+
+// The tools the rail's buttons pick, and what each says on hover.
+const TOOL_OF: Record<string, Tool> = { Select: "select", Zoom: "zoom", Text: "text", Shape: "shape" }
+const TOOL_TITLE: Record<string, string> = { Zoom: "Zoom: click the video where it should zoom in", Text: "Text: click a design to add text", Shape: "Shape: drag on a design to draw a rectangle" }
 
 // SIZE_LABELS name the sizes in the New board menu.
 const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }
@@ -173,15 +180,15 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
               </div>
             )}
           </div>
-        ) : label === "Select" || label === "Zoom" ? (
+        ) : TOOL_OF[label] ? (
           <button
             key={label}
             type="button"
             aria-label={label}
-            aria-pressed={tool === (label === "Select" ? "select" : "zoom")}
-            title={label === "Zoom" ? "Zoom: click the video where it should zoom in" : label}
-            onClick={() => onTool(label === "Select" ? "select" : "zoom")}
-            className={`grid size-8 place-items-center rounded-md ${tool === (label === "Select" ? "select" : "zoom") ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg"}`}
+            aria-pressed={tool === TOOL_OF[label]}
+            title={TOOL_TITLE[label] ?? label}
+            onClick={() => onTool(TOOL_OF[label]!)}
+            className={`grid size-8 place-items-center rounded-md ${tool === TOOL_OF[label] ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg"}`}
           >
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -538,16 +545,18 @@ interface DesignBoardProps {
   selected: boolean
   exporting: number | undefined
   element: string | null
+  tool: DesignTool
+  onToolDone: () => void
   onSelect: () => void
   onElement: (path: string | null) => void
-  onChange: (html: string, label: string) => void
+  onChange: (change: { html?: string; css?: string }, label: string) => void
   onEditor: (editor: DesignEditor | null) => void
   onDropImage: (file: File, at: { x: number; y: number }) => void
 }
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it,
 // and edited by hand once it's selected.
-function DesignBoardView({ design, selected, exporting, element, onSelect, onElement, onChange, onEditor, onDropImage }: DesignBoardProps) {
+function DesignBoardView({ design, selected, exporting, element, tool, onToolDone, onSelect, onElement, onChange, onEditor, onDropImage }: DesignBoardProps) {
   // Bigger when selected, for working on it.
   const long = selected ? 720 : 480
   const width = design.width >= design.height ? long : Math.round(((selected ? 520 : 300) * design.width) / design.height)
@@ -569,8 +578,8 @@ function DesignBoardView({ design, selected, exporting, element, onSelect, onEle
         style={{ width, height }}
         className={`relative rounded-[3px] bg-white ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "cursor-pointer overflow-hidden ring-1 ring-boardline"}`}
       >
-        <div className="absolute inset-0 overflow-hidden rounded-[3px]">
-          <DesignSurface design={design} scale={width / design.width} active={selected} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onDropImage={onDropImage} />
+        <div className={`absolute inset-0 rounded-[3px] ${selected ? "" : "overflow-hidden"}`}>
+          <DesignSurface design={design} scale={width / design.width} active={selected} tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} />
         </div>
       </div>
     </div>

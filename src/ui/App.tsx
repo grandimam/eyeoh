@@ -36,6 +36,8 @@ export function App() {
   // The element selected in the selected design, and what can be done to it.
   const [designElement, setDesignElement] = useState<string | null>(null)
   const designEditor = useRef<DesignEditor | null>(null)
+  // Elements copied with ⌘C, to paste into any design.
+  const clipboard = useRef<string | null>(null)
   const [editor, setEditor] = useState<DesignEditor | null>(null)
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
@@ -393,10 +395,10 @@ export function App() {
 
   // saveDesign saves a hand edit to a design: one step to undo, not logged.
   const saveDesign = useCallback(
-    async (boardId: string, html: string, label: string) => {
+    async (boardId: string, change: { html?: string; css?: string; name?: string; width?: number; height?: number }, label: string) => {
       if (!bridge) return
       try {
-        applied(await bridge.updateDesign(boardId, { html }, label))
+        applied(await bridge.updateDesign(boardId, change, label))
       } catch (e) {
         note({ who: "eyeoh", text: "Couldn't save that change.", detail: cleanError(e), problem: true })
       }
@@ -533,6 +535,15 @@ export function App() {
         const clips = sel.cut.clips
         const anyKept = sel.index.words.slice(from, to + 1).some((w) => plays(clips, sel.sourceId ?? "", (w.startMs + w.endMs) / 2))
         void editWords(anyKept ? "cut" : "restore")
+      } else if (mod && key === "d" && selDesign && designElement && designEditor.current) {
+        e.preventDefault()
+        designEditor.current.duplicate(designElement)
+      } else if (mod && key === "c" && selDesign && designElement && designEditor.current) {
+        e.preventDefault()
+        clipboard.current = designEditor.current.outerHtml(designElement)
+      } else if (mod && key === "v" && selDesign && clipboard.current && designEditor.current) {
+        e.preventDefault()
+        designEditor.current.paste(clipboard.current)
       } else if (mod && key === "d" && (selDesign || sel?.cut)) {
         e.preventDefault()
         void duplicate((selDesign ?? sel!.cut!).id)
@@ -633,7 +644,7 @@ export function App() {
             onZoomAt={(id, x, y) => void zoomAt(id, x, y)}
             designElement={designElement}
             onDesignElement={setDesignElement}
-            onDesignChange={(id, html, label) => void saveDesign(id, html, label)}
+            onDesignChange={(id, change, label) => void saveDesign(id, change, label)}
             onDesignEditor={(ed) => {
               designEditor.current = ed
               setEditor(ed)
@@ -642,7 +653,7 @@ export function App() {
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
-          {selDesign && <DesignDock design={selDesign} selected={designElement} editor={editor} onSelect={setDesignElement} />}
+          {selDesign && <DesignDock design={selDesign} selected={designElement} editor={editor} onSelect={setDesignElement} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />}
           {sel && (
             <Dock
               board={sel}

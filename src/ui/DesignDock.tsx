@@ -1,21 +1,22 @@
-import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react"
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, Copy, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { DESIGN_FONTS } from "../shared/fonts"
-import type { DesignBoard } from "../shared/project"
+import { DESIGN_SIZES, type DesignBoard } from "../shared/project"
 import { firstFamily, parseBody, toHex, tree, type StyleProp } from "./design-dom"
-import type { DesignEditor } from "./DesignSurface"
+import type { DesignEditor, Edge } from "./DesignSurface"
 
 interface Props {
   design: DesignBoard
   selected: string | null // the selected element's path
   editor: DesignEditor | null
   onSelect: (path: string | null) => void
+  onBoardChange: (change: { name?: string; width?: number; height?: number }, label: string) => void
 }
 
 // The dock for a design board: its layers (the elements it's made of) and,
 // for the selected one, its properties; or the HTML and CSS when nothing is
 // selected. Changes save at once, each one step to undo.
-export function DesignDock({ design, selected, editor, onSelect }: Props) {
+export function DesignDock({ design, selected, editor, onSelect, onBoardChange }: Props) {
   const items = useMemo(() => tree(parseBody(design.html)), [design.html])
   return (
     <section aria-label={design.name} data-design-dock className="flex h-[262px] flex-none border-t border-line bg-panel">
@@ -25,9 +26,9 @@ export function DesignDock({ design, selected, editor, onSelect }: Props) {
           {design.width}×{design.height} · design
         </div>
         <div className="mt-auto flex flex-col gap-0.5 font-mono text-[11px] text-fg3">
-          <span>double-click text to edit</span>
-          <span>drop an image to place it</span>
-          <span>⌘D duplicates · ⌫ deletes</span>
+          <span>double-click: edit text</span>
+          <span>alt: drag without snapping</span>
+          <span>⌘D duplicate · ⌫ delete</span>
         </div>
       </div>
       <div role="tree" aria-label="Layers" className="flex w-[260px] flex-none flex-col overflow-y-auto border-r border-line py-3">
@@ -48,7 +49,7 @@ export function DesignDock({ design, selected, editor, onSelect }: Props) {
           </button>
         ))}
       </div>
-      <div className="min-w-0 flex-1">{selected && editor ? <Properties key={`${selected}:${design.html.length}`} path={selected} editor={editor} /> : <Code design={design} />}</div>
+      <div className="min-w-0 flex-1">{selected && editor ? <Properties key={`${selected}:${design.html.length}`} path={selected} editor={editor} /> : <BoardPanel key={`${design.id}:${design.width}×${design.height}:${design.name}`} design={design} editor={editor} onChange={onBoardChange} />}</div>
     </section>
   )
 }
@@ -70,6 +71,7 @@ function Properties({ path, editor }: { path: string; editor: DesignEditor }) {
   const name = "font-mono text-[11px] text-fg3"
   const input = "h-7 rounded-md border border-line bg-panel px-2 text-[12.5px] text-fg outline-none focus:border-sulfur"
   const aligned = (a: string) => style.textAlign === a || (a === "left" && style.textAlign === "start")
+  const action = "flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[12.5px] text-fg2 hover:text-fg"
   return (
     <div data-properties className="grid h-full grid-cols-[repeat(auto-fill,minmax(130px,1fr))] content-start gap-x-4 gap-y-3 overflow-y-auto px-[22px] pt-4 pb-3">
       <label className={`${field} col-span-2`}>
@@ -129,14 +131,130 @@ function Properties({ path, editor }: { path: string; editor: DesignEditor }) {
         <input aria-label="Letter spacing" type="number" step={0.5} defaultValue={style.letterSpacing === "normal" ? 0 : parseFloat(style.letterSpacing)} onBlur={(e) => set("letterSpacing", `${e.target.value}px`, "change the spacing")} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className={input} />
       </label>
       <label className={field}>
+        <span className={name}>line height</span>
+        <input aria-label="Line height" type="number" step={0.05} min={0.5} max={4} defaultValue={lineHeight(style.lineHeight, style.fontSize)} onBlur={(e) => set("lineHeight", e.target.value, "change the line height")} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className={input} />
+      </label>
+      <label className={field}>
+        <span className={name}>corner radius</span>
+        <input aria-label="Corner radius" type="number" min={0} max={2000} defaultValue={px(style.borderRadius)} onBlur={(e) => set("borderRadius", `${e.target.value}px`, "change the radius")} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className={input} />
+      </label>
+      <label className={field}>
         <span className={name}>opacity</span>
         <input aria-label="Opacity" type="range" min={0} max={1} step={0.05} defaultValue={Number(style.opacity)} onPointerUp={(e) => set("opacity", (e.target as HTMLInputElement).value, "change the opacity")} onKeyUp={(e) => set("opacity", (e.target as HTMLInputElement).value, "change the opacity")} className="h-7 accent-[var(--color-sulfur)]" />
       </label>
-      <div className={field}>
+      <div className={`${field} col-span-2`}>
+        <span className={name}>align to the board</span>
+        <div role="group" aria-label="Align to the board" className="flex h-7 w-fit gap-0.5 rounded-md bg-raised p-0.5">
+          {(
+            [
+              ["left", AlignStartVertical],
+              ["center", AlignCenterVertical],
+              ["right", AlignEndVertical],
+              ["top", AlignStartHorizontal],
+              ["middle", AlignCenterHorizontal],
+              ["bottom", AlignEndHorizontal],
+            ] as Array<[Edge, typeof AlignLeft]>
+          ).map(([edge, Icon]) => (
+            <button key={edge} type="button" aria-label={`Align to the board's ${edge}`} title={`To the board's ${edge}`} onClick={() => editor.align(path, edge)} className="grid w-7 place-items-center rounded text-fg2 hover:bg-panel hover:text-fg">
+              <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className={`${field} col-span-2`}>
         <span className={name}>element</span>
-        <button type="button" onClick={() => editor.remove(path)} className="flex h-7 w-fit items-center gap-1.5 rounded-md border border-line px-2 text-[12.5px] text-fg2 hover:border-lava hover:text-lava">
-          <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
-          Delete
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" onClick={() => editor.reorder(path, "front")} className={action}>
+            <ArrowUpToLine size={13} strokeWidth={1.75} aria-hidden="true" />
+            Forward
+          </button>
+          <button type="button" onClick={() => editor.reorder(path, "back")} className={action}>
+            <ArrowDownToLine size={13} strokeWidth={1.75} aria-hidden="true" />
+            Back
+          </button>
+          <button type="button" onClick={() => editor.duplicate(path)} className={action}>
+            <Copy size={13} strokeWidth={1.75} aria-hidden="true" />
+            Duplicate
+          </button>
+          <button type="button" onClick={() => editor.remove(path)} className={`${action} hover:border-lava hover:text-lava`}>
+            <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// lineHeight is a computed line height as a multiple of the font size.
+function lineHeight(lh: string, size: string): number {
+  if (lh === "normal") return 1.2
+  return Math.round((parseFloat(lh) / (parseFloat(size) || 1)) * 100) / 100
+}
+
+// BoardPanel is the design board itself, when no element is selected: its
+// name, size and background, and the HTML and CSS it's made of.
+function BoardPanel({ design, editor, onChange }: { design: DesignBoard; editor: DesignEditor | null; onChange: (change: { name?: string; width?: number; height?: number }, label: string) => void }) {
+  const [code, setCode] = useState(false)
+  const [bg, setBg] = useState(() => toHex(editor?.backgroundOf() ?? "") || "#ffffff")
+  useEffect(() => setBg(toHex(editor?.backgroundOf() ?? "") || "#ffffff"), [editor, design.html, design.css])
+  if (code) {
+    return (
+      <div className="relative h-full">
+        <button type="button" onClick={() => setCode(false)} className="absolute top-3 right-4 z-10 font-mono text-[11px] text-fg3 hover:text-fg">
+          board
+        </button>
+        <Code design={design} />
+      </div>
+    )
+  }
+  const field = "flex flex-col gap-1"
+  const name = "font-mono text-[11px] text-fg3"
+  const input = "h-7 rounded-md border border-line bg-panel px-2 text-[12.5px] text-fg outline-none focus:border-sulfur"
+  const size = (w: number, h: number) => (w !== design.width || h !== design.height) && onChange({ width: w, height: h }, `resize the board to ${w}×${h}`)
+  return (
+    <div data-board-panel className="grid h-full grid-cols-[repeat(auto-fill,minmax(130px,1fr))] content-start gap-x-4 gap-y-3 overflow-y-auto px-[22px] pt-4 pb-3">
+      <label className={`${field} col-span-2`}>
+        <span className={name}>name</span>
+        <input aria-label="Board name" defaultValue={design.name} onBlur={(e) => e.target.value.trim() && e.target.value !== design.name && onChange({ name: e.target.value }, "rename")} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className={input} />
+      </label>
+      <label className={field}>
+        <span className={name}>width</span>
+        <input aria-label="Board width" type="number" min={16} max={8192} defaultValue={design.width} onBlur={(e) => size(Math.round(Number(e.target.value)), design.height)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className={input} />
+      </label>
+      <label className={field}>
+        <span className={name}>height</span>
+        <input aria-label="Board height" type="number" min={16} max={8192} defaultValue={design.height} onBlur={(e) => size(design.width, Math.round(Number(e.target.value)))} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className={input} />
+      </label>
+      <label className={field}>
+        <span className={name}>size</span>
+        <select aria-label="Board size" value="" onChange={(e) => e.target.value && size(DESIGN_SIZES[e.target.value as keyof typeof DESIGN_SIZES].width, DESIGN_SIZES[e.target.value as keyof typeof DESIGN_SIZES].height)} className={input}>
+          <option value="">{design.width}×{design.height}</option>
+          {Object.entries(DESIGN_SIZES).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v.name} · {v.width}×{v.height}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={field}>
+        <span className={name}>background</span>
+        <input
+          aria-label="Background"
+          type="color"
+          value={bg}
+          disabled={!editor}
+          onChange={(e) => {
+            setBg(e.target.value)
+            editor?.setBackground(e.target.value)
+          }}
+          className={`${input} p-0.5`}
+        />
+      </label>
+      <div className={field}>
+        <span className={name}>made of</span>
+        <button type="button" onClick={() => setCode(true)} className="flex h-7 w-fit items-center rounded-md border border-line px-2 font-mono text-[11.5px] text-fg2 hover:text-fg">
+          html · css
         </button>
       </div>
     </div>

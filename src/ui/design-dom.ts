@@ -66,7 +66,9 @@ export function label(el: Element): string {
     .trim()
   if (own) return `“${own.length > 28 ? `${own.slice(0, 28)}…` : own}”`
   const cls = el.getAttribute("class")?.trim().split(/\s+/)[0]
-  return cls ? `.${cls}` : tag
+  if (cls) return `.${cls}`
+  // An empty box is a shape: what the shape tool draws.
+  return tag === "div" && el.children.length === 0 && !(el.textContent ?? "").trim() ? "shape" : tag
 }
 
 // parseBody parses a design's HTML the way its frame does.
@@ -94,7 +96,7 @@ export function moveTo(el: HTMLElement, x: number, y: number) {
 }
 
 // The style properties the properties panel shows and sets.
-export const STYLE_PROPS = ["fontFamily", "fontSize", "fontWeight", "color", "backgroundColor", "textAlign", "letterSpacing", "lineHeight", "opacity"] as const
+export const STYLE_PROPS = ["fontFamily", "fontSize", "fontWeight", "color", "backgroundColor", "textAlign", "letterSpacing", "lineHeight", "opacity", "borderRadius"] as const
 export type StyleProp = (typeof STYLE_PROPS)[number]
 
 // toHex turns a computed colour (rgb() or rgba()) into #rrggbb for a colour
@@ -109,4 +111,22 @@ export function toHex(color: string): string {
 // firstFamily is the first name in a font-family list, without quotes.
 export function firstFamily(family: string): string {
   return (family.split(",")[0] ?? "").trim().replace(/^["']|["']$/g, "")
+}
+
+// snap moves a rect being dragged by (dx, dy) onto the nearest line within
+// reach: the board's edges and centre, and the edges and centres of the
+// other elements. It returns the move, and the lines it snapped to.
+export function snap(rect: { left: number; top: number; width: number; height: number }, dx: number, dy: number, others: Array<{ left: number; top: number; width: number; height: number }>, width: number, height: number, reach: number) {
+  const xs = [0, width / 2, width, ...others.flatMap((o) => [o.left, o.left + o.width / 2, o.left + o.width])]
+  const ys = [0, height / 2, height, ...others.flatMap((o) => [o.top, o.top + o.height / 2, o.top + o.height])]
+  const best = (edges: number[], lines: number[]) => {
+    let pick: { by: number; line: number } | null = null
+    for (const e of edges) for (const l of lines) if (Math.abs(l - e) <= reach && (!pick || Math.abs(l - e) < Math.abs(pick.by))) pick = { by: l - e, line: l }
+    return pick
+  }
+  const left = rect.left + dx
+  const top = rect.top + dy
+  const sx = best([left, left + rect.width / 2, left + rect.width], xs)
+  const sy = best([top, top + rect.height / 2, top + rect.height], ys)
+  return { dx: dx + (sx?.by ?? 0), dy: dy + (sy?.by ?? 0), x: sx ? [sx.line] : [], y: sy ? [sy.line] : [] }
 }
