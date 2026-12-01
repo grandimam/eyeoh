@@ -289,6 +289,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
         else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
+        // A recipe: /package writes titles, a description and chapters.
+        await page<boolean>(AI_PACKAGE_CHECK)
+        const pkg = path.join(dir, "package.md")
+        const text = fs.existsSync(pkg) ? fs.readFileSync(pkg, "utf8") : ""
+        if (!/0:00/.test(text)) problems.push(`/package didn't write package.md with chapters: ${text.slice(0, 200)}`)
+        else done.push(`/package wrote package.md (${text.split("\n").length} lines, chapters from 0:00)`)
         // Asked about a picked layer: pick a title, ask for it bigger.
         const g = await page<{ before: number; after: number }>(AI_CHIP_CHECK)
         if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px)`)
@@ -410,6 +416,18 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else if (!k.changed || !html.includes("Hand made")) problems.push("changing the thumbnail's headline in the inspector didn't re-render and save it")
       else if (!/^Thumbnail/.test(k.layer)) problems.push(`the layers list calls the component "${k.layer}"`)
       else done.push("inserted a thumbnail component, changed its headline in the inspector, saw it named in the layers")
+    }
+
+    // Recipes: / lists them, Tab completes one, and a project's own recipe
+    // file is one of them.
+    if (problems.length === 0) {
+      fs.mkdirSync(path.join(dir, ".eyeoh", "recipes"), { recursive: true })
+      fs.writeFileSync(path.join(dir, ".eyeoh", "recipes", "intro.md"), "description: Add the weekly intro\n\nAdd my intro to $ARGUMENTS.\n")
+      const rc = await page<{ listed: string[]; completed: string; own: boolean }>(RECIPES_CHECK)
+      if (!["init", "tidy", "thumbnail", "shorts", "package"].every((n) => rc.listed.includes(n))) problems.push(`typing / listed ${rc.listed.join(", ")}`)
+      else if (rc.completed !== "/thumbnail ") problems.push(`Tab after /thu left "${rc.completed}"`)
+      else if (!rc.own) problems.push("the project's own recipe (.eyeoh/recipes/intro.md) isn't one of them")
+      else done.push(`typed / for the recipes (${rc.listed.length}), completed /thumbnail with Tab, and found the project's own /intro`)
     }
 
     // 11. Pages and chats.
@@ -1155,6 +1173,21 @@ const AI_AGENT_CHECK = `
   return { question, options, captions };
 `
 
+// The /package recipe, with the video selected.
+const AI_PACKAGE_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  board().querySelector("[aria-label^=Select]").click(); await sleep(200);
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "/package"); box.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(80);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 5000, "the AI didn't start");
+  await until(() => !document.querySelector("[data-run]"), 150000, "the AI didn't answer");
+  await sleep(300);
+  return true;
+`
+
 // Inside a design, pick its title and ask for it bigger.
 const AI_CHIP_CHECK = `
   key("Escape"); key("Escape"); key("Escape"); await sleep(150);
@@ -1178,6 +1211,21 @@ const AI_CHIP_CHECK = `
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);
   return { before, after: size() };
+`
+
+const RECIPES_CHECK = `
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  const type = async (t) => { set.call(box, t); box.dispatchEvent(new Event("input", { bubbles: true })); await sleep(80); };
+  await type("/");
+  const listed = [...document.querySelectorAll("[role=listbox][aria-label=Recipes] [data-recipe]")].map((b) => b.dataset.recipe);
+  await type("/thu");
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  await sleep(80);
+  const completed = box.value;
+  const own = (await window.eyeoh.recipes()).some((r) => r.name === "intro" && r.prompt.includes("$ARGUMENTS"));
+  await type("");
+  return { listed, completed, own };
 `
 
 const COMPONENT_CHECK = `

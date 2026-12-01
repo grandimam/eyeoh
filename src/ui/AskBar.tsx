@@ -23,6 +23,7 @@ interface Props {
   onOpenFolder?: () => void
   onNewProject?: () => void
   files: string[] // the folder's files, for @mentions
+  recipes: Array<{ name: string; description: string }> // for /name
   canAsk: boolean
   placeholder: string
   status: string // the model, or why it can't be asked
@@ -40,13 +41,15 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, files, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [projects, setProjects] = useState(false) // the project chooser
   // @mentions: the file names that match what's typed after an @.
   const [mention, setMention] = useState<{ query: string; at: number; pick: number } | null>(null)
+  // /recipes: while the box holds only "/" and a name being typed.
+  const [cmdPick, setCmdPick] = useState(0)
   const root = useRef<HTMLDivElement | null>(null)
   const box = useRef<HTMLTextAreaElement | null>(null)
   const end = useRef<HTMLDivElement | null>(null)
@@ -93,6 +96,8 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
 
   const question = run?.question ?? null
   const matches = mention ? files.filter((f) => f.toLowerCase().includes(mention.query.toLowerCase())).slice(0, 8) : []
+  const cmd = /^\/([a-z0-9-]*)$/i.exec(draft)
+  const cmds = cmd ? recipes.filter((r) => r.name.startsWith(cmd[1]!.toLowerCase())) : []
   // insert puts @path in place of what's being typed after the @ (quoted if
   // it has a space).
   const insert = (file: string) => {
@@ -267,6 +272,28 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           </div>
         </div>
       )}
+      {cmds.length > 0 && (
+        <div role="listbox" aria-label="Recipes" className={`absolute right-0 bottom-[calc(100%+8px)] left-0 z-10 flex max-h-[300px] flex-col overflow-y-auto p-1 ${card}`}>
+          {cmds.map((r, i) => (
+            <button
+              key={r.name}
+              type="button"
+              role="option"
+              aria-selected={i === cmdPick % cmds.length}
+              data-recipe={r.name}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                setDraft(`/${r.name} `)
+                box.current?.focus()
+              }}
+              className={`flex h-8 items-center gap-3 rounded-md px-2 text-left ${i === cmdPick % cmds.length ? "bg-raised" : ""}`}
+            >
+              <span className="flex-none text-[12px] text-fg">/{r.name}</span>
+              <span className="truncate text-[11.5px] text-fg3">{r.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {mention && matches.length > 0 && (
         <div role="listbox" aria-label="Files" className={`absolute right-0 bottom-[calc(100%+8px)] left-0 z-10 flex max-h-[260px] flex-col overflow-y-auto p-1 ${card}`}>
           {matches.map((f, i) => (
@@ -325,6 +352,20 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
               box.current?.focus()
             }}
             onKeyDown={(e) => {
+              if (cmds.length > 0 && !e.nativeEvent.isComposing) {
+                const exact = cmds.find((r) => r.name === cmd![1]!.toLowerCase())
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault()
+                  setCmdPick((p) => (p + (e.key === "ArrowDown" ? 1 : cmds.length - 1)) % cmds.length)
+                  return
+                }
+                if (e.key === "Tab" || (e.key === "Enter" && !exact)) {
+                  e.preventDefault()
+                  setDraft(`/${cmds[cmdPick % cmds.length]!.name} `)
+                  setCmdPick(0)
+                  return
+                }
+              }
               if (mention && matches.length > 0) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault()

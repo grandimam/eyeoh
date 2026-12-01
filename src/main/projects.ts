@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { recipeFile, recipeName, recipeText, type Recipe } from "../shared/recipes"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
 import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, Project, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
@@ -123,6 +124,42 @@ export class ProjectStore {
     }
     const notes = text.search(/^## Notes[ \t]*$/m)
     this.writeNotes(notes >= 0 ? `${text.slice(0, notes)}${section}\n\n${text.slice(notes)}` : `${text.trimEnd()}\n\n${section}\n`)
+  }
+
+  // The project's own recipes, in .eyeoh/recipes/<name>.md.
+  listRecipes(): Recipe[] {
+    const dir = path.join(this.need(), EYEOH_DIR, "recipes")
+    try {
+      return fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith(".md"))
+        .sort()
+        .map((f) => recipeFile(f.slice(0, -3), fs.readFileSync(path.join(dir, f), "utf8")))
+    } catch {
+      return []
+    }
+  }
+
+  saveRecipe(name: string, description: string, prompt: string): string {
+    const clean = recipeName(name)
+    if (!clean) throw new Error("a recipe needs a name of letters, numbers and dashes")
+    const dir = path.join(this.need(), EYEOH_DIR, "recipes")
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, `${clean}.md`), recipeText({ description, prompt }))
+    return clean
+  }
+
+  // writeTextFile writes text (Markdown, plain text, subtitles, CSV, JSON)
+  // to a file in the folder, never in .eyeoh, and returns its path there.
+  writeTextFile(rel: string, text: string): string {
+    const root = this.need()
+    const clean = rel.replace(/^@/, "").replace(/^\/+/, "")
+    const full = path.resolve(root, clean)
+    if (!full.startsWith(root + path.sep) || full.startsWith(path.join(root, EYEOH_DIR) + path.sep)) throw new Error(`"${rel}" isn't in the project folder`)
+    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("eyeoh writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, text.endsWith("\n") ? text : `${text}\n`)
+    return path.relative(root, full).split(path.sep).join("/")
   }
 
   // The folder's own files, as the creator sees them: everything but what's

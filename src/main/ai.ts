@@ -85,6 +85,8 @@ export interface AskHooks {
   writeNotes?: (text: string) => void // EYEOH.md, written whole
   askCreator?: (question: string, options: string[]) => Promise<string> // waits for the answer
   setBrand?: (section: string) => void // EYEOH.md's Brand section, rewritten
+  saveRecipe?: (name: string, description: string, prompt: string) => string // its name, cleaned
+  writeTextFile?: (file: string, text: string) => string // its path in the folder
   signal: AbortSignal
 }
 
@@ -275,6 +277,8 @@ const inputs = {
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
   add_component: z.object({ board: boardArg, kind: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().positive().optional(), height: z.number().positive().optional(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional() }),
   update_component: z.object({ board: boardArg, id: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])) }),
+  save_recipe: z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), prompt: z.string().min(1).max(8000) }),
+  write_text_file: z.object({ path: z.string().min(1).max(300), text: z.string().max(200_000) }),
   set_brand: z.object({ heading_font: z.string().min(1).max(60).optional(), body_font: z.string().min(1).max(60).optional(), background: z.string().optional(), text: z.string().optional(), accent: z.string().optional(), logo: z.string().max(300).optional() }),
   plan: z.object({ items: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "doing", "done"]) })).min(1).max(20) }),
   read_recording: z.object({ recording: recordingArg }),
@@ -320,6 +324,8 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
     input_schema: obj({ board: boardProp, kind: { type: "string", enum: COMPONENTS.map((c) => c.kind) }, props: { type: "object", description: "the component's fields", additionalProperties: { type: ["string", "number"] } }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" } }, ["kind"]),
   },
   update_component: { name: "update_component", description: "Change a component's fields by its id (on a design, or in a video's layer); fields left out stay as they are. It's re-rendered where it is.", input_schema: obj({ board: boardProp, id: { type: "string" }, props: { type: "object", additionalProperties: { type: ["string", "number"] } } }, ["id", "props"]) },
+  save_recipe: { name: "save_recipe", description: "Save a recipe: a task the creator asks for again and again, run later as /name in the ask box. prompt is the task, written as you'd want to be asked it, with $ARGUMENTS where what they type after the name goes. Only when the creator asks to save one.", input_schema: obj({ name: { type: "string", description: "lowercase, with dashes" }, description: { type: "string", description: "one line, shown in the list" }, prompt: { type: "string" } }, ["name", "description", "prompt"]) },
+  write_text_file: { name: "write_text_file", description: "Write a text file into the project folder: titles, a description, chapters, a script, subtitles. Markdown (.md), plain text, .srt, .vtt, .csv or .json only; a path in the folder, made if it's new, replaced if it's there.", input_schema: obj({ path: { type: "string" }, text: { type: "string" } }, ["path", "text"]) },
   set_brand: { name: "set_brand", description: "Set the channel's brand in EYEOH.md, which every component uses: fonts (from the bundled list), colours (background, text, accent as hex) and a logo (a file in the folder). Fields left out stay as they are.", input_schema: obj({ heading_font: { type: "string" }, body_font: { type: "string" }, background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, logo: { type: "string" } }) },
   new_video_board: { name: "new_video_board", description: "Make a video board that plays a recording whole, to cut and work on: recordings are assets until a board is made from one. Only when the task needs a new cut; to change an existing board, name it instead.", input_schema: obj({ recording: recordingProp, name: { type: "string", description: "the board's name; the recording's, if left out" } }) },
   plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
@@ -579,6 +585,18 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       if (!layer) throw new Error(`there's no component "${a.id}" on "${b.name}"`)
       const html = updateComponent(layer.html, a.id, a.props as Props, st.brand, { width: b.output.width, height: b.output.height })
       return put({ ...b, layers: b.layers.map((l) => (l.id === layer.id ? { ...l, html } : l)) }, "changed a component")
+    }
+    case "save_recipe": {
+      const a = parse(inputs.save_recipe, raw)
+      if (!st.hooks.saveRecipe) throw new Error("recipes can't be saved here")
+      const name = st.hooks.saveRecipe(a.name, a.description, a.prompt)
+      return { action: `saved the recipe /${name}`, content: `Saved: the creator can run it as /${name}.` }
+    }
+    case "write_text_file": {
+      const a = parse(inputs.write_text_file, raw)
+      if (!st.hooks.writeTextFile) throw new Error("files can't be written here")
+      const rel = st.hooks.writeTextFile(a.path, a.text)
+      return { action: `wrote ${rel}`, content: `Wrote ${rel} in the project folder.` }
     }
     case "set_brand": {
       const a = parse(inputs.set_brand, raw)

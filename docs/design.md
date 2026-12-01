@@ -81,6 +81,17 @@ through OpenRouter):
   All its changes, across every board, are one step to undo; a board edited
   by hand meanwhile voids its edit rather than being overwritten.
 
+Recipes, as Claude Code's slash commands (`src/shared/recipes.ts`): type /
+in the ask box for the list, Tab to complete, and anything after the name
+fills its $ARGUMENTS. Built in: /init (set up EYEOH.md), /tidy (pauses,
+fillers, captions, loudness), /thumbnail (three options on the thumbnail
+component, checked small), /shorts (the best moments as 9:16 versions),
+/package (titles, a description and chapters, written to package.md). A
+project keeps its own in .eyeoh/recipes/<name>.md ("description: …" then the
+task); the agent saves one with `save_recipe` when asked, and writes text
+files into the folder (Markdown, text, subtitles, CSV, JSON) with
+`write_text_file`.
+
 The top bar opens EYEOH.md in the creator's editor and the assets folder in
 Finder.
 

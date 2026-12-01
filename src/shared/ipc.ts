@@ -1,3 +1,4 @@
+import type { Recipe } from "./recipes"
 import type { Brand } from "./components"
 // What the UI can ask of the rest of the app, through window.eyeoh. The
 // preload can't import this file (it runs sandboxed), so it repeats the
@@ -23,6 +24,7 @@ export const IPC = {
   copyIn: "eyeoh:project:copy-in",
   listFiles: "eyeoh:project:files",
   projectBrand: "eyeoh:project:brand",
+  recipes: "eyeoh:project:recipes",
   projectChanged: "eyeoh:project:changed",
   filesChanged: "eyeoh:project:files-changed",
   recordingReady: "eyeoh:project:recording-ready",
@@ -277,6 +279,7 @@ export interface EyeohBridge {
   copyIn(path: string): Promise<string> // a dropped file, copied into the folder
   listFiles(): Promise<AssetEntry[]>
   projectBrand(): Promise<Brand> // from EYEOH.md, its logo a URL
+  recipes(): Promise<Recipe[]> // built in, and the project's own
   onProjectChanged(listener: () => void): () => void
   onFilesChanged(listener: () => void): () => void
   onRecordingReady(listener: (r: RecordingState) => void): () => void

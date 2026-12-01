@@ -21,6 +21,7 @@ import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
 import { DEFAULT_BRAND, type Brand } from "../shared/components"
+import { BUILT_IN_RECIPES, expandRecipe, type Recipe } from "../shared/recipes"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
 import { placeholderFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
@@ -75,6 +76,7 @@ export function App() {
   const [files, setFiles] = useState<AssetEntry[]>([])
   // The brand every component uses, from EYEOH.md.
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
+  const [recipes, setRecipes] = useState<Recipe[]>(BUILT_IN_RECIPES)
   const pendingInsert = useRef<string | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [recent, setRecent] = useState<Array<{ dir: string; name: string; displayDir: string }>>([])
@@ -159,6 +161,7 @@ export function App() {
     setProject(st.project)
     setRecent(st.recent)
     setBrand(st.brand)
+    void bridge.recipes().then(setRecipes, () => {})
     setRecordings(recs)
     setFiles(st.files)
     setBoards(videos)
@@ -531,8 +534,8 @@ export function App() {
       const designsBefore = designs
       const range = !about && sel && selection ? selectedRange(selection) : null
       say({ who: "you", text: request })
-      // /init: set up EYEOH.md, as Claude Code's /init sets up CLAUDE.md.
-      const task = request.trim() === "/init" ? INIT_TASK : request
+      // /name runs a recipe: its words are the task.
+      const task = expandRecipe(request, recipes) ?? request
       setRun({ plan: [], steps: [], question: null })
       setWorking({ boardId: target?.id ?? "", step: target ? "reading the board" : "thinking" })
       try {
@@ -554,9 +557,12 @@ export function App() {
         say(message === "stopped" ? { who: "eyeoh", text: "Stopped. Nothing changed." } : { who: "eyeoh", text: "That didn't work.", detail: message, problem: true })
       } finally {
         setWorking(null)
+        // It may have saved a recipe, or changed the brand.
+        void bridge.recipes().then(setRecipes, () => {})
+        void bridge.projectBrand().then(setBrand, () => {})
       }
     },
-    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say],
+    [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say, recipes],
   )
 
   const newDesign = useCallback(
@@ -988,6 +994,7 @@ export function App() {
             onOpenFolder={onOpen}
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             files={files.map((f) => f.path)}
+            recipes={recipes}
             canAsk={!!ai?.ready && !working}
             placeholder={placeholderFor(selectionKind)}
             status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
@@ -1066,10 +1073,6 @@ function videoIn(r: EditResult): VideoBoard | undefined {
 function isVideo(file: string): boolean {
   return /\.(mov|mp4|m4v|webm|mkv)$/i.test(file)
 }
-
-// What /init asks: set up EYEOH.md with the creator.
-const INIT_TASK =
-  "Set up EYEOH.md for this channel. First look at what's in the project (the recordings, the boards, the assets folder) and work out what you can: what the channel is about, who it's for, how it looks and sounds. Then ask me about what you can't tell, a question at a time, with options where you can. Then write EYEOH.md with write_notes, keeping its headings, and tell me in a sentence what you wrote."
 
 function changes(target: ProjectBoard | null, r: EditResult, designsBefore: DesignBoard[], costUsd: number | null): string {
   const parts: string[] = []

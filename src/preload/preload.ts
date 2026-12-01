@@ -33,6 +33,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     copyIn: (file: string): Promise<string> => ipcRenderer.invoke("eyeoh:project:copy-in", String(file)),
     listFiles: (): Promise<AssetEntry[]> => ipcRenderer.invoke("eyeoh:project:files"),
     projectBrand: () => ipcRenderer.invoke("eyeoh:project:brand"),
+    recipes: () => ipcRenderer.invoke("eyeoh:project:recipes"),
     onProjectChanged: (listener: () => void) => {
       const handler = () => listener()
       ipcRenderer.on("eyeoh:project:changed", handler)

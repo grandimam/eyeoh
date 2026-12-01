@@ -11,6 +11,7 @@ import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
 import { DEFAULT_BRAND, parseBrand } from "../shared/components"
+import { BUILT_IN_RECIPES } from "../shared/recipes"
 import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
@@ -541,6 +542,12 @@ function start() {
     return rel
   })
 
+  ipcMain.handle(IPC.recipes, (e) => {
+    checkSender(e)
+    const own = projects?.dir ? projects.listRecipes() : []
+    return [...BUILT_IN_RECIPES.filter((r) => !own.some((o) => o.name === r.name)), ...own]
+  })
+
   ipcMain.handle(IPC.projectBrand, (e) => {
     checkSender(e)
     return projects?.dir ? brandOf(projects.readNotes()) : DEFAULT_BRAND
@@ -835,6 +842,8 @@ function start() {
           remember: (note) => projects!.remember(note),
           writeNotes: (text) => projects!.writeNotes(text),
           setBrand: (section) => projects!.setBrand(section),
+          saveRecipe: (name, description, prompt) => projects!.saveRecipe(name, description, prompt),
+          writeTextFile: (file, text) => projects!.writeTextFile(file, text),
           askCreator: (question, options) =>
             new Promise<string>((resolve, reject) => {
               const id = `q${++questionCount}`
