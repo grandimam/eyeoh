@@ -1,12 +1,16 @@
 import type { OpenedVideo, ProbeResult } from "../shared/ipc"
+import type { ImportProgress, VideoIndex } from "../shared/media-index"
 
 // A board on the canvas. For now every board is a video someone opened; design
 // boards come with layers (milestone 4).
 export interface Board {
-  id: string
+  id: string // the video's path
   video: OpenedVideo
   info?: ProbeResult
-  error?: string
+  error?: string // can't read or play it
+  importing?: ImportProgress
+  index?: VideoIndex // once imported; proxy and frames are eyeoh-media: URLs
+  importError?: string
 }
 
 // One line in the chat's log: something someone, or eyeoh, did.

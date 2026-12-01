@@ -2,12 +2,14 @@
 // file dialogs, and the worker that does heavy work. The UI reaches all of it
 // only through window.eyeoh (preload.ts), and every call is checked here.
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
-import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
-import { IPC, type OpenedVideo } from "../shared/ipc"
-import { MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
+import { IPC, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
+import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
+import { ProjectStore } from "./projects"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
 import { WorkerClient } from "./worker-client"
@@ -22,14 +24,31 @@ const devURL = process.env.EYEOH_DEV_URL
 const uiOrigin = (devURL && originOf(devURL)) || APP_ORIGIN
 const smoke = !!process.env.EYEOH_SMOKE
 const UI_ROOT = path.join(__dirname, "..", "..", "ui") // dist/app/main -> dist/ui
-const VIDEO_EXTENSIONS = ["mov", "mp4", "m4v", "webm", "mkv"]
 
-// Files the person opened this session: the only ones eyeoh-media: serves and
-// the worker reads.
+// Files the person opened this session: the only ones the worker reads.
+// eyeoh-media: serves those, and what eyeoh made in the project folder.
 const granted = new Set<string>()
+const access = new Access()
 
 let win: BrowserWindow | undefined
 let worker: WorkerClient | undefined
+let projects: ProjectStore | undefined
+
+// The session's projects go in ~/Movies/eyeoh (EYEOH_PROJECTS_DIR elsewhere).
+function store(): ProjectStore {
+  projects ??= new ProjectStore(process.env.EYEOH_PROJECTS_DIR || path.join(app.getPath("videos"), "eyeoh"))
+  return projects
+}
+
+// The speech model `npm run fetch-model` downloads.
+function modelPath(): string {
+  return process.env.EYEOH_WHISPER_MODEL || path.join(app.getPath("userData"), "models", "ggml-base.en.bin")
+}
+
+function tildify(p: string): string {
+  const home = os.homedir()
+  return p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
+}
 
 // Videos opened some other way than the dialog wait here until the UI asks
 // for them (takeOpened); after that they go straight to it.
@@ -44,10 +63,6 @@ function openFile(file: string): OpenedVideo {
   return video
 }
 
-// videoFilesIn picks the existing video files out of command-line arguments.
-function videoFilesIn(args: readonly string[]): string[] {
-  return args.filter((a) => VIDEO_EXTENSIONS.includes(path.extname(a).slice(1).toLowerCase()) && fs.existsSync(a))
-}
 
 // binDir is where the bundled tools are: inside the app once packaged, else
 // resources/bin/<arch> in the repository.
@@ -59,7 +74,15 @@ function binDir(): string {
 function grant(file: string): OpenedVideo {
   const p = path.resolve(file)
   granted.add(p)
+  access.allowFile(p)
   return { path: p, name: path.basename(p), url: mediaURL(p) }
+}
+
+function openedFile(file: unknown): string {
+  if (typeof file !== "string") throw new Error("this needs a file path")
+  const p = path.resolve(file)
+  if (!granted.has(p)) throw new Error("eyeoh can only read files you opened")
+  return p
 }
 
 // checkSender refuses calls from anything but eyeoh's own UI, such as a page
@@ -85,7 +108,7 @@ function start() {
     headers.set("content-security-policy", CSP)
     return new Response(res.body, { status: res.status, headers })
   })
-  protocol.handle(MEDIA_SCHEME, (req) => serveMedia(req.url, req.headers.get("range"), granted))
+  protocol.handle(MEDIA_SCHEME, (req) => serveMedia(req.url, req.headers.get("range"), access))
 
   worker = new WorkerClient(path.join(__dirname, "..", "worker", "worker.js"), { [BIN_DIR_ENV]: binDir() })
 
@@ -104,10 +127,30 @@ function start() {
 
   ipcMain.handle(IPC.probe, async (e, file: unknown) => {
     checkSender(e)
-    if (typeof file !== "string") throw new Error("probe needs a file path")
-    const p = path.resolve(file)
-    if (!granted.has(p)) throw new Error("eyeoh can only read files you opened")
-    return worker!.call("probe", { file: p })
+    return worker!.call("probe", { file: openedFile(file) })
+  })
+
+  ipcMain.handle(IPC.importVideo, async (e, file: unknown): Promise<ImportedVideo> => {
+    checkSender(e)
+    const p = openedFile(file)
+    const info = await worker!.call("probe", { file: p })
+    const projects = store()
+    const { sourceId, boardId } = projects.addVideo(p, info)
+    const dir = projects.dir!
+    access.allowDir(dir)
+    const sender = e.sender
+    const index = await worker!.call(
+      "import",
+      { source: p, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath() },
+      (progress) => {
+        if (!sender.isDestroyed()) sender.send(IPC.importProgress, { path: p, progress })
+      },
+    )
+    return {
+      project: { name: projects.project!.name, dir, displayDir: tildify(dir) },
+      boardId,
+      index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) },
+    }
   })
 
   ipcMain.handle(IPC.takeOpened, (e): OpenedVideo[] => {
@@ -118,7 +161,7 @@ function start() {
 
   if (smoke && process.platform === "darwin") app.dock?.hide()
   createWindow()
-  if (smoke) void runSmoke({ win: win!, open: openFile, binDir: binDir() })
+  if (smoke) void runSmoke({ win: win!, open: openFile, binDir: binDir(), modelPath: modelPath() })
   else for (const file of videoFilesIn(process.argv)) openFile(file)
 
   app.on("activate", () => {

@@ -16,9 +16,10 @@ eyeoh is a desktop app for macOS and Linux. Your footage stays on your
 computer. Only the transcript and a few small frames go to the model.
 
 > [!NOTE]
-> **Early.** The app opens videos as boards on a canvas, plays them and reads
-> their details. Nothing edits yet. The plan is in
-> [docs/design.md](docs/design.md).
+> **Early.** The app opens videos as boards on a canvas and imports them: a
+> working copy that always plays, the transcript word by word, shots with a
+> frame each, silences and loudness, all saved in a project folder. Nothing
+> edits yet. The plan is in [docs/design.md](docs/design.md).
 
 ## What it's for
 
@@ -45,16 +46,27 @@ nothing, and the AI can only make changes that eyeoh's actions allow.
 
 ## Development
 
-You need Node 22 or later, plus `ffmpeg` and `ffprobe` on your PATH
-(`brew install ffmpeg`).
+You need Node 22 or later, ffmpeg, and whisper.cpp for transcripts:
 
 ```sh
+brew install ffmpeg whisper-cpp
 npm install
-npm run dev       # the UI on a Vite dev server, inside the Electron window
-npm run check     # typecheck and tests
-npm run smoke     # build, open the app hidden, check it works end to end, quit
-npm run dist      # package for macOS (a DMG per CPU) into dist/release
+npm run fetch-model   # the speech model, once per machine (about 142 MB)
 ```
+
+Then:
+
+```sh
+npm run dev               # the UI on a Vite dev server, inside the Electron window
+npm run dev -- demo.mov   # the same, opening a video
+npm run check             # typecheck and tests, including a real import
+npm run smoke             # build, open the app hidden, import a test video end to end, quit
+npm run dist              # package for macOS (a DMG per CPU) into dist/release
+```
+
+Imported videos go into a project folder in `~/Movies/eyeoh`. Without the
+model or `whisper-cli`, importing still works and says why there's no
+transcript.
 
 Packaged apps carry their own `ffmpeg`, `ffprobe` and `whisper-cli`. Put them
 in `resources/bin/<arch>/` (`arm64` or `x64`) before `npm run dist`; see

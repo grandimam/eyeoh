@@ -1,7 +1,8 @@
 // eyeoh-media: is how footage reaches the player. It answers range requests,
 // so the player can seek without reading the whole file, and it serves only
-// files the person opened this session. A URL names a file by its absolute
-// path: eyeoh-media://file/<path, percent-encoded as one segment>.
+// files the person opened this session and what eyeoh made from them in the
+// project folder. A URL names a file by its absolute path:
+// eyeoh-media://file/<path, percent-encoded as one segment>.
 import fs from "node:fs"
 import path from "node:path"
 import { Readable } from "node:stream"
@@ -80,10 +81,32 @@ export function contentType(file: string): string {
   return TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream"
 }
 
+// Access says which files eyeoh-media: may serve: exact files, and anything
+// inside given folders.
+export class Access {
+  private readonly files = new Set<string>()
+  private readonly dirs = new Set<string>()
+
+  allowFile(file: string) {
+    this.files.add(path.resolve(file))
+  }
+
+  allowDir(dir: string) {
+    this.dirs.add(path.resolve(dir))
+  }
+
+  has(file: string): boolean {
+    const p = path.resolve(file)
+    if (this.files.has(p)) return true
+    for (const d of this.dirs) if (p.startsWith(d + path.sep)) return true
+    return false
+  }
+}
+
 // serveMedia answers one eyeoh-media: request.
-export async function serveMedia(url: string, rangeHeader: string | null, granted: ReadonlySet<string>): Promise<Response> {
+export async function serveMedia(url: string, rangeHeader: string | null, access: { has(file: string): boolean }): Promise<Response> {
   const file = fileFromMediaURL(url)
-  if (!file || !granted.has(file)) return new Response("not found", { status: 404 })
+  if (!file || !access.has(file)) return new Response("not found", { status: 404 })
   let size: number
   try {
     const st = await fs.promises.stat(file)

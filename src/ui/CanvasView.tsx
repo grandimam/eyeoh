@@ -90,13 +90,23 @@ function VideoBoard({ board, selected, onSelect, onVideo, onPlaybackError }: Boa
   const w = board.info?.width || 16
   const h = board.info?.height || 9
   const size = h > w ? { height: 300, aspectRatio: `${w} / ${h}` } : { width: 480, aspectRatio: `${w} / ${h}` }
-  const meta = board.info ? `${aspectLabel(w, h)} · ${formatTimecode(board.info.durationMs)[0]}` : board.error ? "can't read" : "reading…"
+  const state = board.importing ? "running" : board.index ? "done" : board.importError ? "failed" : "none"
+  let meta = board.error && !board.info ? "can't read" : "reading…"
+  if (board.info) meta = `${aspectLabel(w, h)} · ${formatTimecode(board.info.durationMs)[0]}`
+  if (board.index) meta += ` · ${board.index.shots.length} ${board.index.shots.length === 1 ? "shot" : "shots"}`
+  if (board.importing) meta = `importing · ${board.importing.step} · ${Math.round(board.importing.overall * 100)}%`
+  if (board.importError) meta += " · not imported"
   return (
-    <div data-board className="flex flex-col gap-2">
+    <div data-board data-import={state} className="flex flex-col gap-2" style={{ width: size.width }}>
       <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
         <span className={selected ? "text-sulfur" : "text-fg2"}>{stem(board.video.name)}</span>
-        <span className="text-fg3">{meta}</span>
+        <span className={board.importError ? "text-lava" : "text-fg3"}>{meta}</span>
       </div>
+      {board.importing && (
+        <div role="progressbar" aria-label={`Importing ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(board.importing.overall * 100)} className="-mt-1 h-[2px] overflow-hidden rounded-full bg-line">
+          <div className="h-full bg-sulfur transition-[width] duration-300" style={{ width: `${board.importing.overall * 100}%` }} />
+        </div>
+      )}
       <button
         type="button"
         aria-label={`Select ${board.video.name}`}
@@ -105,7 +115,7 @@ function VideoBoard({ board, selected, onSelect, onVideo, onPlaybackError }: Boa
         style={size}
         className={`relative overflow-hidden rounded-[3px] bg-black ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
       >
-        <video ref={onVideo} src={board.video.url} preload="metadata" playsInline onError={onPlaybackError} className="size-full object-contain" />
+        <video ref={onVideo} src={board.index?.proxy ?? board.video.url} preload="metadata" playsInline onError={onPlaybackError} className="size-full object-contain" />
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left font-mono text-[11px] text-lava">{board.error}</span>}
       </button>
     </div>

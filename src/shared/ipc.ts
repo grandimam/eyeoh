@@ -1,8 +1,13 @@
 // What the UI can ask of the rest of the app, through window.eyeoh. The
 // preload can't import this file (it runs sandboxed), so it repeats the
 // channel names; a test checks they match.
+import type { ImportProgress, VideoIndex } from "./media-index"
 
 export const IPC = {
+  // Import a video into the session's project: the working copy, transcript,
+  // shots, silences and loudness. Progress arrives on importProgress.
+  importVideo: "eyeoh:video:import",
+  importProgress: "eyeoh:import:progress",
   openVideo: "eyeoh:video:open",
   probe: "eyeoh:video:probe",
   // Videos opened some other way than the dialog (the command line, the
@@ -31,6 +36,19 @@ export interface ProbeResult {
   sizeBytes: number
 }
 
+// ImportedVideo is a video once it's in the project. index's proxy and shot
+// frames are eyeoh-media: URLs.
+export interface ImportedVideo {
+  project: { name: string; dir: string; displayDir: string }
+  boardId: string
+  index: VideoIndex
+}
+
+export interface ImportProgressEvent {
+  path: string
+  progress: ImportProgress
+}
+
 // EyeohBridge is window.eyeoh. It exists only on eyeoh's own pages.
 export interface EyeohBridge {
   version: string
@@ -39,6 +57,11 @@ export interface EyeohBridge {
   openVideo(): Promise<OpenedVideo | null>
   // probe reads a video's details. Only files from openVideo.
   probe(path: string): Promise<ProbeResult>
+  // importVideo brings an opened video into the project.
+  importVideo(path: string): Promise<ImportedVideo>
+  // onImportProgress calls listener as imports go; returns a function that
+  // stops listening.
+  onImportProgress(listener: (e: ImportProgressEvent) => void): () => void
   // takeOpened returns the videos the main process opened on its own before
   // the UI asked, and from then on sends them to onVideoOpened listeners.
   takeOpened(): Promise<OpenedVideo[]>

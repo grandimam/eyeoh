@@ -2,7 +2,21 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { contentType, fileFromMediaURL, mediaURL, parseRange, serveMedia } from "./media"
+import { Access, contentType, fileFromMediaURL, mediaURL, parseRange, serveMedia } from "./media"
+
+describe("Access", () => {
+  it("allows exact files and anything inside allowed folders, nothing else", () => {
+    const a = new Access()
+    a.allowFile("/v/demo.mov")
+    a.allowDir("/p/launch")
+    expect(a.has("/v/demo.mov")).toBe(true)
+    expect(a.has("/v/other.mov")).toBe(false)
+    expect(a.has("/p/launch/media/x.mp4")).toBe(true)
+    expect(a.has("/p/launch")).toBe(false)
+    expect(a.has("/p/launch-2/media/x.mp4")).toBe(false)
+    expect(a.has("/p/launch/../secret.txt")).toBe(false)
+  })
+})
 
 describe("parseRange", () => {
   it("sends the whole file without a usable header", () => {

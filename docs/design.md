@@ -52,8 +52,9 @@ Most of eyeoh's good properties follow from this:
 | **source** | A recording you opened. eyeoh never modifies it. |
 | **proxy** | A low-resolution, constant-frame-rate copy of a source, for smooth playback and exact cuts. |
 | **index** | What eyeoh knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
-| **project** | The edit: sources, clips, layers, captions, audio, and the output's size. |
-| **clip** | A range of a source placed on the timeline. |
+| **project** | A folder holding the edit (`project.json`), the proxies and the indexes. |
+| **board** | One cut in a project, with its own timeline: the 16:9 launch cut, a 9:16 teaser. |
+| **clip** | A range of a source placed on a board's timeline. |
 | **layer** | Something drawn over the video for a while: a title, a lower third, an end card. HTML and CSS. |
 | **version** | A saved state of the project. Every change makes one. |
 | **export** | Rendering a version to a video file. |
@@ -64,29 +65,39 @@ Most of eyeoh's good properties follow from this:
 
 ```json
 {
-  "format": 1,
-  "output": { "width": 1920, "height": 1080, "fps": 30 },
-  "sources": [{ "id": "s1", "file": "demo.mov", "durationMs": 612000 }],
-  "clips": [
-    { "source": "s1", "inMs": 4200, "outMs": 18750 },
-    { "source": "s1", "inMs": 21000, "outMs": 64300 }
-  ],
-  "layers": [
-    { "id": "title", "atMs": 0, "durationMs": 2500, "html": "<h1>jove</h1>", "css": "h1 { font-size: 96px }" }
-  ],
-  "captions": { "enabled": true, "style": "bold-bottom" },
-  "audio": { "denoise": true, "loudnessLufs": -14, "crossfadeMs": 20 }
+  "format": 2,
+  "name": "jove launch",
+  "sources": [{ "id": "a1b2c3", "file": "/Users/you/Movies/demo.mov", "durationMs": 151000, "width": 2880, "height": 1800, "fps": 60, "hasAudio": true }],
+  "boards": [
+    {
+      "id": "b1",
+      "kind": "video",
+      "name": "launch cut",
+      "output": { "width": 1920, "height": 1080, "fps": 30 },
+      "clips": [
+        { "source": "a1b2c3", "inMs": 4200, "outMs": 18750 },
+        { "source": "a1b2c3", "inMs": 21000, "outMs": 64300 }
+      ],
+      "layers": [{ "id": "title", "atMs": 0, "durationMs": 2500, "html": "<h1>jove</h1>", "css": "h1 { font-size: 96px }" }],
+      "captions": { "enabled": true, "style": "current-word" },
+      "audio": { "denoise": true, "loudnessLufs": -14, "crossfadeMs": 20 }
+    }
+  ]
 }
 ```
 
+- A **source** is a recording, referenced by its absolute path and never
+  copied or changed. Its id comes from the path, size and modification time,
+  so a changed file is a new source.
+- Each **board** is a cut with its own timeline. Opening a video adds a board
+  that plays it whole.
 - A clip's `inMs` and `outMs` are times in its **source**. A layer's `atMs` is
-  a time in the **output**. Clips play one after another; the renderer snaps
-  everything to frames.
+  a time in the board's **output**. Clips play one after another; the renderer
+  snaps everything to frames.
 - Captions come from the transcript of what's left after the cuts, so deleting
   words updates the captions too.
-- One video track is enough for screen recordings. More tracks can come later
-  without breaking old files: `format` says which version of the schema a file
-  uses.
+- `format` says which version of the schema a file uses. Design boards
+  (milestone 4) and more tracks can come later without breaking old files.
 
 ## How the AI sees a video
 
@@ -96,11 +107,16 @@ open a recording, eyeoh turns it into text plus a few frames:
 
 | Step | Tool | Result |
 |---|---|---|
-| Proxy | ffmpeg | 720p at a constant frame rate. Phones and screen recorders often record at a variable rate, which breaks exact cuts. |
+| Proxy | ffmpeg | At most 720p, a constant frame rate, a keyframe every second, H.264 and AAC. Phones and screen recorders often record at a variable rate, which breaks exact cuts; and some formats (ProRes, HEVC with alpha) don't play in the window at all. |
 | Transcript | whisper.cpp, on your machine | Every word, with its time |
-| Shots | ffmpeg's scene detection | Where each shot starts and ends |
-| Shot descriptions | Claude, one frame per shot | A sentence or two per shot |
+| Shots | ffmpeg's scene detection on the proxy | Where each shot starts and ends, with one frame each |
+| Shot descriptions | Claude, one frame per shot | A sentence or two per shot (milestone 3; the frames are already there) |
 | Silences and loudness | ffmpeg (`silencedetect`, `ebur128`) | Ranges and levels |
+
+The worker does all of this (`src/worker/importer.ts`). Each step writes its
+output only once it succeeds, so an import that's interrupted, or run again,
+only does what's missing. Without a speech model or `whisper-cli` the import
+still finishes, and says why there's no transcript.
 
 The AI works from that index, and asks for a single frame (`look_at`) when it
 needs to see something.
@@ -215,7 +231,7 @@ eyeoh.app
   there would freeze the app, so the worker does it.
 - **Footage reaches the player through `eyeoh-media:`**, a custom protocol
   that answers range requests (so seeking works) and serves only files you
-  opened.
+  opened and what eyeoh made from them in the project folder.
 - **Preview and export: Remotion.** Its Player shows the project in the window
   and its renderer exports it, from the same composition code, so what you see
   is what you get. The window uses Electron's Chromium and export uses
@@ -224,8 +240,25 @@ eyeoh.app
   preview and the export could differ.) Check Remotion's license before
   adding it: at the time of writing it's free for individuals and small
   companies and paid above that.
-- **Projects** are folders: `project.json`, `versions/`, `media/` (proxies) and
-  `index/`. Easy to move, back up or keep in git.
+- **Projects** are folders, in `~/Movies/eyeoh` (`EYEOH_PROJECTS_DIR` to put
+  them elsewhere). A session starts one the first time it imports a video,
+  named after it. Easy to move, back up or keep in git:
+
+  ```
+  launch demo/
+  ├─ project.json                 the edit: sources and boards
+  ├─ media/<source>.mp4           proxies
+  └─ index/<source>/
+     ├─ transcript.json           words with their times
+     ├─ shots.json, frames/       shots, a JPEG each
+     └─ analysis.json             silences and loudness
+  ```
+
+  `versions/` joins with the AI (milestone 3), opening an existing project
+  with Home.
+- **The speech model** (whisper.cpp's base English model) lives in the app's
+  data folder, `~/Library/Application Support/eyeoh/models/`.
+  `npm run fetch-model` downloads it; the app will on first run later.
 - **The API key** is the user's own Anthropic API key at first, kept in the
   Keychain. eyeoh can't ship a key inside the app, and Claude subscription
   logins can't be used outside Claude Code and claude.ai. A backend that holds
@@ -252,7 +285,7 @@ eyeoh.app
 |---|---|---|
 | 0 | Scaffold: the window, window.eyeoh, the worker, eyeoh-media:, probing a video | ✅ |
 | · | The interface shell in the Io theme: chat log, canvas of video boards, dock with clock and transport | ✅ |
-| 1 | Import: proxy, transcript, shots, index, all in a project folder | |
+| 1 | Import: proxy, transcript, shots with frames, silences, loudness, all in a project folder; the dock shows shots and the script | ✅ |
 | 2 | The stage and transcript editing, no AI yet: Remotion Player, cut by deleting words, export 16:9 | |
 | 3 | The AI: chat, actions, versions; cut silences and filler words; captions | |
 | 4 | Layers: title card, end card, zoom on click | |
@@ -264,6 +297,7 @@ eyeoh.app
 
 - Speech-to-text: whisper.cpp only, or also a hosted option for speed on slow
   machines?
-- Where projects live by default (`~/Movies/eyeoh`?), and whether to open
-  plain video files without making a project first.
+- Whether to open plain video files without making a project first. (Today
+  importing always does.)
+- Downloading the speech model from the app on first run, with progress.
 - Remotion's license, before milestone 2.

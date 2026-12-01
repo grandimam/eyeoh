@@ -1,7 +1,8 @@
 // The app: the chat on the left, the canvas of boards on the right, and the
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { OpenedVideo } from "../shared/ipc"
+import type { ImportedVideo, OpenedVideo } from "../shared/ipc"
+import type { VideoIndex } from "../shared/media-index"
 import { CanvasView } from "./CanvasView"
 import { Chat } from "./Chat"
 import { Dock } from "./Dock"
@@ -15,6 +16,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null)
   const [log, setLog] = useState<LogEntry[]>([])
   const [clock, setClock] = useState<Clock>({ ms: 0, playing: false })
+  const [project, setProject] = useState<ImportedVideo["project"] | null>(null)
   const videos = useRef(new Map<string, HTMLVideoElement>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -27,8 +29,29 @@ export function App() {
     setBoards((bs) => bs.map((b) => (b.id === id ? { ...b, ...change } : b)))
   }, [])
 
-  // add puts a video on the canvas, selects it and reads its details. A file
-  // that's already there is only selected.
+  // bringIn imports a probed video into the project: working copy,
+  // transcript, shots, silences, loudness.
+  const bringIn = useCallback(
+    async (id: string, video: OpenedVideo) => {
+      if (!bridge) return
+      update(id, { importing: { step: "proxy", overall: 0 } })
+      try {
+        const r = await bridge.importVideo(video.path)
+        setProject(r.project)
+        update(id, { index: r.index, importing: undefined, error: undefined, importError: undefined })
+        note({ who: "eyeoh", text: `Imported ${video.name}.`, detail: summary(r.index) })
+        if (r.index.transcript === "unavailable") note({ who: "eyeoh", text: "No transcript for it yet.", detail: r.index.transcriptNote })
+      } catch (e) {
+        const message = cleanError(e)
+        update(id, { importing: undefined, importError: message })
+        note({ who: "eyeoh", text: `Couldn't import ${video.name}.`, detail: message, problem: true })
+      }
+    },
+    [bridge, note, update],
+  )
+
+  // add puts a video on the canvas, selects it, reads its details and
+  // imports it. A file that's already there is only selected.
   const add = useCallback(
     async (video: OpenedVideo) => {
       const id = video.path
@@ -49,9 +72,11 @@ export function App() {
         const message = cleanError(e)
         update(id, { error: message })
         note({ who: "eyeoh", text: `Couldn't read ${video.name}.`, detail: message, problem: true })
+        return
       }
+      void bringIn(id, video)
     },
-    [bridge, note, update],
+    [bridge, note, update, bringIn],
   )
 
   const open = useCallback(async () => {
@@ -66,6 +91,12 @@ export function App() {
     void bridge.takeOpened().then((vs) => vs.forEach((v) => void add(v)))
     return bridge.onVideoOpened((v) => void add(v))
   }, [bridge, add])
+
+  // Import progress, for boards still importing.
+  useEffect(() => {
+    if (!bridge) return
+    return bridge.onImportProgress(({ path, progress }) => setBoards((bs) => bs.map((b) => (b.id === path && !b.index ? { ...b, importing: progress } : b))))
+  }, [bridge])
 
   // The clock follows the selected board's video, a tenth of a second at a time.
   useEffect(() => {
@@ -91,10 +122,13 @@ export function App() {
 
   const pauseAll = () => videos.current.forEach((v) => v.pause())
 
-  const select = useCallback((id: string) => {
-    if (id !== selected) pauseAll()
-    setSelected(id)
-  }, [selected])
+  const select = useCallback(
+    (id: string) => {
+      if (id !== selected) pauseAll()
+      setSelected(id)
+    },
+    [selected],
+  )
 
   const toggle = useCallback(() => {
     const v = selected ? videos.current.get(selected) : undefined
@@ -106,6 +140,14 @@ export function App() {
       v.pause()
     }
   }, [selected])
+
+  const seek = useCallback(
+    (ms: number) => {
+      const v = selected ? videos.current.get(selected) : undefined
+      if (v) v.currentTime = ms / 1000
+    },
+    [selected],
+  )
 
   // Space plays and pauses, except while typing.
   useEffect(() => {
@@ -125,22 +167,35 @@ export function App() {
     else videos.current.delete(id)
   }, [])
 
-  const playbackError = useCallback((id: string) => update(id, { error: "can't play this format yet; importing will make a copy that plays" }), [update])
+  // A file the player can't open (ProRes, say) plays once its working copy is ready.
+  const playbackError = useCallback(
+    (id: string) => setBoards((bs) => bs.map((b) => (b.id === id && !b.index ? { ...b, error: "can't play this format; the working copy will" } : b))),
+    [],
+  )
 
   const sel = boards.find((b) => b.id === selected) ?? null
   const onOpen = bridge ? () => void open() : undefined
   return (
     <div className="flex h-full flex-col">
-      <TopBar title={sel ? stem(sel.video.name) : "eyeoh"} onOpen={onOpen} />
+      <TopBar title={project?.name ?? (sel ? stem(sel.video.name) : "eyeoh")} place={project ? `saved · ${project.displayDir}` : "not saved yet"} onOpen={onOpen} />
       <div className="flex min-h-0 flex-1">
         <Chat log={log} selection={sel ? `${stem(sel.video.name)} @ ${formatTimecode(clock.ms)[0]}` : null} />
         <main className="flex min-w-0 flex-1 flex-col">
           <CanvasView boards={boards} selected={selected} onSelect={select} onOpen={onOpen} onVideo={registerVideo} onPlaybackError={playbackError} />
-          {sel && <Dock board={sel} clock={clock} onToggle={toggle} />}
+          {sel && <Dock board={sel} clock={clock} onToggle={toggle} onSeek={seek} />}
         </main>
       </div>
     </div>
   )
+}
+
+// summary is an import's result in a line: "4 shots · 212 words · −16 LUFS".
+function summary(index: VideoIndex): string {
+  const parts = [`${index.shots.length} ${index.shots.length === 1 ? "shot" : "shots"}`]
+  if (index.transcript === "done") parts.push(`${index.words.length} ${index.words.length === 1 ? "word" : "words"}`)
+  if (index.transcript === "no-audio") parts.push("no audio")
+  if (index.loudnessLufs !== null) parts.push(`${index.loudnessLufs.toFixed(0).replace("-", "−")} LUFS`)
+  return parts.join(" · ")
 }
 
 // cleanError drops Electron's "Error invoking remote method …" wrapper.
