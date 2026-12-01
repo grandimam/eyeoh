@@ -1,3 +1,4 @@
+import type { Brand } from "./components"
 // What the UI can ask of the rest of the app, through window.eyeoh. The
 // preload can't import this file (it runs sandboxed), so it repeats the
 // channel names; a test checks they match.
@@ -21,6 +22,7 @@ export const IPC = {
   projectState: "eyeoh:project:state",
   copyIn: "eyeoh:project:copy-in",
   listFiles: "eyeoh:project:files",
+  projectBrand: "eyeoh:project:brand",
   projectChanged: "eyeoh:project:changed",
   filesChanged: "eyeoh:project:files-changed",
   recordingReady: "eyeoh:project:recording-ready",
@@ -121,6 +123,7 @@ export interface ProjectState {
   recordings: RecordingState[]
   files: AssetEntry[]
   recent: Array<{ dir: string; name: string; displayDir: string }>
+  brand: Brand
 }
 
 // AssetEntry is a file in the project folder: an image comes with a URL for
@@ -273,6 +276,7 @@ export interface EyeohBridge {
   projectState(): Promise<ProjectState>
   copyIn(path: string): Promise<string> // a dropped file, copied into the folder
   listFiles(): Promise<AssetEntry[]>
+  projectBrand(): Promise<Brand> // from EYEOH.md, its logo a URL
   onProjectChanged(listener: () => void): () => void
   onFilesChanged(listener: () => void): () => void
   onRecordingReady(listener: (r: RecordingState) => void): () => void

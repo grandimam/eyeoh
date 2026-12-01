@@ -11,6 +11,7 @@
 // tool draws a rectangle. An image dropped on it is placed where it lands.
 // Each finished edit saves the design's HTML as one change.
 import { useEffect, useMemo, useRef, useState } from "react"
+import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type Props } from "../shared/components"
 import { cleanHtml, layerDocument, safeCss } from "../shared/layer-doc"
 import type { DesignBoard } from "../shared/project"
 import { byPath, isText, moveTo, offsetOf, pathOf, serialize, snap, type StyleProp } from "./design-dom"
@@ -34,9 +35,13 @@ export interface DesignEditor {
   insertImage(url: string, width: number, height: number, at?: { x: number; y: number }): void
   backgroundOf(): string
   setBackground(color: string): void
+  // Components: what one is, its fields changed, a new one added.
+  componentOf(path: string): { id: string; kind: string; props: Props } | null
+  updateComponent(path: string, props: Props): void
+  insertComponent(kind: string): void
 }
 
-interface Props {
+interface SurfaceProps {
   design: DesignBoard
   scale: number
   active: boolean // its board is selected: it can be edited
@@ -50,13 +55,14 @@ interface Props {
   // Scrolling and pinching over the open design, in the window's terms, for
   // the canvas to pan and zoom: the frame would keep them otherwise.
   onWheel?: (e: { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }) => void
+  brand?: Brand // for components
 }
 
 const SNAP_PX = 6 // on screen
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const
 type Handle = (typeof HANDLES)[number]
 
-export function DesignSurface({ design, scale, active, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel }: Props) {
+export function DesignSurface({ design, scale, active, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel, brand = DEFAULT_BRAND }: SurfaceProps) {
   const frame = useRef<HTMLIFrameElement | null>(null)
   const [ready, setReady] = useState(false)
   const [hover, setHover] = useState<string | null>(null)
@@ -64,8 +70,8 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] })
   // The design as the document has it now, as last written or saved by us.
   const shown = useRef({ html: design.html, css: design.css, width: design.width, height: design.height })
-  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height })
-  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height }
+  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height, brand })
+  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height, brand }
 
   // The document is written once per board; changes are patched in below.
   const doc = useMemo(() => layerDocument(design.html, design.css, design.width, design.height, false, CANVAS_FONTS), [design.id])
@@ -105,6 +111,17 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
       s.height = design.height
     }
   }, [ready, design.html, design.css, design.width, design.height])
+
+  // place adds some markup to the design, selects it, and saves.
+  const place = (b: HTMLElement, markup: string, label: string) => {
+    const tmp = b.ownerDocument.createElement("div")
+    tmp.innerHTML = cleanHtml(markup)
+    const n = tmp.firstElementChild as HTMLElement | null
+    if (!n) return
+    b.appendChild(n)
+    select(n)
+    commit(label)
+  }
 
   // The editor, for the dock and the keyboard.
   useEffect(() => {
@@ -193,18 +210,43 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
       insertImage: (url, width, height, at) => {
         const b = body()
         if (!b) return
-        // As big as fits in half the design, where it was dropped, or centred.
-        const { width: W, height: H } = live.current
+        // As big as fits in half the design, where it was dropped, or
+        // centred: an image component, so its crop and look are fields.
+        const { width: W, height: H, brand: br } = live.current
         const k = Math.min(1, (W * 0.5) / width, (H * 0.5) / height)
         const w = Math.round(width * k)
         const h = Math.round(height * k)
-        const img = b.ownerDocument.createElement("img")
-        img.setAttribute("src", url)
-        img.setAttribute("alt", "")
-        img.setAttribute("style", `position:absolute;left:${Math.round((at?.x ?? W / 2) - w / 2)}px;top:${Math.round((at?.y ?? H / 2) - h / 2)}px;width:${w}px;height:${h}px;object-fit:contain`)
-        b.appendChild(img)
-        select(img)
-        commit("add an image")
+        const kind = componentKind("image")!
+        const markup = componentMarkup(kind, newComponentId(b.innerHTML), cleanProps(kind, { src: url, fit: "contain" }, br), br, { width: W, height: H }, { x: (at?.x ?? W / 2) - w / 2, y: (at?.y ?? H / 2) - h / 2, width: w, height: h })
+        place(b, markup, "add an image")
+      },
+      componentOf: (path) => {
+        const e = el(path)
+        if (!e || e.tagName !== "EYEOH-COMPONENT") return null
+        const [found] = findComponents(e.outerHTML)
+        return found ? { id: found.id, kind: found.kind, props: found.props } : null
+      },
+      updateComponent: (path, props) => {
+        const e = el(path)
+        const b = body()
+        if (!e || !b || e.tagName !== "EYEOH-COMPONENT") return
+        const id = e.getAttribute("data-id") ?? ""
+        const { width: W, height: H, brand: br } = live.current
+        const next = updateComponent(e.outerHTML, id, props, br, { width: W, height: H })
+        const tmp = b.ownerDocument.createElement("div")
+        tmp.innerHTML = cleanHtml(next)
+        const n = tmp.firstElementChild as HTMLElement | null
+        if (!n) return
+        e.replaceWith(n)
+        select(n)
+        commit("change a component")
+      },
+      insertComponent: (kind) => {
+        const b = body()
+        const k = componentKind(kind)
+        if (!b || !k) return
+        const { width: W, height: H, brand: br } = live.current
+        place(b, componentMarkup(k, newComponentId(b.innerHTML), cleanProps(k, {}, br), br, { width: W, height: H }, k.place(W, H)), `add ${k.label.toLowerCase()}`)
       },
       // The board's background: the element that covers the whole board,
       // if there is one (designs often have one), else the page.
@@ -238,9 +280,11 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
   useEffect(() => {
     const d = frame.current?.contentDocument
     if (!ready || !d || !active) return
+    // What a press is on: a component as a whole, never its insides.
     const target = (e: Event): HTMLElement | null => {
       const t = e.target as HTMLElement | null
-      return t && t !== d.body && t !== d.documentElement && t.nodeType === 1 ? t : null
+      const el = t && t !== d.body && t !== d.documentElement && t.nodeType === 1 ? t : null
+      return (el?.closest("eyeoh-component") as HTMLElement | null) ?? el
     }
     let drag: { el: HTMLElement; x0: number; y0: number; from: { x: number; y: number }; rect: DOMRect; others: DOMRect[]; moved: boolean } | null = null
     let shape: { el: HTMLElement; x0: number; y0: number } | null = null
@@ -350,7 +394,7 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
     }
     const onDouble = (e: MouseEvent) => {
       const el = target(e)
-      if (el && isText(el) && live.current.tool === "select") startEditing(el)
+      if (el && el.tagName !== "EYEOH-COMPONENT" && isText(el) && live.current.tool === "select") startEditing(el)
     }
     const onKey = (e: KeyboardEvent) => {
       if (editing()) {

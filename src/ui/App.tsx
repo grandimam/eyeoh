@@ -20,6 +20,7 @@ import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
+import { DEFAULT_BRAND, type Brand } from "../shared/components"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
 import { placeholderFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
@@ -72,6 +73,9 @@ export function App() {
   const recordingsRef = useRef<Board[]>([])
   recordingsRef.current = recordings
   const [files, setFiles] = useState<AssetEntry[]>([])
+  // The brand every component uses, from EYEOH.md.
+  const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
+  const pendingInsert = useRef<string | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [recent, setRecent] = useState<Array<{ dir: string; name: string; displayDir: string }>>([])
   // What eyeoh did on its own to each recording it imported, by board, until
@@ -154,6 +158,7 @@ export function App() {
     for (const v of videos) passed.current.add(v.id)
     setProject(st.project)
     setRecent(st.recent)
+    setBrand(st.brand)
     setRecordings(recs)
     setFiles(st.files)
     setBoards(videos)
@@ -172,7 +177,10 @@ export function App() {
     void loadProject()
     const stops = [
       bridge.onProjectChanged(() => void loadProject()),
-      bridge.onFilesChanged(() => void refreshFiles()),
+      bridge.onFilesChanged(() => {
+        void refreshFiles()
+        void bridge.projectBrand().then(setBrand, () => {})
+      }),
       // A recording read: it, and every board that plays it.
       bridge.onRecordingReady((r) => {
         const rec: Board = { id: r.path, video: { path: r.path, name: r.name, url: r.url }, info: r.info, index: r.index, sourceId: r.sourceId }
@@ -385,6 +393,24 @@ export function App() {
     },
     [boards, bridge, applied, note],
   )
+
+  // Insert: a component into the selected design (going inside it first,
+  // so its editor is there).
+  const insertComponent = useCallback(
+    (kind: string) => {
+      if (!selDesign) return
+      if (inside && designEditor.current) return designEditor.current.insertComponent(kind)
+      pendingInsert.current = kind
+      setInside(true)
+    },
+    [selDesign, inside],
+  )
+  useEffect(() => {
+    if (editor && pendingInsert.current) {
+      editor.insertComponent(pendingInsert.current)
+      pendingInsert.current = null
+    }
+  }, [editor])
 
   // The Text and Shape tools work inside a design: picking one with a design
   // selected goes inside it.
@@ -940,6 +966,8 @@ export function App() {
             onDropImage={(id, file, at) => void placeImage(id, file, at)}
             onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}
             onDropAsset={(asset, at) => void useAsset(asset, at)}
+            brand={brand}
+            onInsert={selDesign ? insertComponent : undefined}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
@@ -979,7 +1007,7 @@ export function App() {
                   setDesignElement(path)
                 }}
               />
-              <DesignInspector design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />
+              <DesignInspector design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />
             </>
           )}
           <Toasts toasts={toasts} right={selDesign ? 16 + INSPECTOR_WIDTH + 12 : 16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />

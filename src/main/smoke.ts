@@ -399,6 +399,19 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar stayed clean and put, and its project name opens the projects")
     }
 
+    // Components: Insert puts one on the selected design; its fields are in
+    // the inspector, and changing one re-renders it.
+    if (problems.length === 0) {
+      const k = await page<{ inserted: boolean; fields: string[]; changed: boolean; layer: string }>(COMPONENT_CHECK)
+      saved = savedProject(dir)
+      const html = saved?.project.boards.filter((b): b is DesignBoard => b.kind === "design").map((b) => b.html).join("") ?? ""
+      if (!k.inserted) problems.push("Insert → Thumbnail didn't put a thumbnail component on the design")
+      else if (!k.fields.includes("headline")) problems.push(`the inspector doesn't show the thumbnail's fields (${k.fields.join(", ")})`)
+      else if (!k.changed || !html.includes("Hand made")) problems.push("changing the thumbnail's headline in the inspector didn't re-render and save it")
+      else if (!/^Thumbnail/.test(k.layer)) problems.push(`the layers list calls the component "${k.layer}"`)
+      else done.push("inserted a thumbnail component, changed its headline in the inspector, saw it named in the layers")
+    }
+
     // 11. Pages and chats.
     if (problems.length === 0) {
       const pc = await page<{ first: string; emptyPage: boolean; moved: boolean; renamed: string; back: boolean; undone: boolean; freshChat: boolean; oldLog: boolean; chatsAfterDelete: number }>(PAGES_CHECK)
@@ -1165,6 +1178,28 @@ const AI_CHIP_CHECK = `
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);
   return { before, after: size() };
+`
+
+const COMPONENT_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  const card = document.querySelector("[data-design]");
+  card.querySelector("[role=button]").click(); await sleep(150);
+  document.querySelector("button[aria-label=Insert]").click();
+  (await until(() => document.querySelector("[role=menu][aria-label=Insert] [data-insert-kind=thumbnail]"), 3000, "the Insert menu didn't open")).click();
+  const frame = card.querySelector("iframe");
+  const comp = await until(() => frame.contentDocument.querySelector("eyeoh-component[data-component=thumbnail]"), 3000, "no thumbnail component appeared");
+  const inserted = !!comp;
+  await until(() => document.querySelector("[data-inspector] [data-field=headline]"), 3000, "the inspector didn't show the component's fields");
+  const fields = [...document.querySelectorAll("[data-inspector] [data-field]")].map((f) => f.dataset.field);
+  const headline = document.querySelector("[data-inspector] [data-field=headline]");
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  set.call(headline, "Hand made"); headline.dispatchEvent(new Event("input", { bubbles: true }));
+  headline.dispatchEvent(new FocusEvent("blur", { bubbles: false })); headline.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  const changed = !!(await until(() => frame.contentDocument.body.innerHTML.includes("Hand made") && !document.querySelector("[data-saving]") && "yes", 3000, "").catch(() => null));
+  await sleep(400);
+  const layer = [...document.querySelectorAll("[data-layer-path][aria-selected=true]")].map((b) => b.textContent.trim())[0] ?? "";
+  key("Escape"); key("Escape"); await sleep(100);
+  return { inserted, fields, changed, layer };
 `
 
 // Nothing selected: ask for something new.

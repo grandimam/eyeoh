@@ -26,6 +26,29 @@ them up. See [brief.md](brief.md) for who it's for and why.
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
+## Components
+
+The common pieces are built in (`src/shared/components.ts`), so neither the
+creator nor the AI makes them from scratch: a thumbnail (a picture darkened
+toward a big headline and a kicker), a title card, a lower third, an end
+screen, a callout (arrow, circle or box, with a label), a logo watermark,
+and an image whose crop (per cent off each side), fit, brightness,
+contrast, saturation, blur, flip, rotation, corners and shadow are fields,
+not CSS. Each kind has fields and renders plain HTML with inline styles
+inside an `<eyeoh-component>` that keeps its kind and fields, so designs stay
+plain HTML for the canvas and export, and a component is found and
+re-rendered by its id without a parser (the tag never nests in itself). On
+the canvas a component is one piece: a click selects it whole, its insides
+aren't layers, the layers list names it ("Thumbnail: Ship faster"), and the
+inspector shows its fields (pictures chosen from the folder). Insert (the
+tool rail) adds one to the selected design; an image dropped on a design
+becomes an image component. The AI adds them with `add_component` (on a
+design, or over a video as a layer) and changes them with
+`update_component`; it writes HTML itself only for what no component
+covers. Every component uses the brand: EYEOH.md's Brand section (heading
+and body fonts, background, text and accent colours, a logo file), set by
+hand or by the AI's `set_brand`.
+
 ## The agent
 
 Built (`src/main/ai.ts`, a tool loop of up to 50 model calls per task,

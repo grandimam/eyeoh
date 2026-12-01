@@ -2,6 +2,7 @@
 // the canvas, or a parsed copy for the layers list. An element is named by
 // its path: the indexes of the element children from <body> down ("0.2.1"),
 // the same in both, since both come from the same cleaned HTML.
+import { componentKind } from "../shared/components"
 
 // Attributes the editor adds while you work, never saved.
 const EDITOR_ATTRS = ["contenteditable", "spellcheck", "data-eyeoh-editing"]
@@ -44,10 +45,11 @@ export interface TreeItem {
 
 // A layer is text, an image, a shape or a group of layers: what it is to
 // the person working on it, not the markup it's made of.
-export type LayerKind = "text" | "image" | "shape" | "group"
+export type LayerKind = "text" | "image" | "shape" | "group" | "component"
 
 export function kindOf(el: Element): LayerKind {
   const tag = el.tagName.toLowerCase()
+  if (tag === "eyeoh-component") return "component"
   if (tag === "img" || tag === "svg" || tag === "picture" || tag === "video" || tag === "canvas") return "image"
   if (isText(el)) return "text"
   return el.children.length === 0 ? "shape" : "group"
@@ -58,7 +60,8 @@ export function tree(body: HTMLElement, maxDepth = 6): TreeItem[] {
   const out: TreeItem[] = []
   const walk = (el: Element, path: string, depth: number) => {
     out.push({ path, depth, kind: kindOf(el), label: label(el) })
-    if (depth < maxDepth) Array.from(el.children).forEach((c, i) => walk(c, `${path}.${i}`, depth + 1))
+    // A component is one piece: its insides aren't layers.
+    if (depth < maxDepth && el.tagName !== "EYEOH-COMPONENT") Array.from(el.children).forEach((c, i) => walk(c, `${path}.${i}`, depth + 1))
   }
   Array.from(body.children).forEach((c, i) => walk(c, String(i), 0))
   return out
@@ -68,6 +71,17 @@ export function tree(body: HTMLElement, maxDepth = 6): TreeItem[] {
 // rest by what they are.
 export function label(el: Element): string {
   const kind = kindOf(el)
+  if (kind === "component") {
+    const k = componentKind(el.getAttribute("data-component") ?? "")
+    let props: Record<string, unknown> = {}
+    try {
+      props = JSON.parse(el.getAttribute("data-props") ?? "{}") as Record<string, unknown>
+    } catch {
+      // none
+    }
+    const words = ["headline", "title", "name", "label", "heading"].map((f) => props[f]).find((v) => typeof v === "string" && v.trim())
+    return `${k?.label ?? "Component"}${words ? `: ${String(words).slice(0, 28)}` : ""}`
+  }
   if (kind === "text") {
     const words = (el.textContent ?? "").replace(/\s+/g, " ").trim()
     return words.length > 32 ? `${words.slice(0, 32)}…` : words
@@ -75,7 +89,7 @@ export function label(el: Element): string {
   return kind === "image" ? "Image" : kind === "shape" ? "Shape" : "Group"
 }
 
-export const KIND_NAMES: Record<LayerKind, string> = { text: "Text", image: "Image", shape: "Shape", group: "Group" }
+export const KIND_NAMES: Record<LayerKind, string> = { text: "Text", image: "Image", shape: "Shape", group: "Group", component: "Component" }
 
 // parseBody parses a design's HTML the way its frame does.
 export function parseBody(html: string): HTMLElement {

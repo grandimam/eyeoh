@@ -1,9 +1,9 @@
-import { ChevronDown, ChevronRight, Group, Image, Layers, Square, Type, type LucideIcon } from "lucide-react"
+import { Blocks, ChevronDown, ChevronRight, Group, Image, Layers, Square, Type, type LucideIcon } from "lucide-react"
 import { useMemo } from "react"
 import type { DesignBoard } from "../shared/project"
 import { parseBody, tree, type LayerKind } from "./design-dom"
 
-const ICONS: Record<LayerKind, LucideIcon> = { text: Type, image: Image, shape: Square, group: Group }
+const ICONS: Record<LayerKind, LucideIcon> = { text: Type, image: Image, shape: Square, group: Group, component: Blocks }
 
 interface Props {
   design: DesignBoard

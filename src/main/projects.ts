@@ -113,6 +113,18 @@ export class ProjectStore {
     this.writeNotes(`${text.slice(0, end).trimEnd()}\n${line}\n${next < 0 ? "" : `\n${text.slice(next + 1)}`}`)
   }
 
+  // setBrand writes EYEOH.md's Brand section, in place (or before Notes).
+  setBrand(section: string) {
+    const text = this.readNotes() || NOTES_TEMPLATE
+    const at = text.search(/^## Brand[ \t]*$/m)
+    if (at >= 0) {
+      const next = text.indexOf("\n## ", at + 1)
+      return this.writeNotes(`${text.slice(0, at)}${section}\n${next < 0 ? "" : `\n${text.slice(next + 1)}`}`)
+    }
+    const notes = text.search(/^## Notes[ \t]*$/m)
+    this.writeNotes(notes >= 0 ? `${text.slice(0, notes)}${section}\n\n${text.slice(notes)}` : `${text.trimEnd()}\n\n${section}\n`)
+  }
+
   // The folder's own files, as the creator sees them: everything but what's
   // hidden (.eyeoh, dotfiles), a few levels down.
   listFiles(): Asset[] {
@@ -551,6 +563,12 @@ yourself, or type /init and eyeoh drafts it with you.
 
 ## Rules
 <!-- Always or never: "never cut the jokes", "captions always on". -->
+
+## Brand
+<!-- What every design uses. Fonts from eyeoh's list; colours as background, text, accent. -->
+- Heading font: Archivo Black
+- Body font: Inter
+- Colours: #111111, #ffffff, #f2b33d (background, text, accent)
 
 ## Notes
 `

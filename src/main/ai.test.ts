@@ -315,6 +315,38 @@ describe("the agent", () => {
   })
 })
 
+describe("components", () => {
+  it("are put on designs and videos, changed by their fields, and use the brand", async () => {
+    const thumb: DesignBoard = designBoardFor("d1", "thumbnail", 1280, 720)
+    const talk = videoBoardFor("b1", "demo", source)
+    const { call } = scripted([
+      {
+        content: [
+          tool("t1", "set_brand", { accent: "#ff5a1f", heading_font: "Fraunces" }),
+          tool("t2", "add_component", { board: "thumbnail", kind: "thumbnail", props: { headline: "Ship faster", darken: 40 } }),
+          tool("t3", "add_component", { board: "demo", kind: "lower-third", props: { name: "Ada", role: "Founder" } }),
+        ],
+        stop: "tool_use",
+      },
+      { content: [tool("t4", "update_component", { board: "thumbnail", id: "c1", props: { headline: "Ship it", side: "right" } }), tool("t5", "add_component", { board: "thumbnail", kind: "sparkles" })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const sections: string[] = []
+    const r = await new Assistant(call, "m").ask("brand it and make a thumbnail", ctx({ board: thumb, boards: [talk, thumb], recordings: [{ source, index }], sourceOf: { b1: "s" } }), hooks({ setBrand: (sec) => sections.push(sec) }).h)
+    expect(sections[0]).toContain("- Heading font: Fraunces")
+    expect(sections[0]).toContain("#ff5a1f (background, text, accent)")
+    const design = r.boards.find((b): b is DesignBoard => b.kind === "design")!
+    expect(design.html).toContain('data-component="thumbnail"')
+    expect(design.html).toContain("Ship it")
+    expect(design.html).not.toContain("Ship faster")
+    expect(design.html).toContain("'Fraunces'") // the brand it set, in what it made after
+    const v = video(r)
+    expect(v.layers).toHaveLength(1)
+    expect(v.layers[0]).toMatchObject({ atMs: 1000, durationMs: 4000 })
+    expect(v.layers[0]!.html).toContain("Founder")
+  })
+})
+
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
     const d = describeRecording({ source, index })

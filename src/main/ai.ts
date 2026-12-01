@@ -16,6 +16,7 @@ import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
+import { brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type Props } from "../shared/components"
 import type { PlanItem } from "../shared/ipc"
 import type { Asset } from "./projects"
 
@@ -61,6 +62,7 @@ export interface BoardContext {
   sourceOf?: Record<string, string> // which recording each video board plays
   notes?: string // EYEOH.md
   assets?: Asset[] // the files in the project folder
+  brand?: Brand // from EYEOH.md's Brand section
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
   element?: { path: string; html: string } | null // selected in a design
@@ -82,6 +84,7 @@ export interface AskHooks {
   remember?: (note: string) => void // a line added to EYEOH.md
   writeNotes?: (text: string) => void // EYEOH.md, written whole
   askCreator?: (question: string, options: string[]) => Promise<string> // waits for the answer
+  setBrand?: (section: string) => void // EYEOH.md's Brand section, rewritten
   signal: AbortSignal
 }
 
@@ -145,6 +148,7 @@ export class Assistant {
       pages: [...ctx.pages],
       plan: [],
       told,
+      brand: ctx.brand ?? DEFAULT_BRAND,
     }
     const tools = Object.values(TOOL_DEFS)
     const actions: string[] = []
@@ -220,6 +224,11 @@ Video boards:
 - Versions in other shapes (make_version): a 9:16 version of a screen recording usually fills the frame around where the action is (focus as fractions of the recording, from the top left), or fits the whole recording with bars when everything on screen matters. Layers stay with the board they were made for.
 - Zoom on click: in screen recordings, when the speaker clicks, types or points at something ("click here", "this button"), zoom 1.8 to 2.5 times on it for 1.5 to 3 seconds. Find where it is with look_at; give the point as fractions of the recording's width and height, and times in the cut's time. Don't zoom more than every few seconds.
 
+Components, before HTML:
+- The common pieces are built in, as components with fields: ${COMPONENTS.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}.
+- Use them: add_component to put one on a design (or over a video, as a layer), update_component to change its fields. Crops, brightness, flips and the like are fields of an image component, never CSS you write. Components use the brand (EYEOH.md's Brand section; set it with set_brand when the creator tells you their fonts, colours or logo).
+- Write HTML and CSS yourself only for what no component covers: a layout or effect that's particular to this piece. Mix both freely on one design.
+
 HTML and CSS, for layers and designs:
 - Scripts never run and nothing loads from the internet: no external fonts, images or links. For a picture from the recording, call grab_frame and use the URL it returns in an <img> or a CSS url().
 - Fonts: these are bundled and look the same everywhere; use them by name in font-family: ${DESIGN_FONTS.map((f) => `"${f.family}" (${f.use}; weights ${f.weights.replace(" ", "–")})`).join(", ")}. The Mac's own fonts work too.
@@ -264,6 +273,9 @@ const inputs = {
   remove_zoom: z.object({ board: boardArg, id: z.string() }),
   set_design: z.object({ board: boardArg, name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
+  add_component: z.object({ board: boardArg, kind: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().positive().optional(), height: z.number().positive().optional(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional() }),
+  update_component: z.object({ board: boardArg, id: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])) }),
+  set_brand: z.object({ heading_font: z.string().min(1).max(60).optional(), body_font: z.string().min(1).max(60).optional(), background: z.string().optional(), text: z.string().optional(), accent: z.string().optional(), logo: z.string().max(300).optional() }),
   plan: z.object({ items: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "doing", "done"]) })).min(1).max(20) }),
   read_recording: z.object({ recording: recordingArg }),
   search_footage: z.object({ query: z.string().min(1).max(200) }),
@@ -302,6 +314,13 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
   add_zoom: { name: "add_zoom", description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } }, ["at_ms", "duration_ms", "x", "y", "scale"]) },
   remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ board: boardProp, id: { type: "string" } }, ["id"]) },
+  add_component: {
+    name: "add_component",
+    description: `Put a built-in component on a board: on a design, an element (in the box x, y, width, height in px, or where it usually goes); on a video, a layer over it from at_ms for duration_ms (cut time). kind is one of: ${COMPONENTS.map((c) => c.kind).join(", ")}. props are its fields (left out: the brand's defaults); images are URLs from grab_frame or use_asset. Returns its id.`,
+    input_schema: obj({ board: boardProp, kind: { type: "string", enum: COMPONENTS.map((c) => c.kind) }, props: { type: "object", description: "the component's fields", additionalProperties: { type: ["string", "number"] } }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" } }, ["kind"]),
+  },
+  update_component: { name: "update_component", description: "Change a component's fields by its id (on a design, or in a video's layer); fields left out stay as they are. It's re-rendered where it is.", input_schema: obj({ board: boardProp, id: { type: "string" }, props: { type: "object", additionalProperties: { type: ["string", "number"] } } }, ["id", "props"]) },
+  set_brand: { name: "set_brand", description: "Set the channel's brand in EYEOH.md, which every component uses: fonts (from the bundled list), colours (background, text, accent as hex) and a logo (a file in the folder). Fields left out stay as they are.", input_schema: obj({ heading_font: { type: "string" }, body_font: { type: "string" }, background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, logo: { type: "string" } }) },
   new_video_board: { name: "new_video_board", description: "Make a video board that plays a recording whole, to cut and work on: recordings are assets until a board is made from one. Only when the task needs a new cut; to change an existing board, name it instead.", input_schema: obj({ recording: recordingProp, name: { type: "string", description: "the board's name; the recording's, if left out" } }) },
   plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
   read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
@@ -325,6 +344,7 @@ interface ToolState {
   pages: Page[] // as the task leaves them: create_design can add one
   plan: PlanItem[]
   told: Set<string> // recordings this chat has read
+  brand: Brand
 }
 
 interface ToolResult {
@@ -527,6 +547,49 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const frame = await st.hooks.grabFrame(a.at_ms, source.id)
       return { content: [image(frame.data), { type: "text", text: `Saved the frame at ${a.at_ms} ms, ${source.width}×${source.height}. Its URL: ${frame.url}` }] }
     }
+    case "add_component": {
+      const a = parse(inputs.add_component, raw)
+      const k = componentKind(a.kind)
+      if (!k) throw new Error(`there's no component "${a.kind}"; the kinds are ${COMPONENTS.map((c) => c.kind).join(", ")}`)
+      const b = pick(a.board)
+      const props = cleanProps(k, (a.props ?? {}) as Props, st.brand)
+      if (b.kind === "design") {
+        const id = newComponentId(b.html)
+        const frame = { width: b.width, height: b.height }
+        const box = a.width && a.height ? { x: a.x ?? 0, y: a.y ?? 0, width: a.width, height: a.height } : k.place(b.width, b.height)
+        return put({ ...b, html: `${b.html}${componentMarkup(k, id, props, st.brand, frame, box)}` }, `added ${k.label.toLowerCase()}`, `Its id is ${id}.`)
+      }
+      // Over a video: a layer of the whole frame, for a while.
+      const frame = { width: b.output.width, height: b.output.height }
+      const length = boardDurationMs(b)
+      const span = a.at_ms !== undefined ? { at: a.at_ms, d: a.duration_ms ?? 3000 } : k.kind === "end-screen" ? { at: Math.max(0, length - 5000), d: 5000 } : k.kind === "logo" ? { at: 0, d: Math.max(500, length) } : k.kind === "lower-third" ? { at: 1000, d: 4000 } : { at: 0, d: a.duration_ms ?? 3000 }
+      const ids = new Set(b.layers.map((l) => l.id))
+      let n = b.layers.length + 1
+      while (ids.has(`l${n}`)) n++
+      const id = newComponentId(b.layers.map((l) => l.html).join(""))
+      const box = a.width && a.height ? { x: a.x ?? 0, y: a.y ?? 0, width: a.width, height: a.height } : k.place(frame.width, frame.height)
+      const layer: Layer = { id: `l${n}`, atMs: span.at, durationMs: span.d, html: componentMarkup(k, id, props, st.brand, frame, box), css: "" }
+      return put({ ...b, layers: [...b.layers, layer] }, `added ${k.label.toLowerCase()}`, `Its id is ${id}, in layer ${layer.id}.`)
+    }
+    case "update_component": {
+      const a = parse(inputs.update_component, raw)
+      const b = pick(a.board)
+      if (b.kind === "design") return put({ ...b, html: updateComponent(b.html, a.id, a.props as Props, st.brand, { width: b.width, height: b.height }) }, "changed a component")
+      const layer = b.layers.find((l) => findComponents(l.html).some((c) => c.id === a.id))
+      if (!layer) throw new Error(`there's no component "${a.id}" on "${b.name}"`)
+      const html = updateComponent(layer.html, a.id, a.props as Props, st.brand, { width: b.output.width, height: b.output.height })
+      return put({ ...b, layers: b.layers.map((l) => (l.id === layer.id ? { ...l, html } : l)) }, "changed a component")
+    }
+    case "set_brand": {
+      const a = parse(inputs.set_brand, raw)
+      if (!st.hooks.setBrand) throw new Error("the brand can't be set here")
+      const hex = (v?: string) => (v && /^#[0-9a-f]{3,8}$/i.test(v) ? v : undefined)
+      const colors = { ...(hex(a.background) ? { background: hex(a.background)! } : {}), ...(hex(a.text) ? { text: hex(a.text)! } : {}), ...(hex(a.accent) ? { accent: hex(a.accent)! } : {}) }
+      const section = brandSection({ heading: a.heading_font, body: a.body_font, colors, ...(a.logo ? { logo: a.logo.replace(/^@/, "") } : {}) }, st.brand)
+      st.hooks.setBrand(section)
+      st.brand = { ...st.brand, ...(a.heading_font ? { heading: a.heading_font } : {}), ...(a.body_font ? { body: a.body_font } : {}), colors: { ...st.brand.colors, ...colors } }
+      return { action: "set the brand in EYEOH.md", content: `The brand is set: ${section.replace(/\n/g, "; ")}` }
+    }
     case "new_video_board": {
       const a = parse(inputs.new_video_board, raw)
       const r = recNamed(a.recording)
@@ -726,7 +789,9 @@ export function describeBoard(b: VideoBoard, s: Source | null): string {
 }
 
 export function describeDesign(b: DesignBoard): string {
-  return `The design board "${b.name}" is ${b.width}×${b.height} px.\nIts HTML:\n${b.html}\nIts CSS:\n${b.css}`
+  const parts = findComponents(b.html)
+  const list = parts.length === 0 ? "" : `\nIts components (change them with update_component): ${parts.map((c) => `${c.id} ${c.kind} ${JSON.stringify(c.props)}`).join("; ")}`
+  return `The design board "${b.name}" is ${b.width}×${b.height} px.${list}\nIts HTML:\n${b.html}\nIts CSS:\n${b.css}`
 }
 
 function textOf(html: string): string {

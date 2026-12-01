@@ -1,6 +1,7 @@
-import { Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon } from "lucide-react"
+import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
+import { COMPONENTS, type Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Page } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
@@ -46,7 +47,9 @@ interface CanvasProps {
   onDesignEditor: (editor: DesignEditor | null) => void
   onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
   onDropFiles?: (files: File[], at?: At) => void // from Finder: imported
-  onDropAsset?: (asset: DraggedAsset, at: At) => void // from the assets panel: a board of it, there
+  onDropAsset?: (asset: DraggedAsset, at: At) => void // from Files: a board of it, there
+  brand: Brand // for components
+  onInsert?: (kind: string) => void // a component into the selected design
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
@@ -82,7 +85,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -402,6 +405,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
                     onEditor={onDesignEditor}
                     onDropImage={(file, at) => onDropImage(d.id, file, at)}
                     onWheel={wheelBy}
+                    brand={brand}
                   />
                 )
               })}
@@ -421,7 +425,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
           onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)}
         />
       )}
-      <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+      <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       {items.length > 0 && (
         <div className="absolute bottom-3 left-3.5 flex items-center gap-0.5 rounded-md border border-line bg-panel p-0.5 text-[11px] text-fg2">
           <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={() => zoomBy(1 / 1.25)} className="grid size-6 place-items-center rounded hover:bg-raised hover:text-fg">
@@ -457,6 +461,7 @@ const TOOL_TITLE: Record<string, string> = { Select: "Select (V): click a board,
 const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }
 
 interface ToolRailProps {
+  onInsert?: (kind: string) => void // with a design selected
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void
   video: { name: string; width: number; height: number } | null // the selected video board
@@ -464,8 +469,23 @@ interface ToolRailProps {
   onTool: (tool: Tool) => void
 }
 
-function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailProps) {
+function ToolRail({ onNewDesign, onNewVersion, onInsert, video, tool, onTool }: ToolRailProps) {
   const [menu, setMenu] = useState(false)
+  const [insert, setInsert] = useState(false)
+  useEffect(() => {
+    if (!insert) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return
+      if (e instanceof MouseEvent && (e.target as Element | null)?.closest("[data-insert]")) return
+      setInsert(false)
+    }
+    window.addEventListener("keydown", close)
+    window.addEventListener("mousedown", close)
+    return () => {
+      window.removeEventListener("keydown", close)
+      window.removeEventListener("mousedown", close)
+    }
+  }, [insert])
   useEffect(() => {
     if (!menu) return
     const close = (e: Event) => {
@@ -557,6 +577,21 @@ function ToolRail({ onNewDesign, onNewVersion, video, tool, onTool }: ToolRailPr
           </button>
         ),
       )}
+      <div data-insert className="relative mt-0.5 border-t border-line pt-0.5">
+        <button type="button" aria-label="Insert" aria-expanded={insert} aria-haspopup="menu" disabled={!onInsert} title={onInsert ? "Insert a component: thumbnail, title card, lower third, end screen, callout, logo, image" : "Select a design to insert into"} onClick={() => setInsert((m) => !m)} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${insert ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+          <Blocks size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {insert && onInsert && (
+          <div role="menu" aria-label="Insert" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[210px] flex-col rounded-lg border border-line bg-panel p-1">
+            <div className="t-label px-2.5 pt-2 pb-1">Insert</div>
+            {COMPONENTS.map((c) => (
+              <button key={c.kind} type="button" role="menuitem" data-insert-kind={c.kind} onClick={() => (onInsert(c.kind), setInsert(false))} className="flex h-7 items-center rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised">
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -954,12 +989,13 @@ interface DesignBoardProps {
   onEditor: (editor: DesignEditor | null) => void
   onDropImage: (file: File, at: { x: number; y: number }) => void
   onWheel: (e: WheelLike) => void
+  brand: Brand
 }
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it.
 // Selected, it's one thing to move; inside it, its layers are edited by
 // hand. The Text and Shape tools go straight inside.
-function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onElement, onChange, onEditor, onDropImage, onWheel }: DesignBoardProps) {
+function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onElement, onChange, onEditor, onDropImage, onWheel, brand }: DesignBoardProps) {
   const direct = tool === "text" || tool === "shape"
   return (
     <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
@@ -985,7 +1021,7 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
         className={`relative rounded-[2px] ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default ring-1 ring-boardline"}`}
       >
         <div className={`absolute inset-0 rounded-[2px] ${inside ? "" : "overflow-hidden"}`}>
-          <DesignSurface design={design} scale={box.width / design.width} active={inside} tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} />
+          <DesignSurface design={design} scale={box.width / design.width} active={inside} tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} brand={brand} />
         </div>
       </div>
     </div>

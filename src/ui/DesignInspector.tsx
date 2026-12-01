@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { DESIGN_FONTS } from "../shared/fonts"
 import { DESIGN_SIZES, type DesignBoard } from "../shared/project"
 import { byPath, firstFamily, kindOf, KIND_NAMES, label, parseBody, toHex, type StyleProp } from "./design-dom"
+import { componentKind, type Props as ComponentProps } from "../shared/components"
 import type { DesignEditor, Edge } from "./DesignSurface"
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
   selected: string | null // the selected element's path
   editor: DesignEditor | null
   onBoardChange: (change: { name?: string; width?: number; height?: number }, label: string) => void
+  images: Array<{ path: string; url: string }> // the folder's pictures, for a component's image fields
 }
 
 export const INSPECTOR_WIDTH = 264
@@ -18,7 +20,7 @@ export const INSPECTOR_WIDTH = 264
 // canvas while the design is selected. With an element selected: its text,
 // fill, alignment and order. Without: the board's name, size and
 // background. Every change saves at once, one step to undo.
-export function DesignInspector({ design, selected, editor, onBoardChange }: Props) {
+export function DesignInspector({ design, selected, editor, onBoardChange, images }: Props) {
   const el = useMemo(() => (selected ? byPath(parseBody(design.html), selected) : null), [design.html, selected])
   return (
     <aside data-inspector aria-label="Inspector" className="absolute top-4 right-4 bottom-24 z-20 flex flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]" style={{ width: INSPECTOR_WIDTH }}>
@@ -27,7 +29,7 @@ export function DesignInspector({ design, selected, editor, onBoardChange }: Pro
         <div className="text-[11px] text-fg3">{el ? KIND_NAMES[kindOf(el)] : `${design.width}×${design.height} · design`}</div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {selected && editor && el ? <Element key={`${selected}:${design.html.length}`} path={selected} editor={editor} /> : <BoardSettings key={`${design.id}:${design.width}×${design.height}:${design.name}`} design={design} editor={editor} onChange={onBoardChange} />}
+        {selected && editor && el ? <Element key={`${selected}:${design.html.length}`} path={selected} editor={editor} images={images} /> : <BoardSettings key={`${design.id}:${design.width}×${design.height}:${design.name}`} design={design} editor={editor} onChange={onBoardChange} />}
       </div>
     </aside>
   )
@@ -81,7 +83,8 @@ function Pre({ children, title }: { children: ReactNode; title: string }) {
 
 const enter = (e: React.KeyboardEvent) => e.key === "Enter" && (e.target as HTMLInputElement).blur()
 
-function Element({ path, editor }: { path: string; editor: DesignEditor }) {
+function Element({ path, editor, images }: { path: string; editor: DesignEditor; images: Array<{ path: string; url: string }> }) {
+  const comp = editor.componentOf(path)
   const [style, setStyle] = useState(() => editor.styleOf(path))
   useEffect(() => setStyle(editor.styleOf(path)), [editor, path])
   if (!style) return <p className="p-4 text-[11px] text-fg3">that element is gone</p>
@@ -97,6 +100,10 @@ function Element({ path, editor }: { path: string; editor: DesignEditor }) {
   const action = "flex h-6 items-center justify-center gap-1.5 rounded-[5px] bg-raised px-2 text-[11.5px] text-fg2 hover:text-fg"
   return (
     <div data-properties>
+      {comp ? (
+        <ComponentFields path={path} editor={editor} comp={comp} images={images} />
+      ) : (
+        <>
       <Section title="Text">
         <Field label="Font">
           <select aria-label="Font" value={DESIGN_FONTS.some((f) => f.family === family) ? family : ""} onChange={(e) => e.target.value && set("fontFamily", `"${e.target.value}", sans-serif`, "change the font")} className={select}>
@@ -164,6 +171,8 @@ function Element({ path, editor }: { path: string; editor: DesignEditor }) {
           <span className="w-9 flex-none text-right text-[11px] text-fg2">{Math.round(Number(style.opacity) * 100)}%</span>
         </Field>
       </Section>
+        </>
+      )}
       <Section title="Align to the board">
         <div role="group" aria-label="Align to the board" className="flex h-7 gap-0.5 rounded-[5px] bg-raised p-0.5">
           {(
@@ -256,5 +265,50 @@ function BoardSettings({ design, editor, onChange }: { design: DesignBoard; edit
         ⌘D duplicate · ⌫ delete
       </p>
     </div>
+  )
+}
+
+// ComponentFields: a component's fields, to change by hand what the AI fills
+// in: text, colours, numbers, choices, and pictures from the folder. Each
+// change re-renders it where it is, one step to undo.
+function ComponentFields({ path, editor, comp, images }: { path: string; editor: DesignEditor; comp: { id: string; kind: string; props: ComponentProps }; images: Array<{ path: string; url: string }> }) {
+  const k = componentKind(comp.kind)
+  if (!k) return <p className="p-4 text-[11px] text-fg3">an unknown component</p>
+  const set = (key: string, value: string | number) => editor.updateComponent(path, { [key]: value })
+  return (
+    <Section title={k.label}>
+      {k.fields.map((f) => {
+        const v = comp.props[f.key]
+        return (
+          <Field key={f.key} label={f.label}>
+            {f.type === "text" || f.type === "longtext" ? (
+              <input aria-label={f.label} data-field={f.key} defaultValue={String(v ?? "")} onBlur={(e) => e.target.value !== String(v ?? "") && set(f.key, e.target.value)} onKeyDown={enter} className={input} />
+            ) : f.type === "color" ? (
+              <Swatch label={f.label} value={String(v || "#000000")} onChange={(x) => set(f.key, x)} />
+            ) : f.type === "number" ? (
+              <input aria-label={f.label} data-field={f.key} type="number" min={f.min} max={f.max} step={f.step ?? 1} defaultValue={Number(v ?? 0)} onBlur={(e) => Number(e.target.value) !== Number(v) && set(f.key, Number(e.target.value))} onKeyDown={enter} className={`${input} !w-[72px] flex-none`} />
+            ) : f.type === "choice" ? (
+              <select aria-label={f.label} data-field={f.key} value={String(v ?? f.choices?.[0] ?? "")} onChange={(e) => set(f.key, e.target.value)} className={select}>
+                {(f.choices ?? []).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select aria-label={f.label} data-field={f.key} value={String(v ?? "")} onChange={(e) => set(f.key, e.target.value)} className={select}>
+                <option value="">None</option>
+                {v && !images.some((i) => i.url === v) && <option value={String(v)}>(current)</option>}
+                {images.map((i) => (
+                  <option key={i.url} value={i.url}>
+                    {i.path}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )
+      })}
+    </Section>
   )
 }

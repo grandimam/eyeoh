@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
+import { DEFAULT_BRAND, parseBrand } from "../shared/components"
 import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
@@ -106,6 +107,17 @@ function copyImage(file: string): ImportedImage {
 // openAny opens a video or an image: a video is granted, for the UI to
 // import; an image becomes a design board at its own size (at most 4096 px
 // on the long side), on the given page.
+// brandOf is the brand in some notes, its logo a URL for designs.
+function brandOf(notes: string) {
+  return parseBrand(notes, (file) => {
+    try {
+      return mediaURL(projects!.filePath(file))
+    } catch {
+      return undefined
+    }
+  })
+}
+
 // smallJpeg is a picture for the AI to look at: at most 1024 px on its long
 // side, as a JPEG, base64.
 function smallJpeg(img: Electron.NativeImage): string {
@@ -262,12 +274,12 @@ function recordingState(src: Source): RecordingState {
 // recordings (read, being read, or failed) and files.
 function projectState(): ProjectState {
   const s = projects
-  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], recordings: [], files: [], recent: recentProjects() }
+  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], recordings: [], files: [], recent: recentProjects(), brand: DEFAULT_BRAND }
   const known = s.project.sources.map((src) => recordingState(src))
   const waiting = [...reading, ...failed.keys()]
     .filter((f) => !known.some((r) => r.path === f))
     .map((f): RecordingState => ({ path: f, rel: s.inside(f) ? path.relative(s.dir!, f).split(path.sep).join("/") : f, name: path.basename(f), url: mediaURL(f), ...(failed.has(f) ? { error: failed.get(f) } : {}) }))
-  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects() }
+  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects(), brand: brandOf(s.readNotes()) }
 }
 
 // Recent projects, newest first, kept in eyeoh's own folder.
@@ -527,6 +539,11 @@ function start() {
     if (fresh) openProject(projects!.dir!)
     else scheduleScan(50)
     return rel
+  })
+
+  ipcMain.handle(IPC.projectBrand, (e) => {
+    checkSender(e)
+    return projects?.dir ? brandOf(projects.readNotes()) : DEFAULT_BRAND
   })
 
   ipcMain.handle(IPC.listFiles, (e): AssetEntry[] => {
@@ -795,6 +812,7 @@ function start() {
           sourceOf: Object.fromEntries(boardSources),
           notes: projects.readNotes(),
           assets: projects.listFiles(),
+          brand: brandOf(projects.readNotes()),
           selection,
           playheadMs,
           element,
@@ -816,6 +834,7 @@ function start() {
           assetUrl: (file) => mediaURL(projects!.filePath(file)),
           remember: (note) => projects!.remember(note),
           writeNotes: (text) => projects!.writeNotes(text),
+          setBrand: (section) => projects!.setBrand(section),
           askCreator: (question, options) =>
             new Promise<string>((resolve, reject) => {
               const id = `q${++questionCount}`
