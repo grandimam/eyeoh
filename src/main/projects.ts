@@ -165,6 +165,45 @@ export class ProjectStore {
     return { sourceId: id, boardId, created: true }
   }
 
+  // addSource imports a recording into the project, without a board: it's
+  // an asset to make boards from. Importing it again is harmless.
+  addSource(file: string, info: ProbeResult): { sourceId: string; created: boolean } {
+    const abs = path.resolve(file)
+    this.ensure(path.basename(abs, path.extname(abs)))
+    const p = this.current!.project
+    const id = sourceId(abs)
+    if (p.sources.some((s) => s.id === id)) return { sourceId: id, created: false }
+    const source: Source = { id, file: abs, durationMs: info.durationMs, width: info.width || 1920, height: info.height || 1080, fps: info.fps || 30, hasAudio: info.hasAudio }
+    this.current!.project = Project.parse({ ...p, sources: [...p.sources, source] })
+    this.save()
+    return { sourceId: id, created: true }
+  }
+
+  // addVideoBoard makes a video board that plays a recording whole, on a
+  // page (where it was dropped, if it was), as a change that can be undone.
+  addVideoBoard(sourceId: string, pageId?: string, at?: At, name?: string): EditResult {
+    const source = this.source(sourceId)
+    const stem = path.basename(source.file, path.extname(source.file)) || "video"
+    const page = this.pageFor(pageId)
+    const board: VideoBoard = { ...videoBoardFor(this.newBoardId("b"), this.newBoardName(name ?? stem), source), page: page.id, ...(at ? { at } : {}) }
+    return this.apply([{ id: board.id, after: board }], `new ${board.name}`, page.pages)
+  }
+
+  // copyAsset copies a file into assets/, under its own name (numbered if
+  // that's taken), and returns its path there.
+  copyAsset(file: string): string {
+    this.ensure(path.basename(file, path.extname(file)))
+    const dir = this.assetsDir
+    fs.mkdirSync(dir, { recursive: true })
+    const ext = path.extname(file)
+    const base = path.basename(file, ext)
+    let dest = path.join(dir, `${base}${ext}`)
+    if (path.resolve(file).startsWith(dir + path.sep)) return path.relative(dir, path.resolve(file)).split(path.sep).join("/")
+    for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${base} ${n}${ext}`)
+    fs.copyFileSync(file, dest)
+    return path.relative(dir, dest).split(path.sep).join("/")
+  }
+
   board(id: string): Board {
     const b = this.current?.project.boards.find((x) => x.id === id)
     if (!b) throw new Error(`there's no board "${id}"`)

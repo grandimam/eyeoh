@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { IPC, type AiStatus, type AskResult, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo, type OpenResult } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedRecording, type ImportedVideo, type ImportPick, type OpenedVideo, type OpenResult } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -136,6 +136,27 @@ async function lookAtAsset(file: string): Promise<{ data?: string; text?: string
     return { data, about: `${file}: a video, ${bytes} bytes; its frame at one second. To edit it, open it in eyeoh.` }
   }
   return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which eyeoh can't show you.` }
+}
+
+// pick grants a chosen file and says what it is to import.
+function pick(file: string): ImportPick {
+  const g = grant(file)
+  return { ...g, kind: VIDEO_EXTENSIONS.includes(path.extname(g.path).slice(1).toLowerCase()) ? "video" : "file" }
+}
+
+// assetEntry is an asset as the panel shows it: an image with its URL.
+function assetEntry(a: { path: string; kind: AssetEntry["kind"]; bytes: number }): AssetEntry {
+  return a.kind === "image" ? { ...a, url: mediaURL(projects!.assetPath(a.path)) } : a
+}
+
+function projectInfo(): ImportedRecording["project"] {
+  const dir = projects!.dir!
+  return { name: projects!.project!.name, dir, displayDir: tildify(dir) }
+}
+
+// centred turns a drop point into a board's top left corner.
+function centred(at: { x: number; y: number } | undefined, width: number, height: number): { x: number; y: number } | undefined {
+  return at ? { x: Math.round(at.x - width / 2), y: Math.round(at.y - height / 2) } : undefined
 }
 
 // point is a spot on the canvas, if v is one.
@@ -316,6 +337,91 @@ function start() {
       pages: projects.pages,
       index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) },
     }
+  })
+
+  // The import flow. Pick files of any kind; each is granted, and named a
+  // recording (a video) or a file (anything else).
+  ipcMain.handle(IPC.chooseFiles, async (e): Promise<ImportPick[]> => {
+    checkSender(e)
+    const options: OpenDialogOptions = { title: "Import into the project", buttonLabel: "Import", properties: ["openFile", "multiSelections"] }
+    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (r.canceled) return []
+    return r.filePaths.map((f) => pick(f))
+  })
+
+  // A file dropped on the window: chosen as much as from the dialog.
+  ipcMain.handle(IPC.pickPath, (e, file: unknown): ImportPick => {
+    checkSender(e)
+    if (typeof file !== "string" || !fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error("there's no such file")
+    return pick(file)
+  })
+
+  // A recording, into the project and analysed, with no board: an asset to
+  // make boards from. Progress arrives on importProgress, by path.
+  ipcMain.handle(IPC.importRecording, async (e, file: unknown): Promise<ImportedRecording> => {
+    checkSender(e)
+    const p = openedFile(file)
+    const info = await worker!.call("probe", { file: p })
+    const store_ = store()
+    const { sourceId } = store_.addSource(p, info)
+    const dir = store_.dir!
+    access.allowDir(dir)
+    const sender = e.sender
+    const index =
+      indexes.get(sourceId) ??
+      (await worker!.call(
+        "import",
+        { source: p, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: store_.proxyPath(sourceId), indexDir: store_.indexDir(sourceId), modelPath: modelPath() },
+        (progress) => {
+          if (!sender.isDestroyed()) sender.send(IPC.importProgress, { path: p, progress })
+        },
+      ))
+    indexes.set(sourceId, index)
+    return { project: { name: store_.project!.name, dir, displayDir: tildify(dir) }, sourceId, info, index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) } }
+  })
+
+  // Any other file, copied into the assets folder.
+  ipcMain.handle(IPC.importFile, (e, file: unknown): AssetEntry => {
+    checkSender(e)
+    const p = openedFile(file)
+    const store_ = store()
+    const rel = store_.copyAsset(p)
+    access.allowDir(store_.dir!)
+    return assetEntry(store_.listAssets().find((a) => a.path === rel) ?? { path: rel, kind: "other", bytes: fs.statSync(p).size })
+  })
+
+  ipcMain.handle(IPC.listAssets, (e): AssetEntry[] => {
+    checkSender(e)
+    if (!projects?.dir) return []
+    access.allowDir(projects.dir)
+    return projects.listAssets().map(assetEntry)
+  })
+
+  ipcMain.handle(IPC.boardFromRecording, (e, sourceId: unknown, page: unknown, at: unknown) => {
+    checkSender(e)
+    if (typeof sourceId !== "string") throw new Error("this needs a recording")
+    const s = store()
+    const r = s.addVideoBoard(sourceId, typeof page === "string" ? page : undefined, centred(point(at), s.source(sourceId).width, s.source(sourceId).height))
+    for (const b of r.boards) boardSources.set(b.id, sourceId)
+    return { ...r, project: projectInfo() }
+  })
+
+  // An image in the assets folder, as a design board at its own size (at
+  // most 4096 px on the long side), with no fill behind it.
+  ipcMain.handle(IPC.boardFromAsset, (e, file: unknown, page: unknown, at: unknown) => {
+    checkSender(e)
+    if (typeof file !== "string") throw new Error("this needs an asset")
+    const s = store()
+    const full = s.assetPath(file)
+    const img = nativeImage.createFromPath(full)
+    if (img.isEmpty()) throw new Error("only images can become boards; ask eyeoh to use the others")
+    const size = img.getSize()
+    const k = Math.min(1, 4096 / Math.max(size.width, size.height))
+    const width = Math.max(16, Math.round(size.width * k))
+    const height = Math.max(16, Math.round(size.height * k))
+    const name = path.basename(file, path.extname(file)) || "image"
+    const r = s.addDesignBoard({ name, width, height, html: `<img src="${mediaURL(full)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">`, css: "html, body { background: transparent; }" }, typeof page === "string" ? page : undefined, centred(point(at), width, height))
+    return { ...r, project: projectInfo() }
   })
 
   ipcMain.handle(IPC.edit, (e, boardId: unknown, edit: unknown, label: unknown): EditResult => {

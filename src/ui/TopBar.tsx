@@ -1,4 +1,4 @@
-import { ChevronDown, FileText, FolderOpen, Library, Moon, Sun } from "lucide-react"
+import { ChevronDown, FileText, Library, Moon, Plus, Sun } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Mark } from "./Mark"
 import type { Theme } from "./theme"
@@ -68,8 +68,8 @@ export function TopBar({ title, place, onOpen, onNotes, onAssets, exportState, o
         )}
         {onOpen && (
           <button type="button" onClick={onOpen} className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-            <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />
-            Open
+            <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+            Import
           </button>
         )}
         <div data-export-menu className="relative">

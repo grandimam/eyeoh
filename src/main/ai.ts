@@ -15,7 +15,7 @@ import { z } from "zod"
 import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import type { PlanItem } from "../shared/ipc"
 import type { Asset } from "./projects"
 
@@ -203,7 +203,7 @@ How to work:
 - The notes (EYEOH.md) say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. When the creator tells you something lasting about the channel, the audience or their preferences, save it with remember.
 - Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the creator's files.
 - For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
-- Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board.
+- Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board. Recordings are assets: to cut one that has no board yet, make one with new_video_board.
 - Check your work: after making or changing a design, look at it with look_at_board, and fix what doesn't read well (text too small, crowded, off-brand) before you finish.
 - Ask with ask_creator when a decision is the creator's: taste between real alternatives, anything that cuts a lot, anything you can't tell from the notes. Offer short options. Don't ask about what you can work out yourself.
 - Use the creator's assets when they fit (their logo, their fonts, their past thumbnails as a guide to the style): use_asset gives an image's URL for a design.
@@ -263,6 +263,7 @@ const inputs = {
   add_zoom: z.object({ board: boardArg, at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
   remove_zoom: z.object({ board: boardArg, id: z.string() }),
   set_design: z.object({ board: boardArg, name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
+  new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
   plan: z.object({ items: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "doing", "done"]) })).min(1).max(20) }),
   read_recording: z.object({ recording: recordingArg }),
   search_footage: z.object({ query: z.string().min(1).max(200) }),
@@ -301,6 +302,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
   add_zoom: { name: "add_zoom", description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } }, ["at_ms", "duration_ms", "x", "y", "scale"]) },
   remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ board: boardProp, id: { type: "string" } }, ["id"]) },
+  new_video_board: { name: "new_video_board", description: "Make a video board that plays a recording whole, to cut and work on: recordings are assets until a board is made from one. Only when the task needs a new cut; to change an existing board, name it instead.", input_schema: obj({ recording: recordingProp, name: { type: "string", description: "the board's name; the recording's, if left out" } }) },
   plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
   read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
   search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
@@ -521,6 +523,15 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       st.hooks.step(`saving the frame at ${(a.at_ms / 1000).toFixed(1)} s`)
       const frame = await st.hooks.grabFrame(a.at_ms, source.id)
       return { content: [image(frame.data), { type: "text", text: `Saved the frame at ${a.at_ms} ms, ${source.width}×${source.height}. Its URL: ${frame.url}` }] }
+    }
+    case "new_video_board": {
+      const a = parse(inputs.new_video_board, raw)
+      const r = recNamed(a.recording)
+      const id = newId("b")
+      const vname = newName(a.name ?? recordingName(r.source))
+      const page = st.ctx.page ?? st.pages[0]?.id
+      st.sourceOf[id] = r.source.id
+      return put({ ...videoBoardFor(id, vname, r.source), ...(page ? { page } : {}) }, `made ${vname}`)
     }
     case "plan": {
       const a = parse(inputs.plan, raw)

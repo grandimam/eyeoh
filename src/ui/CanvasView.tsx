@@ -7,6 +7,7 @@ import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
+import { ASSET_MIME, type DraggedAsset } from "./AssetsPanel"
 import { INSPECTOR_WIDTH } from "./DesignInspector"
 import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
@@ -40,7 +41,8 @@ interface CanvasProps {
   onDesignChange: (boardId: string, change: { html?: string; css?: string }, label: string) => void
   onDesignEditor: (editor: DesignEditor | null) => void
   onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
-  onDropFiles?: (files: File[], at?: At) => void // on the canvas, not inside a design; at, where
+  onDropFiles?: (files: File[], at?: At) => void // from Finder: imported
+  onDropAsset?: (asset: DraggedAsset, at: At) => void // from the assets panel: a board of it, there
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
 }
@@ -76,7 +78,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -303,8 +305,10 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
       aria-label="Canvas"
       className={`relative min-h-0 flex-1 overflow-hidden bg-canvas ${dropping ? "outline-2 -outline-offset-8 outline-sulfur outline-dashed" : ""}`}
       onDragOver={(e) => {
-        if (!onDropFiles || !e.dataTransfer.types.includes("Files")) return
+        const asset = e.dataTransfer.types.includes(ASSET_MIME)
+        if (!(asset && onDropAsset) && !(onDropFiles && e.dataTransfer.types.includes("Files"))) return
         e.preventDefault()
+        e.dataTransfer.dropEffect = "copy"
         setDropping(true)
       }}
       onDragLeave={(e) => {
@@ -312,11 +316,22 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
       }}
       onDrop={(e) => {
         setDropping(false)
-        if (!onDropFiles || e.dataTransfer.files.length === 0) return
-        e.preventDefault()
         const r = viewport.current?.getBoundingClientRect()
         const v = view ?? { x: 0, y: 0, k: 1 }
-        onDropFiles(Array.from(e.dataTransfer.files), r ? { x: (e.clientX - r.left - v.x) / v.k, y: (e.clientY - r.top - v.y) / v.k } : undefined)
+        const at = r ? { x: (e.clientX - r.left - v.x) / v.k, y: (e.clientY - r.top - v.y) / v.k } : { x: 0, y: 0 }
+        const raw = e.dataTransfer.getData(ASSET_MIME)
+        if (raw && onDropAsset) {
+          e.preventDefault()
+          try {
+            onDropAsset(JSON.parse(raw) as DraggedAsset, at)
+          } catch {
+            // not one of ours
+          }
+          return
+        }
+        if (!onDropFiles || e.dataTransfer.files.length === 0) return
+        e.preventDefault()
+        onDropFiles(Array.from(e.dataTransfer.files), at)
       }}
     >
       <div
@@ -573,10 +588,10 @@ function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (si
             })}
           </div>
         )}
-        <button type="button" onClick={onOpen} className="h-8 rounded-md bg-primary px-4 text-[12px] font-medium text-on-primary hover:brightness-110">
-          Open a video or image
+        <p className="max-w-[340px] text-center text-[12px] leading-[1.5] text-fg2">Drag an asset here to work on it, start a design of a standard size, or ask eyeoh below.</p>
+        <button type="button" onClick={onOpen} className="h-8 rounded-md border border-line px-4 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+          Import files
         </button>
-        <span className="text-[11px] text-fg3">or drop a file here · or ask eyeoh below</span>
       </div>
     </div>
   )

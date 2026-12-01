@@ -353,13 +353,21 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
-Starting. An empty page offers a start: a design of a standard size, or Open
-for a video or an image (an image becomes a design board at its own size, up
-to 4096 px on the long side); a file dropped on the canvas opens the same
-way. The AI needs nothing selected: asked for something new, it makes design
-boards. Clicking empty canvas lets go of the selection; esc steps back a
-level at a time (what's picked in a design, the tool, out of the design,
-then the board).
+Importing. What a video is made of comes in first, as assets, not as
+boards: Import (the top bar or the assets panel), any kind of file, several
+at once, or files dropped anywhere in the window. A recording is analysed
+(transcript, shots, pauses, loudness) and listed under Recordings with its
+progress; anything else (images, music, fonts, notes) is copied into the
+project's assets folder and listed by kind. The assets panel, at the left
+of the canvas, shows everything the project has. Nothing lands on the
+canvas by itself: drag an asset onto it, or double-click one, to make a
+board of it where it's wanted (a recording as a video board, at its own
+shape from the start; an image as a design), one step to undo. The agent
+sees every asset, and makes a video board from a recording with
+new_video_board when a task needs one. An empty page offers a design of a
+standard size, or Import. Clicking empty canvas lets go of the selection;
+esc steps back a level at a time (what's picked in a design, the tool, out
+of the design, then the board).
 
 The AI, in one place. There's no chat column: the ask bar sits at the
 bottom of the canvas and never moves. It knows what's selected and offers

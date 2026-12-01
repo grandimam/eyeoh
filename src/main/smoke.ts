@@ -83,6 +83,13 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
     // 1. Import.
+    // The import flow: the recording shows in the assets panel while it's
+    // imported, with nothing on the canvas; a double-click makes a board.
+    const flow = await page<{ name: string; emptyCanvas: boolean; state: string }>(ASSET_IMPORT_CHECK)
+    if (flow.state !== "done") problems.push(`the recording's import in the assets panel ended "${flow.state}"`)
+    else if (!flow.emptyCanvas) problems.push("importing put something on the canvas; it should only list the recording in the assets")
+    else done.push(`imported ${flow.name} into the assets, nothing on the canvas until it was double-clicked`)
+
     // (A picture of the first pass's card, while it shows.)
     if (process.env.EYEOH_SCREENSHOT) {
       const seen = await page<boolean>(`const b = await until(board, 10000, "no board"); await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish"); return !!(await until(() => document.querySelector("[data-first-pass]"), 6000, "").catch(() => null));`)
@@ -112,10 +119,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (!imp.pass) problems.push("eyeoh didn't tidy the new recording on its own (no first pass)")
     else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
     else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
-    // The project folder: notes (EYEOH.md) and an assets folder, and the
-    // top bar opens both.
+    // The project folder: notes (EYEOH.md) and an assets folder; the top bar
+    // opens the notes, the assets panel the folder.
     if (saved && (!fs.existsSync(path.join(saved.dir, "EYEOH.md")) || !fs.existsSync(path.join(saved.dir, "assets")))) problems.push("the project has no EYEOH.md or assets folder")
-    if (!(await page<boolean>(`return !![...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "EYEOH.md") && !![...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "Assets");`))) problems.push("the top bar has no EYEOH.md or Assets button")
+    if (!(await page<boolean>(`return !![...document.querySelectorAll("header button")].find((b) => b.textContent.trim() === "EYEOH.md") && !!document.querySelector("[data-assets] button[aria-label='Show the assets folder']");`))) problems.push("there's no EYEOH.md button in the top bar, or no assets folder button in the assets panel")
     if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); eyeoh tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
 
     // 2. Cut three words, play across the cut, undo and redo.
@@ -393,7 +400,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (problems.length === 0) {
       const pc = await page<{ first: string; emptyPage: boolean; moved: boolean; renamed: string; back: boolean; undone: boolean; freshChat: boolean; oldLog: boolean; chatsAfterDelete: number }>(PAGES_CHECK)
       saved = savedProject(projects)
-      if (pc.first !== "smoke test") problems.push(`the recording's page is "${pc.first}", not "smoke test"`)
+      if (pc.first !== "Page 1") problems.push(`the first board's page is "${pc.first}", not "Page 1"`)
       if (!pc.emptyPage) problems.push("a new page wasn't empty, with a way to start")
       if (!pc.moved) problems.push("moving the design to the new page didn't move it")
       if (pc.renamed !== "Covers") problems.push(`renaming the page left it "${pc.renamed}"`)
@@ -576,6 +583,19 @@ const HELPERS = `
   const duration = () => Number(board().dataset.duration);
   const words = () => [...document.querySelectorAll("[data-word]")];
   const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+`
+
+const ASSET_IMPORT_CHECK = `
+  const rec = await until(() => document.querySelector("[data-asset-recording]"), 10000, "the recording didn't show in the assets panel");
+  const name = rec.dataset.assetRecording;
+  const emptyCanvas = !document.querySelector("[data-board]") && !document.querySelector("[data-design]");
+  const state = await until(() => (rec.dataset.import === "done" || rec.dataset.import === "failed" ? rec.dataset.import : null), 90000, "the import didn't finish");
+  const stillEmpty = emptyCanvas && !document.querySelector("[data-board]");
+  if (state === "done") {
+    rec.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await until(() => document.querySelector("[data-board]"), 5000, "double-clicking the recording didn't put a board on the canvas");
+  }
+  return { name, emptyCanvas: stillEmpty, state };
 `
 
 const IMPORT_CHECK = `

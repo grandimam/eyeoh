@@ -2,7 +2,7 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { AgentQuestion, AiStatus, EditResult, OpenedVideo, OpenResult, PlanItem } from "../shared/ipc"
+import type { AgentQuestion, AiStatus, AssetEntry, EditResult, ImportPick, OpenedVideo, PlanItem } from "../shared/ipc"
 
 // AgentRun: the agent's task as it goes.
 interface AgentRun {
@@ -19,6 +19,7 @@ import { firstPass, inEffect, untouched, type FirstPassItem } from "../shared/fi
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
+import { AssetsPanel, type DraggedAsset } from "./AssetsPanel"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
 import { placeholderFor, suggestionsFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
@@ -67,12 +68,17 @@ export function App() {
   const clipboard = useRef<string | null>(null)
   const [editor, setEditor] = useState<DesignEditor | null>(null)
   const [layersOpen, setLayersOpen] = useState(true)
+  // The project's assets: recordings imported (or importing), and the files
+  // in its assets folder.
+  const [recordings, setRecordings] = useState<Board[]>([])
+  const recordingsRef = useRef<Board[]>([])
+  recordingsRef.current = recordings
+  const [assets, setAssets] = useState<AssetEntry[]>([])
   // What eyeoh did on its own to each recording it imported, by board, until
   // dismissed.
   const [firstPasses, setFirstPasses] = useState<Record<string, FirstPassItem[]>>({})
   const passed = useRef(new Set<string>())
   const players = useRef(new Map<string, CutPlayer>())
-  const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
 
   // note tells you what happened, as a toast in the corner of the canvas.
@@ -122,62 +128,69 @@ export function App() {
     setBoards((bs) => bs.map((b) => (b.id === id ? { ...b, ...change } : b)))
   }, [])
 
-  // bringIn imports a probed video into the project: working copy,
-  // transcript, shots, silences, loudness.
-  const bringIn = useCallback(
-    async (id: string, video: OpenedVideo) => {
-      if (!bridge) return
-      update(id, { importing: { step: "proxy", overall: 0 } })
+  // The import flow: what's imported becomes an asset, not a board. A
+  // recording is analysed (transcript, shots, pauses) and listed; any other
+  // file is copied into the assets folder. Boards are made from assets when
+  // the creator (or the agent) decides to.
+  const refreshAssets = useCallback(async () => {
+    if (!bridge) return
+    try {
+      setAssets(await bridge.listAssets())
+    } catch {
+      // no project yet
+    }
+  }, [bridge])
+
+  const updateRecording = useCallback((path: string, change: Partial<Board>) => {
+    setRecordings((rs) => rs.map((r) => (r.id === path ? { ...r, ...change } : r)))
+  }, [])
+
+  const importRecording = useCallback(
+    async (video: OpenedVideo) => {
+      if (!bridge || recordingsRef.current.some((r) => r.id === video.path)) return
+      setRecordings((rs) => [...rs, { id: video.path, video, importing: { step: "proxy", overall: 0 } }])
       try {
-        const r = await bridge.importVideo(video.path)
+        const r = await bridge.importRecording(video.path)
         setProject(r.project)
-        setPages(r.pages)
-        if (r.board.page) setPage(r.board.page) // the recording's own page
-        update(id, { index: r.index, sourceId: r.sourceId, cut: r.board, importing: undefined, error: undefined, importError: undefined })
-        note({ who: "eyeoh", text: `Imported ${video.name}.`, detail: summary(r.index) })
+        updateRecording(video.path, { info: r.info, index: r.index, sourceId: r.sourceId, importing: undefined, importError: undefined })
+        note({ who: "eyeoh", text: `Imported ${video.name}.`, detail: `${summary(r.index)} · drag it onto the canvas to use it` })
         if (r.index.transcript === "unavailable") note({ who: "eyeoh", text: "No transcript for it yet.", detail: r.index.transcriptNote })
+        void refreshAssets()
       } catch (e) {
         const message = cleanError(e)
-        update(id, { importing: undefined, importError: message })
+        updateRecording(video.path, { importing: undefined, importError: message })
         note({ who: "eyeoh", text: `Couldn't import ${video.name}.`, detail: message, problem: true })
       }
     },
-    [bridge, note, update],
+    [bridge, note, updateRecording, refreshAssets],
   )
 
-  // add puts a video on the canvas, selects it, reads its details and
-  // imports it. A file that's already there is only selected.
-  const add = useCallback(
-    async (video: OpenedVideo) => {
-      const id = video.path
-      setSelected(id)
-      if (known.current.has(id)) return
-      known.current.add(id)
-      setBoards((bs) => [...bs, { id, video }])
+  const importPicks = useCallback(
+    async (picks: ImportPick[]) => {
       if (!bridge) return
-      try {
-        const info = await bridge.probe(video.path)
-        update(id, { info })
-        note({
-          who: "eyeoh",
-          text: `Opened ${video.name}.`,
-          detail: `${formatTimecode(info.durationMs)[0]} · ${info.width}×${info.height} · ${info.videoCodec}${info.hasAudio ? "" : " · no audio"}`,
-        })
-      } catch (e) {
-        const message = cleanError(e)
-        update(id, { error: message })
-        note({ who: "eyeoh", text: `Couldn't read ${video.name}.`, detail: message, problem: true })
-        return
+      for (const p of picks) {
+        if (p.kind === "video") {
+          void importRecording(p)
+          continue
+        }
+        try {
+          const a = await bridge.importFile(p.path)
+          note({ who: "eyeoh", text: `Imported ${p.name}.`, detail: a.kind === "image" ? "an image · drag it onto the canvas to use it" : `${a.kind === "other" ? "a file" : `${a.kind === "text" ? "notes" : `a ${a.kind}`}`} eyeoh can use` })
+        } catch (e) {
+          note({ who: "eyeoh", text: `Couldn't import ${p.name}.`, detail: cleanError(e), problem: true })
+        }
       }
-      void bringIn(id, video)
+      void refreshAssets()
     },
-    [bridge, note, update, bringIn],
+    [bridge, importRecording, note, refreshAssets],
   )
 
+  // add: a file the main process opened on its own (the command line, Open
+  // With, the self-check), imported like any other.
+  const add = useCallback((video: OpenedVideo) => void importPicks([{ ...video, kind: isVideo(video.path) ? "video" : "file" }]), [importPicks])
 
-
-  // Videos the main process opened on its own: the command line, Open With,
-  // the self-check. add ignores repeats, so a double run is harmless.
+  // Files the main process opened on its own: the command line, Open With,
+  // the self-check. Importing ignores repeats, so a double run is harmless.
   useEffect(() => {
     if (!bridge) return
     void bridge.takeOpened().then((vs) => vs.forEach((v) => void add(v)))
@@ -191,7 +204,7 @@ export function App() {
   // Import and export progress.
   useEffect(() => {
     if (!bridge) return
-    const stopImport = bridge.onImportProgress(({ path, progress }) => setBoards((bs) => bs.map((b) => (b.id === path && !b.index ? { ...b, importing: progress } : b))))
+    const stopImport = bridge.onImportProgress(({ path, progress }) => setRecordings((rs) => rs.map((r) => (r.id === path && !r.index ? { ...r, importing: progress } : r))))
     const stopExport = bridge.onExportProgress(({ boardId, overall }) => {
       setBoards((bs) => bs.map((b) => (b.cut?.id === boardId && b.exporting !== undefined ? { ...b, exporting: overall } : b)))
       setDesignExport((d) => (d && d.id === boardId ? { ...d, at: overall } : d))
@@ -292,8 +305,9 @@ export function App() {
         // that's open: it shares that board's video and index.
         for (const v of videos) {
           if (out.some((b) => b.cut?.id === v.id)) continue
-          const parent = out.find((b) => b.sourceId && v.clips.some((c) => c.source === b.sourceId))
-          if (parent) out = [...out, { ...parent, id: v.id, cut: v, exporting: undefined }]
+          const plays = (b: Board) => !!b.sourceId && (v.clips.some((c) => c.source === b.sourceId) || v.clips.length === 0)
+          const parent = out.find(plays) ?? recordingsRef.current.find(plays)
+          if (parent) out = [...out, { ...parent, id: v.id, cut: v, exporting: undefined, importing: undefined }]
         }
         return out
       })
@@ -345,6 +359,15 @@ export function App() {
       .catch(() => {})
   }, [bridge, project, working])
 
+  // The assets list: when the project changes, and when the window comes
+  // back (files may have gone into the folder from Finder).
+  useEffect(() => {
+    void refreshAssets()
+    const focus = () => void refreshAssets()
+    window.addEventListener("focus", focus)
+    return () => window.removeEventListener("focus", focus)
+  }, [refreshAssets, project])
+
   // The first pass: once a recording is imported, eyeoh tightens its pauses,
   // cuts its fillers, turns captions on and evens its loudness, as one step
   // to undo, and shows what it did on the board. Only once, and only on a
@@ -389,45 +412,53 @@ export function App() {
     if ((tool === "text" || tool === "shape") && selDesign) setInside(true)
   }, [tool, selDesign])
 
-  // opened shows what Open, or a drop, made of a file: a video to import, or
-  // an image as a design board on this page.
-  const opened = useCallback(
-    (r: OpenResult) => {
-      if ("video" in r) return void add(r.video)
-      applied(r.design)
-      setProject(r.design.project)
-      const made = r.design.boards[0]
-      if (made) {
-        setSelected(made.id)
-        setPage(made.page ?? null)
-        note({ who: "eyeoh", text: `Opened ${made.name}.`, detail: made.kind === "design" ? `${made.width}×${made.height} · design` : undefined })
-      }
-    },
-    [add, applied, note],
-  )
-
+  // Import: the dialog, any kind of file, several at once.
   const open = useCallback(async () => {
+    if (!bridge) return
     try {
-      const r = await bridge?.open(currentPage ?? undefined)
-      if (r) opened(r)
+      void importPicks(await bridge.chooseFiles())
     } catch (e) {
-      note({ who: "eyeoh", text: "Couldn't open that.", detail: cleanError(e), problem: true })
+      note({ who: "eyeoh", text: "Couldn't import that.", detail: cleanError(e), problem: true })
     }
-  }, [bridge, currentPage, opened, note])
+  }, [bridge, importPicks, note])
 
+  // Files dropped on the window, from Finder: imported.
   const dropFiles = useCallback(
-    async (files: File[], at?: { x: number; y: number }) => {
+    async (files: File[]) => {
       if (!bridge) return
-      for (const [i, f] of files.entries()) {
+      const picks: ImportPick[] = []
+      for (const f of files) {
         try {
-          // Several at once land in a row from where they were dropped.
-          opened(await bridge.openPath(bridge.pathForFile(f), currentPage ?? undefined, at ? { x: at.x + i * 80, y: at.y + i * 80 } : undefined))
+          picks.push(await bridge.pickPath(bridge.pathForFile(f)))
         } catch (e) {
-          note({ who: "eyeoh", text: `Couldn't open ${f.name}.`, detail: cleanError(e), problem: true })
+          note({ who: "eyeoh", text: `Couldn't import ${f.name}.`, detail: cleanError(e), problem: true })
         }
       }
+      void importPicks(picks)
     },
-    [bridge, currentPage, opened, note],
+    [bridge, importPicks, note],
+  )
+
+  // useAsset makes a board of an asset, where it was dropped on the canvas
+  // (or the next free spot): a recording as a video board, an image as a
+  // design. Undoable.
+  const useAsset = useCallback(
+    async (asset: DraggedAsset, at?: { x: number; y: number }) => {
+      if (!bridge) return
+      try {
+        const r = asset.kind === "recording" ? await bridge.boardFromRecording(asset.sourceId, currentPage ?? undefined, at) : await bridge.boardFromAsset(asset.path, currentPage ?? undefined, at)
+        setProject(r.project)
+        applied(r)
+        const made = r.boards[0]
+        if (made) {
+          setPage(made.page ?? null)
+          setSelected(made.id)
+        }
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't put that on the canvas.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, currentPage, applied, note],
   )
 
   // The AI's progress: what it's doing, and the boards as it changes them.
@@ -857,7 +888,6 @@ export function App() {
         place={project ? `saved · ${project.displayDir}` : "not saved yet"}
         onOpen={onOpen}
         onNotes={bridge ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
-        onAssets={bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open the assets folder.", detail: cleanError(e), problem: true })) : undefined}
         exportState={exportState}
         onExport={(preset) => void exportBoard(preset)}
         theme={theme}
@@ -865,6 +895,14 @@ export function App() {
           applyTheme(t)
           setTheme(t)
         }}
+      />
+      <div className="flex min-h-0 flex-1">
+      <AssetsPanel
+        recordings={recordings}
+        assets={assets}
+        onImport={bridge ? () => void open() : undefined}
+        onShowFolder={bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open the assets folder.", detail: cleanError(e), problem: true })) : undefined}
+        onUse={(asset) => void useAsset(asset)}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -912,7 +950,8 @@ export function App() {
               setEditor(ed)
             }}
             onDropImage={(id, file, at) => void placeImage(id, file, at)}
-            onDropFiles={bridge ? (files, at) => void dropFiles(files, at) : undefined}
+            onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}
+            onDropAsset={(asset, at) => void useAsset(asset, at)}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
@@ -979,6 +1018,7 @@ export function App() {
           />
         )}
       </main>
+      </div>
     </div>
   )
 }
@@ -1013,6 +1053,11 @@ function videoIn(r: EditResult): VideoBoard | undefined {
 
 // changes says what a request changed, in short: "−00:12.4 · +cc captions ·
 // +1 layer · +thumbnail · $0.04".
+// isVideo: a video file, by its extension, imported as a recording.
+function isVideo(file: string): boolean {
+  return /\.(mov|mp4|m4v|webm|mkv)$/i.test(file)
+}
+
 // What /init asks: set up EYEOH.md with the creator.
 const INIT_TASK =
   "Set up EYEOH.md for this channel. First look at what's in the project (the recordings, the boards, the assets folder) and work out what you can: what the channel is about, who it's for, how it looks and sounds. Then ask me about what you can't tell, a question at a time, with options where you can. Then write EYEOH.md with write_notes, keeping its headings, and tell me in a sentence what you wrote."

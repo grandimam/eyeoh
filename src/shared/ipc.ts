@@ -10,6 +10,16 @@ export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
   // shots, silences and loudness. Progress arrives on importProgress.
   importVideo: "eyeoh:video:import",
+  // The import flow: pick files (any kind), import a recording (analysed:
+  // transcript, shots, pauses) or any other file (copied into assets/), list
+  // what's there, and make a board from an asset.
+  chooseFiles: "eyeoh:import:choose",
+  pickPath: "eyeoh:import:pick",
+  importRecording: "eyeoh:import:recording",
+  importFile: "eyeoh:import:file",
+  listAssets: "eyeoh:assets:list",
+  boardFromRecording: "eyeoh:assets:board-from-recording",
+  boardFromAsset: "eyeoh:assets:board-from-asset",
   importProgress: "eyeoh:import:progress",
   // Open a file from the dialog, or one dropped on the canvas: a video
   // becomes a video board, an image a design board.
@@ -76,6 +86,32 @@ export interface OpenedVideo {
 // OpenResult is a file opened: a video to import, or an image made into a
 // design board.
 export type OpenResult = { video: OpenedVideo } | { design: EditResult & { project: ImportedVideo["project"] } }
+
+// ImportPick is a file chosen to import: a video is a recording, anything
+// else goes into the assets folder.
+export interface ImportPick {
+  path: string
+  name: string
+  url: string
+  kind: "video" | "file"
+}
+
+// ImportedRecording is a recording once it's in the project and analysed.
+export interface ImportedRecording {
+  project: { name: string; dir: string; displayDir: string }
+  sourceId: string
+  info: ProbeResult
+  index: VideoIndex
+}
+
+// AssetEntry is a file in the project's assets folder, as the panel shows
+// it: an image comes with a URL for its thumbnail.
+export interface AssetEntry {
+  path: string
+  kind: "image" | "video" | "audio" | "font" | "text" | "other"
+  bytes: number
+  url?: string
+}
 
 // ProbeResult is what ffprobe says about a video.
 export interface ProbeResult {
@@ -212,6 +248,14 @@ export interface EyeohBridge {
   probe(path: string): Promise<ProbeResult>
   // importVideo brings an opened video into the project.
   importVideo(path: string): Promise<ImportedVideo>
+  chooseFiles(): Promise<ImportPick[]>
+  pickPath(path: string): Promise<ImportPick>
+  importRecording(path: string): Promise<ImportedRecording>
+  importFile(path: string): Promise<AssetEntry>
+  listAssets(): Promise<AssetEntry[]>
+  // A board from an asset, on a page, where it was dropped (if it was).
+  boardFromRecording(sourceId: string, page?: string, at?: { x: number; y: number }): Promise<EditResult & { project: ImportedVideo["project"] }>
+  boardFromAsset(file: string, page?: string, at?: { x: number; y: number }): Promise<EditResult & { project: ImportedVideo["project"] }>
   // onImportProgress calls listener as imports go; returns a function that
   // stops listening.
   onImportProgress(listener: (e: ImportProgressEvent) => void): () => void
