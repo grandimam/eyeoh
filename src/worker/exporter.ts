@@ -2,7 +2,8 @@
 // recordings at full quality, never from the working copies. Each clip is
 // trimmed to whole frames of the output, scaled to fit it, and given a short
 // fade in and out of its audio so cuts don't pop; then the clips play back to
-// back, with the board's audio settings applied to the whole.
+// back, with the board's audio settings applied to the whole, and captions
+// (drawn by eyeoh, see src/main/render.ts) laid over the picture.
 // See docs/design.md, "Architecture".
 import fs from "node:fs"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
@@ -20,6 +21,9 @@ export interface ExportOptions {
   clips: Clip[]
   output: Output
   audio: Audio
+  // What goes over the video, drawn by eyeoh (captions): an ffconcat list of
+  // transparent PNG strips, laid over the bottom of the frame.
+  overlay?: { list: string; height: number }
   dest: string // an .mp4; written whole or not at all
   binDir?: string
 }
@@ -100,7 +104,10 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
       pads.push(`[v${i}]`)
     }
   })
-  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}[vout]${withAudio ? "[cat]" : ""}`)
+  const overlayInput = inputs.length
+  const video = o.overlay ? "[vcat]" : "[vout]"
+  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}${video}${withAudio ? "[cat]" : ""}`)
+  if (o.overlay) filters.push(`[vcat][${overlayInput}:v]overlay=x=0:y=main_h-overlay_h:eof_action=repeat:format=yuv420,format=yuv420p[vout]`)
   if (withAudio) {
     const after: string[] = []
     if (o.audio.denoise) after.push("afftdn=nf=-25")
@@ -110,6 +117,7 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
 
   const args = ["-y", "-v", "error", "-nostats", "-progress", "pipe:1"]
   for (const inp of inputs) args.push("-i", inp.file)
+  if (o.overlay) args.push("-f", "concat", "-safe", "0", "-i", o.overlay.list)
   args.push("-filter_complex", filters.join(";"), "-map", "[vout]")
   args.push("-c:v", "libx264", "-preset", "fast", "-crf", "19", "-pix_fmt", "yuv420p")
   if (withAudio) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k")

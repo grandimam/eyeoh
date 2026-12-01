@@ -1,0 +1,163 @@
+// The AI's tool loop, with a scripted model in place of the real one.
+import type Anthropic from "@anthropic-ai/sdk"
+import { describe, expect, it } from "vitest"
+import { videoBoardFor, type Source } from "../shared/project"
+import { Assistant, describeBoard, describeRecording, type AskHooks, type BoardContext, type ModelCaller } from "./ai"
+
+const source: Source = { id: "s", file: "/tmp/demo.mov", durationMs: 6000, width: 1920, height: 1080, fps: 30, hasAudio: true }
+const words = [
+  { text: "So", startMs: 100, endMs: 300 },
+  { text: "um", startMs: 400, endMs: 600 },
+  { text: "this", startMs: 700, endMs: 900 },
+  { text: "is", startMs: 950, endMs: 1050 },
+  { text: "eyeoh.", startMs: 1100, endMs: 1600 },
+]
+const ctx = (over: Partial<BoardContext> = {}): BoardContext => ({
+  board: videoBoardFor("b1", "demo", source),
+  source,
+  index: { transcript: "done", words, shots: [{ startMs: 0, endMs: 6000 }], silences: [{ startMs: 1700, endMs: 6000 }], loudnessLufs: -19.2 },
+  selection: null,
+  playheadMs: null,
+  ...over,
+})
+
+type Reply = { content: Array<Record<string, unknown>>; stop: Anthropic.Message["stop_reason"]; cost?: number }
+
+// scripted answers each request with the next reply, and keeps the requests.
+function scripted(replies: Reply[]) {
+  const requests: Anthropic.MessageCreateParamsNonStreaming[] = []
+  const call: ModelCaller = async (params) => {
+    requests.push(structuredClone(params))
+    const r = replies.shift()
+    if (!r) throw new Error("the script ran out")
+    return { id: "m", type: "message", role: "assistant", model: "x", content: r.content, stop_reason: r.stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5, ...(r.cost !== undefined ? { cost: r.cost } : {}) } } as unknown as Anthropic.Message
+  }
+  return { call, requests }
+}
+
+const tool = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input })
+const text = (t: string) => ({ type: "text", text: t })
+
+function hooks(over: Partial<AskHooks> = {}) {
+  const steps: string[] = []
+  const drafts: unknown[] = []
+  const h: AskHooks = { step: (s) => steps.push(s), draft: (b) => drafts.push(b), lookAt: async () => "SlBFRw==", signal: new AbortController().signal, ...over }
+  return { h, steps, drafts }
+}
+
+const ranges = (b: { clips: Array<{ inMs: number; outMs: number }> }) => b.clips.map((c) => [c.inMs, c.outMs])
+
+describe("Assistant", () => {
+  it("runs the model's actions on a draft and answers with what it said", async () => {
+    const { call, requests } = scripted([
+      { content: [text("Cutting the filler and the long pause."), tool("t1", "cut_words", { spans: [{ first: 1, last: 1 }] }), tool("t2", "cut", { ranges: [{ from_ms: 1850, to_ms: 6000 }] })], stop: "tool_use", cost: 0.01 },
+      { content: [tool("t3", "set_captions", { on: true })], stop: "tool_use", cost: 0.004 },
+      { content: [text("I cut the “um” and the dead air at the end, and turned captions on.")], stop: "end_turn", cost: 0.002 },
+    ])
+    const { h, steps, drafts } = hooks()
+    const r = await new Assistant(call, "anthropic/claude-opus-5.5").ask("tighten it and add captions", ctx(), h)
+    expect(ranges(r.board)).toEqual([[0, 350], [650, 1850]])
+    expect(r.board.captions.enabled).toBe(true)
+    expect(r.reply).toBe("I cut the “um” and the dead air at the end, and turned captions on.")
+    expect(r.actions).toEqual(["cut 1 word", "cut 1 range", "turned captions on"])
+    expect(r.costUsd).toBeCloseTo(0.016)
+    expect(drafts).toHaveLength(3)
+    expect(steps).toContain("cut 1 word")
+
+    // What the model was sent: the index once, cached; the tools; the results.
+    expect(requests).toHaveLength(3)
+    expect(requests[0]!.model).toBe("anthropic/claude-opus-5.5")
+    const first = requests[0]!.messages[0]!.content as Anthropic.TextBlockParam[]
+    expect(first[0]!.text).toContain("1 400–600 um")
+    expect(first[0]!.cache_control).toEqual({ type: "ephemeral" })
+    expect(first[1]!.text).toContain("The request: tighten it and add captions")
+    const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
+    expect(results.map((x) => x.tool_use_id)).toEqual(["t1", "t2"])
+    expect(String(results[1]!.content)).toContain("plays 1.55 s")
+  })
+
+  it("sends a bad action back to the model as an error, and carries on", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "cut_words", { spans: [{ first: 3, last: 99 }] }), tool("t2", "cut", { ranges: [{ from_ms: "soon" }] }), tool("t3", "explode", {})], stop: "tool_use" },
+      { content: [text("I couldn't find those words.")], stop: "end_turn" },
+    ])
+    const { h } = hooks()
+    const r = await new Assistant(call, "m").ask("cut it", ctx(), h)
+    expect(ranges(r.board)).toEqual([[0, 6000]])
+    expect(r.costUsd).toBeNull()
+    const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
+    expect(results.every((x) => x.is_error)).toBe(true)
+    expect(String(results[0]!.content)).toMatch(/no span of words 3–99/)
+    expect(String(results[1]!.content)).toMatch(/bad input/)
+    expect(String(results[2]!.content)).toMatch(/no action "explode"/)
+  })
+
+  it("shows the model a frame when it asks", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "look_at", { at_ms: 1200 })], stop: "tool_use" },
+      { content: [text("It's a title slide.")], stop: "end_turn" },
+    ])
+    const asked: number[] = []
+    const { h } = hooks({ lookAt: async (ms) => (asked.push(ms), "SlBFRw==") })
+    await new Assistant(call, "m").ask("what's on screen?", ctx(), h)
+    expect(asked).toEqual([1200])
+    const result = (requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[])[0]!
+    expect((result.content as Array<{ type: string }>).map((b) => b.type)).toEqual(["image", "text"])
+  })
+
+  it("remembers the conversation about a board, without sending the index again", async () => {
+    const { call, requests } = scripted([
+      { content: [text("Done.")], stop: "end_turn" },
+      { content: [text("Done again.")], stop: "end_turn" },
+    ])
+    const a = new Assistant(call, "m")
+    await a.ask("first", ctx(), hooks().h)
+    await a.ask("second", ctx({ selection: { first: 2, last: 4 }, playheadMs: 900 }), hooks().h)
+    const second = requests[1]!.messages
+    expect(second).toHaveLength(3)
+    const latest = second[2]!.content as Anthropic.TextBlockParam[]
+    expect(latest).toHaveLength(1)
+    expect(latest[0]!.text).toContain('Selected in the script: words 2–4 ("this is eyeoh.")')
+    expect(latest[0]!.text).toContain("The playhead is at 900 ms")
+    a.forget("b1")
+  })
+
+  it("stops when asked, and forgets that request", async () => {
+    const stop = new AbortController()
+    const { call, requests } = scripted([
+      { content: [tool("t1", "cut", { ranges: [{ from_ms: 0, to_ms: 100 }] }), tool("t2", "set_captions", { on: true })], stop: "tool_use" },
+      { content: [text("ok")], stop: "end_turn" },
+    ])
+    const a = new Assistant(call, "m")
+    // Stopped right after the first action: the second never runs.
+    const { h, steps } = hooks({ signal: stop.signal, draft: () => stop.abort() })
+    await expect(a.ask("go", ctx(), h)).rejects.toThrow()
+    expect(steps).not.toContain("turned captions on")
+    // The next request starts the conversation afresh, with the index.
+    await a.ask("again", ctx(), hooks().h)
+    expect((requests[1]!.messages[0]!.content as Anthropic.TextBlockParam[])[0]!.text).toContain("The recording:")
+    expect(requests[1]!.messages).toHaveLength(1)
+  })
+
+  it("refuses to loop forever, and passes on a refusal", async () => {
+    const forever = scripted(Array.from({ length: 20 }, (_, i) => ({ content: [tool(`t${i}`, "set_captions", { on: i % 2 === 0 })], stop: "tool_use" as const })))
+    await expect(new Assistant(forever.call, "m").ask("go", ctx(), hooks().h)).rejects.toThrow(/more than 16 steps/)
+    const refused = scripted([{ content: [], stop: "refusal" }])
+    await expect(new Assistant(refused.call, "m").ask("go", ctx(), hooks().h)).rejects.toThrow(/declined/)
+  })
+})
+
+describe("what the AI is told", () => {
+  it("describes the recording, and says why there's no transcript", () => {
+    const d = describeRecording(ctx())
+    expect(d).toContain("The recording: 6.00 s (6000 ms), 1920×1080, 30 fps, loudness -19.2 LUFS.")
+    expect(d).toContain("Pauses of half a second or more (start–end ms): 1700–6000")
+    expect(d).toContain("4 1100–1600 eyeoh.")
+    expect(describeRecording(ctx({ index: { transcript: "no-audio", words: [], shots: [], silences: [], loudnessLufs: null } }))).toContain("No transcript: the recording has no sound.")
+  })
+
+  it("describes the board", () => {
+    const b = { ...videoBoardFor("b1", "demo", source), clips: [{ source: "s", inMs: 0, outMs: 1000 }, { source: "s", inMs: 2000, outMs: 3000 }] }
+    expect(describeBoard(b, source)).toBe('The board "demo" plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded.')
+  })
+})

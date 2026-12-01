@@ -2,16 +2,21 @@
 // file dialogs, and the worker that does heavy work. The UI reaches all of it
 // only through window.eyeoh (preload.ts), and every call is checked here.
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
+import Anthropic from "@anthropic-ai/sdk"
+import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import fs from "node:fs"
 import { BIN_DIR_ENV } from "../shared/bins"
+import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { IPC, type EditResult, type ExportedVideo, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type EditResult, type ExportedVideo, type ImportedVideo, type OpenedVideo } from "../shared/ipc"
+import type { VideoIndex } from "../shared/media-index"
+import { Assistant, DEFAULT_MODEL, openRouter } from "./ai"
 import { VIDEO_EXTENSIONS, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { ProjectStore } from "./projects"
+import { renderCaptionTrack } from "./render"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
 import { WorkerClient } from "./worker-client"
@@ -27,6 +32,25 @@ const uiOrigin = (devURL && originOf(devURL)) || APP_ORIGIN
 const smoke = !!process.env.EYEOH_SMOKE
 const UI_ROOT = path.join(__dirname, "..", "..", "ui") // dist/app/main -> dist/ui
 
+// The self-check keeps its own app data, so it runs alongside an open eyeoh
+// (eyeoh is one copy at a time per app data folder) and leaves the real one
+// alone. It still uses the real speech model.
+if (smoke) {
+  process.env.EYEOH_WHISPER_MODEL ??= path.join(app.getPath("userData"), "models", "ggml-base.en.bin")
+  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-smoke-data-")))
+}
+
+// While developing, secrets such as OPENROUTER_API_KEY can sit in the
+// repository's .env (ignored by git). A packaged app only reads its
+// environment, for now.
+if (!app.isPackaged) {
+  try {
+    process.loadEnvFile(path.join(__dirname, "..", "..", "..", ".env"))
+  } catch {
+    // no .env: fine
+  }
+}
+
 // Files the person opened this session: the only ones the worker reads.
 // eyeoh-media: serves those, and what eyeoh made in the project folder.
 const granted = new Set<string>()
@@ -37,6 +61,24 @@ const exported = new Set<string>()
 let win: BrowserWindow | undefined
 let worker: WorkerClient | undefined
 let projects: ProjectStore | undefined
+
+// What eyeoh knows about each imported recording (paths, not URLs), and
+// which recording each board was made from.
+const indexes = new Map<string, VideoIndex>()
+const boardSources = new Map<string, string>()
+
+// The AI, once there's a key; and the requests running, by board.
+let assistant: Assistant | undefined
+const asking = new Map<string, AbortController>()
+const model = () => process.env.EYEOH_MODEL || DEFAULT_MODEL
+
+function aiStatus(): AiStatus {
+  if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), why: "set OPENROUTER_API_KEY (in .env while developing)" }
+  return { ready: true, model: model() }
+}
+
+// The hidden page export draws captions with.
+const renderPage = () => (devURL ? new URL("render.html", devURL).toString() : `${APP_ORIGIN}/render.html`)
 
 // The session's projects go in ~/Movies/eyeoh (EYEOH_PROJECTS_DIR elsewhere).
 function store(): ProjectStore {
@@ -140,6 +182,7 @@ function start() {
     const info = await worker!.call("probe", { file: p })
     const projects = store()
     const { sourceId, boardId } = projects.addVideo(p, info)
+    boardSources.set(boardId, sourceId)
     const dir = projects.dir!
     access.allowDir(dir)
     const sender = e.sender
@@ -150,6 +193,7 @@ function start() {
         if (!sender.isDestroyed()) sender.send(IPC.importProgress, { path: p, progress })
       },
     )
+    indexes.set(sourceId, index)
     return {
       project: { name: projects.project!.name, dir, displayDir: tildify(dir) },
       sourceId,
@@ -179,17 +223,90 @@ function start() {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
     const board = projects.board(boardId)
-    if (board.layers.length > 0 || board.captions.enabled) throw new Error("titles and captions don't export yet")
+    if (board.layers.length > 0) throw new Error("titles don't export yet")
+    if (asking.has(boardId)) throw new Error("the AI is still working on this board")
     const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio }]))
     const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
     if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
     const dest = projects.exportPath(board.name)
     const sender = e.sender
-    const r = await worker!.call("export", { sources, clips: board.clips, output: board.output, audio: board.audio, dest }, ({ overall }) => {
+    const progress = (overall: number) => {
       if (!sender.isDestroyed()) sender.send(IPC.exportProgress, { boardId, overall })
-    })
+    }
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-export-"))
+    let r
+    try {
+      // Captions are drawn by eyeoh, the way the stage draws them.
+      let overlay
+      if (board.captions.enabled) {
+        const lines = [...new Set(board.clips.map((c) => c.source))]
+          .flatMap((id) => captionLines(indexes.get(id)?.words ?? [], board.clips, id))
+          .sort((a, b) => a.startMs - b.startMs)
+        if (lines.length > 0) {
+          const total = board.clips.reduce((n, c) => n + c.outMs - c.inMs, 0)
+          overlay = await renderCaptionTrack(renderPage(), lines, board.output.width, board.output.height, total, scratch)
+        }
+      }
+      progress(0.02)
+      r = await worker!.call("export", { sources, clips: board.clips, output: board.output, audio: board.audio, dest, ...(overlay ? { overlay } : {}) }, ({ overall }) => progress(0.02 + overall * 0.98))
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true })
+    }
     exported.add(r.file)
     return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), durationMs: r.durationMs, sizeBytes: r.sizeBytes }
+  })
+
+  ipcMain.handle(IPC.aiStatus, (e): AiStatus => {
+    checkSender(e)
+    return aiStatus()
+  })
+
+  ipcMain.handle(IPC.ask, async (e, boardId: unknown, request: unknown, context: unknown): Promise<AskResult> => {
+    checkSender(e)
+    const status = aiStatus()
+    if (!status.ready) throw new Error(`the AI isn't set up: ${status.why}`)
+    if (typeof boardId !== "string" || typeof request !== "string" || !request.trim()) throw new Error("this needs a board and a request")
+    if (!projects) throw new Error("open a recording first")
+    if (asking.has(boardId)) throw new Error("the AI is already working on this board")
+    const sourceId = boardSources.get(boardId)
+    const index = sourceId ? indexes.get(sourceId) : undefined
+    if (!sourceId || !index) throw new Error("this recording hasn't been imported yet")
+    const board = projects.board(boardId)
+    const source = projects.source(sourceId)
+    const ctx = (context ?? {}) as { selection?: { first?: unknown; last?: unknown } | null; playheadMs?: unknown }
+    const first = Number(ctx.selection?.first)
+    const last = Number(ctx.selection?.last)
+    const selection = Number.isInteger(first) && Number.isInteger(last) && first >= 0 && last >= first && last < index.words.length ? { first, last } : null
+    const playheadMs = typeof ctx.playheadMs === "number" && Number.isFinite(ctx.playheadMs) ? Math.max(0, Math.round(ctx.playheadMs)) : null
+
+    assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
+    const controller = new AbortController()
+    asking.set(boardId, controller)
+    const sender = e.sender
+    const send = (ev: { step?: string; board?: unknown }) => {
+      if (!sender.isDestroyed()) sender.send(IPC.aiProgress, { boardId, ...ev })
+    }
+    try {
+      const r = await assistant.ask(request.slice(0, 4000), { board, source, index, selection, playheadMs }, {
+        step: (step) => send({ step }),
+        draft: (b) => send({ board: b }),
+        lookAt: (atMs) => worker!.call("frame", { file: projects!.proxyPath(sourceId), atMs, width: 768 }),
+        signal: controller.signal,
+      })
+      // Someone may have edited the board by hand meanwhile; don't undo that.
+      if (JSON.stringify(projects.board(boardId)) !== JSON.stringify(board)) throw new Error("the board changed while the AI worked, so its edit wasn't applied; ask again")
+      const result = projects.commit(boardId, r.board, r.actions.length > 0 ? r.actions.join(", ") : "the AI's edit")
+      return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd }
+    } catch (err) {
+      throw new Error(aiError(err, controller.signal.aborted))
+    } finally {
+      asking.delete(boardId)
+    }
+  })
+
+  ipcMain.handle(IPC.stopAsking, (e, boardId: unknown) => {
+    checkSender(e)
+    if (typeof boardId === "string") asking.get(boardId)?.abort()
   })
 
   ipcMain.handle(IPC.showFile, (e, file: unknown) => {
@@ -275,3 +392,13 @@ app.on("window-all-closed", () => {
 })
 
 app.on("will-quit", () => worker?.stop())
+
+// aiError says what went wrong with a request in words a person can act on.
+function aiError(err: unknown, stopped: boolean): string {
+  if (stopped || err instanceof Anthropic.APIUserAbortError) return "stopped"
+  if (err instanceof Anthropic.AuthenticationError) return "OpenRouter didn't accept the key in OPENROUTER_API_KEY"
+  if (err instanceof Anthropic.RateLimitError) return "OpenRouter is limiting requests; try again in a moment"
+  if (err instanceof Anthropic.APIConnectionError) return "couldn't reach OpenRouter; check the connection"
+  if (err instanceof Anthropic.APIError) return err.status === 402 ? "the OpenRouter account is out of credits" : `OpenRouter said ${err.status ?? "no"}: ${err.message}`
+  return err instanceof Error ? err.message : String(err)
+}

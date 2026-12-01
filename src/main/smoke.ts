@@ -8,7 +8,11 @@
 //   2. with a transcript: drag across three words and press ⌫ to cut them,
 //      play across the cut and check the cut part never plays, then undo
 //      and redo;
-//   3. export, and check the file is as long as the cut.
+//   3. with a transcript: turn captions on and check the stage draws them;
+//   4. with EYEOH_SMOKE_AI=1 and an OpenRouter key, ask the AI to cut a word
+//      (a real request, about a cent);
+//   5. export, and check the file is as long as the cut, with the captions
+//      burned in.
 //
 // With EYEOH_SCREENSHOT=<file.png> it also saves what the window shows.
 import { app, type BrowserWindow } from "electron"
@@ -109,7 +113,31 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (problems.length === 0) done.push("undid and redid it")
     }
 
-    // 3. Export.
+    // 3. Captions.
+    let captions = false
+    if (transcribes && problems.length === 0) {
+      const cc = await page<{ showing: string }>(CAPTIONS_CHECK)
+      saved = savedProject(projects)
+      if (!saved?.project.boards[0]?.captions.enabled) problems.push("project.json doesn't have captions on")
+      if (!/write/i.test(cc.showing)) problems.push(`the stage's captions show "${cc.showing}"`)
+      if (problems.length === 0) {
+        captions = true
+        done.push(`turned captions on; the stage shows "${cc.showing}"`)
+      }
+    }
+
+    // 4. The AI, when asked to try it: a real request.
+    if (transcribes && problems.length === 0 && process.env.EYEOH_SMOKE_AI === "1" && process.env.OPENROUTER_API_KEY) {
+      const before = savedProject(projects)!.project.boards[0]!
+      const ai = await page<{ reply: string; detail: string; struck: string; duration: number }>(AI_CHECK)
+      const after = savedProject(projects)!.project.boards[0]!
+      if (!/shared/i.test(ai.struck)) problems.push(`after asking to cut "shared", the struck words are "${ai.struck}" (the AI said "${ai.reply}")`)
+      if (boardDurationMs(after) >= boardDurationMs(before)) problems.push(`the AI's cut didn't shorten the board (${boardDurationMs(before)} → ${boardDurationMs(after)} ms)`)
+      if (!/\$/.test(ai.detail)) problems.push(`the log doesn't show what the request cost: "${ai.detail}"`)
+      if (problems.length === 0) done.push(`asked the AI to cut "shared": "${ai.reply}" (${ai.detail})`)
+    }
+
+    // 5. Export.
     if (problems.length === 0) {
       saved = savedProject(projects)
       const expected = saved ? boardDurationMs(saved.project.boards[0]!) : 0
@@ -127,7 +155,21 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         if (Math.abs(ms - expected) > 120) problems.push(`the export is ${ms} ms long, the cut ${expected} ms`)
         if (!video || video.width !== 640 || video.height !== 360) problems.push(`the export is ${video?.width}×${video?.height}`)
         if (!info.streams.some((s) => s.codec_type === "audio")) problems.push("the export has no sound")
-        if (problems.length === 0) done.push(`exported ${files[0]} (${(ms / 1000).toFixed(2)} s)`)
+        let burned = ""
+        if (captions) {
+          // The captions strip should differ from the recording; the top of
+          // the frame shouldn't, beyond re-encoding.
+          const ffmpeg = binPath("ffmpeg", binDir)
+          let strip = 0
+          let top = 0
+          for (const t of [0.3, 0.6, 0.9]) {
+            strip = Math.max(strip, await frameDiff(ffmpeg, out, file, t, "640:100:0:255"))
+            top = Math.max(top, await frameDiff(ffmpeg, out, file, t, "640:100:0:0"))
+          }
+          if (!(strip > 8 && strip > top * 3)) problems.push(`the captions don't show in the export (bottom differs by ${strip.toFixed(1)}, top by ${top.toFixed(1)})`)
+          burned = ", captions burned in"
+        }
+        if (problems.length === 0) done.push(`exported ${files[0]} (${(ms / 1000).toFixed(2)} s${burned})`)
       }
     }
 
@@ -174,6 +216,22 @@ async function makeVideo(ffmpeg: string, dir: string, out: string, speaks: boole
     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]apad,atrim=0:5[a]",
     "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", out,
   ])
+}
+
+// frameDiff is how different two videos look at the same moment within a
+// crop (w:h:x:y): the mean difference per colour channel, 0 to 255.
+async function frameDiff(ffmpeg: string, a: string, b: string, seconds: number, crop: string): Promise<number> {
+  const grab = async (file: string) => {
+    const { stdout } = await new Promise<{ stdout: Buffer }>((resolve, reject) =>
+      execFile(ffmpeg, ["-v", "error", "-ss", String(seconds), "-i", file, "-frames:v", "1", "-vf", `crop=${crop}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 24 }, (err, out) => (err ? reject(err) : resolve({ stdout: out }))),
+    )
+    return stdout
+  }
+  const [x, y] = await Promise.all([grab(a), grab(b)])
+  let sum = 0
+  const n = Math.min(x.length, y.length)
+  for (let i = 0; i < n; i++) sum += Math.abs(x[i]! - y[i]!)
+  return n ? sum / n : 0
 }
 
 function savedProject(root: string): { dir: string; project: Project } | null {
@@ -237,7 +295,7 @@ const IMPORT_CHECK = `
     tEl.querySelector("button[aria-label^='Play from']").click();
     await sleep(120);
     video.currentTime = video.currentTime + 0.05;
-    litWord = await until(() => { const s = words().find((x) => x.className.includes("inset")); return s ? s.textContent : ""; }, 3000, "no word lit up");
+    litWord = await until(() => { const s = words().find((x) => x.className.includes("inset")); return s ? s.textContent : ""; }, 3000, "no word lit up (clock " + document.querySelector("[aria-label^='At ']")?.getAttribute("aria-label") + ", active video at " + board().querySelector("video[data-active]")?.currentTime + ", the first is " + (board().querySelector("video[data-active]") === video ? "" : "not ") + "active)");
   }
   return { board: true, imported, proxy, duration: dur, shots: shotButtons.length, frames, details, transcript, text, litWord };
 `
@@ -291,6 +349,41 @@ const UNDO_CHECK = `
   await until(() => duration() === cutTo, 5000, "⇧⌘Z didn't redo the cut");
   const log = document.querySelector("[role=log]").textContent;
   return { undone, redone: duration(), log };
+`
+
+// Turn captions on, play from the second word, and read what the stage drew.
+const CAPTIONS_CHECK = `
+  const button = document.querySelector("button[aria-label=Captions]");
+  if (!button || button.disabled) throw new Error("the Captions button is " + (button ? "off" : "missing"));
+  button.click();
+  await until(() => button.getAttribute("aria-pressed") === "true", 5000, "captions didn't turn on");
+  const canvas = await until(() => board().querySelector("canvas[data-captions]"), 3000, "the stage has no captions");
+  const ws = words();
+  ws[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  const showing = await until(() => canvas.dataset.showing, 3000, "the stage drew no caption at the second word");
+  return { showing };
+`
+
+// Ask the AI to cut a word, the way a person would: type, then send.
+const AI_CHECK = `
+  const box = document.querySelector("#ask");
+  await until(() => !box.disabled, 5000, "the chat box stayed off");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "Cut the word “shared”.");
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  const before = document.querySelectorAll("[data-entry=eyeoh]").length;
+  await sleep(50);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 3000, "the chat didn't show the AI working");
+  await until(() => !document.querySelector("[data-working]"), 90000, "the AI didn't answer");
+  const entries = [...document.querySelectorAll("[data-entry=eyeoh]")];
+  if (entries.length <= before) throw new Error("the AI's answer isn't in the log");
+  const last = entries[entries.length - 1];
+  const reply = last.querySelector("p").textContent;
+  const detail = last.querySelector("div.font-mono:not(:first-child)")?.textContent ?? "";
+  const struck = words().filter((w) => w.hasAttribute("data-cut")).map((w) => w.textContent).join(" ");
+  return { reply, detail, struck, duration: duration() };
 `
 
 const EXPORT_CHECK = `

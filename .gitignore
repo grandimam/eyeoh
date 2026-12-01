@@ -6,3 +6,7 @@ dist/
 # Bundled tools: each machine fetches its own (resources/bin/README.md).
 resources/bin/*/*
 !resources/bin/*/.gitkeep
+
+# Secrets, such as OPENROUTER_API_KEY for development.
+.env
+.env.*

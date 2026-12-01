@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyEdit, atBoardTime, atSourceTime, cut, Edit, plays, restore, union, wordsRange } from "./edit"
+import { applyEdit, atBoardTime, atSourceTime, cut, Edit, keepOnly, plays, restore, union, wordsRange } from "./edit"
 import { boardDurationMs, videoBoardFor, type Clip, type Source } from "./project"
 
 const source: Source = { id: "s", file: "/tmp/a.mov", durationMs: 10_000, width: 1920, height: 1080, fps: 30, hasAudio: true }
@@ -52,11 +52,31 @@ describe("restore", () => {
   })
 })
 
+describe("keepOnly, captions and audio", () => {
+  it("keeps only the given ranges, merged, in order, within the recording", () => {
+    const b = keepOnly(whole, "s", [{ inMs: 6000, outMs: 12_000 }, { inMs: 1000, outMs: 2000 }, { inMs: 1500, outMs: 2500 }], 10_000)
+    expect(ranges(b.clips)).toEqual([[1000, 2500], [6000, 10_000]])
+    expect(() => keepOnly(whole, "s", [{ inMs: 11_000, outMs: 12_000 }], 10_000)).toThrow(/none of those ranges/)
+    expect(keepOnly(whole, "s", [{ inMs: 0, outMs: 10_000 }], 10_000)).toBe(whole)
+  })
+
+  it("turns captions on and off, and changes only the audio settings given", () => {
+    const on = applyEdit(whole, { kind: "captions", enabled: true }, () => 10_000)
+    expect(on.captions).toEqual({ enabled: true, style: "current-word" })
+    expect(applyEdit(on, { kind: "captions", enabled: true }, () => 10_000)).toBe(on)
+    const loud = applyEdit(whole, { kind: "audio", loudnessLufs: -14 }, () => 10_000)
+    expect(loud.audio).toEqual({ denoise: false, loudnessLufs: -14, crossfadeMs: 20 })
+    expect(applyEdit(loud, { kind: "audio", denoise: true }, () => 10_000).audio).toEqual({ denoise: true, loudnessLufs: -14, crossfadeMs: 20 })
+    expect(applyEdit(loud, { kind: "audio", loudnessLufs: -14 }, () => 10_000)).toBe(loud)
+    expect(Edit.safeParse({ kind: "audio", loudnessLufs: 3 }).success).toBe(false)
+  })
+})
+
 describe("applyEdit", () => {
   it("checks the range and clamps a restore to the recording", () => {
-    expect(() => applyEdit(whole, { kind: "cut", source: "s", inMs: 3000, outMs: 3000 }, 10_000)).toThrow(/end after it starts/)
+    expect(() => applyEdit(whole, { kind: "cut", source: "s", inMs: 3000, outMs: 3000 }, () => 10_000)).toThrow(/end after it starts/)
     const b = cut(whole, "s", 9000, 10_000)
-    expect(ranges(applyEdit(b, { kind: "restore", source: "s", inMs: 8000, outMs: 99_000 }, 10_000).clips)).toEqual([[0, 10_000]])
+    expect(ranges(applyEdit(b, { kind: "restore", source: "s", inMs: 8000, outMs: 99_000 }, () => 10_000).clips)).toEqual([[0, 10_000]])
   })
 
   it("Edit refuses anything but cut and restore with whole milliseconds", () => {

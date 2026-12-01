@@ -99,8 +99,16 @@ export class ProjectStore {
   // was, for undo and the log. An edit that changes nothing isn't kept.
   edit(boardId: string, edit: Edit, label: string): EditResult {
     const before = this.board(boardId)
-    const after = applyEdit(before, edit, this.source(edit.source).durationMs)
-    if (after === before) return this.result(before, label, false)
+    if ("source" in edit) this.source(edit.source) // refuses a recording that isn't in the project
+    return this.commit(boardId, applyEdit(before, edit, (id) => this.source(id).durationMs), label)
+  }
+
+  // commit replaces a board with a changed copy as one change: how the AI's
+  // edits from one request become one step to undo.
+  commit(boardId: string, after: VideoBoard, label: string): EditResult {
+    const before = this.board(boardId)
+    if (after === before || JSON.stringify(after) === JSON.stringify(before)) return this.result(before, label, false)
+    if (after.id !== boardId) throw new Error("a board can't change its id")
     this.replace(boardId, after)
     this.done.push({ boardId, before, after, label })
     if (this.done.length > MAX_UNDO) this.done.shift()

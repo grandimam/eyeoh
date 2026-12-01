@@ -1,6 +1,8 @@
 import { Frame, Hand, MessageCircle, MousePointer, Type, type LucideIcon } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useMemo, useRef, type RefObject } from "react"
+import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import { boardDurationMs, type Clip } from "../shared/project"
+import { captionFontReady, drawCaption } from "./caption-draw"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
 import { CutPlayer } from "./player"
@@ -103,6 +105,8 @@ function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: Bo
   if (board.exporting !== undefined) meta = `exporting · ${Math.round(board.exporting * 100)}%`
   if (board.importError) meta += " · not imported"
   const progress = board.importing ? { what: "Importing", at: board.importing.overall } : board.exporting !== undefined ? { what: "Exporting", at: board.exporting } : null
+  const words = board.index?.transcript === "done" ? board.index.words : null
+  const captions = useMemo(() => (board.cut?.captions.enabled && words && board.sourceId ? captionLines(words, board.cut.clips, board.sourceId) : null), [board.cut, words, board.sourceId])
   return (
     <div data-board data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
       <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
@@ -122,7 +126,7 @@ function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: Bo
         style={size}
         className={`relative overflow-hidden rounded-[3px] bg-black ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
       >
-        <Stage src={board.index?.proxy ?? board.video.url} clips={board.cut?.clips ?? null} onPlayer={onPlayer} onPlaybackError={onPlaybackError} />
+        <Stage src={board.index?.proxy ?? board.video.url} clips={board.cut?.clips ?? null} captions={captions} onPlayer={onPlayer} onPlaybackError={onPlaybackError} />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center font-mono text-[11px] text-fg3">everything is cut</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left font-mono text-[11px] text-lava">{board.error}</span>}
       </button>
@@ -130,9 +134,17 @@ function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: Bo
   )
 }
 
+interface StageProps {
+  src: string
+  clips: Clip[] | null
+  captions: CaptionLine[] | null
+  onPlayer: (p: CutPlayer | null) => void
+  onPlaybackError: () => void
+}
+
 // Stage plays a board's cut: two video elements of the same file, which the
-// player switches between at each cut.
-function Stage({ src, clips, onPlayer, onPlaybackError }: { src: string; clips: Clip[] | null; onPlayer: (p: CutPlayer | null) => void; onPlaybackError: () => void }) {
+// player switches between at each cut, with the captions drawn over them.
+function Stage({ src, clips, captions, onPlayer, onPlaybackError }: StageProps) {
   const a = useRef<HTMLVideoElement | null>(null)
   const b = useRef<HTMLVideoElement | null>(null)
   const player = useRef<CutPlayer | null>(null)
@@ -158,6 +170,44 @@ function Stage({ src, clips, onPlayer, onPlaybackError }: { src: string; clips: 
     <>
       <video ref={a} src={src} preload="auto" playsInline onError={onPlaybackError} className="absolute inset-0 size-full object-contain" />
       <video ref={b} src={src} preload="auto" playsInline className="absolute inset-0 size-full object-contain" />
+      {captions && <CaptionCanvas lines={captions} player={player} />}
     </>
   )
+}
+
+// CaptionCanvas draws the caption showing at the player's moment, redrawing
+// only when the line, the lit word or the size changes.
+function CaptionCanvas({ lines, player }: { lines: CaptionLine[]; player: RefObject<CutPlayer | null> }) {
+  const ref = useRef<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    let frame = 0
+    let last = ""
+    const draw = () => {
+      const c = ref.current
+      const p = player.current
+      if (c && p) {
+        const w = Math.round(c.clientWidth * devicePixelRatio)
+        const h = Math.round(c.clientHeight * devicePixelRatio)
+        const at = captionAt(lines, p.state().boardMs)
+        const key = `${w}×${h} ${at?.line} ${at?.word}`
+        if (key !== last && w > 0 && h > 0) {
+          last = key
+          if (c.width !== w) c.width = w
+          if (c.height !== h) c.height = h
+          const ctx = c.getContext("2d")!
+          ctx.clearRect(0, 0, w, h)
+          const line = at ? lines[at.line]! : null
+          if (line && at) drawCaption(ctx, line, at.word, w, h)
+          c.dataset.showing = line ? line.words.map((x) => x.text).join(" ") : ""
+        }
+      }
+      frame = requestAnimationFrame(draw)
+    }
+    void captionFontReady().then(() => {
+      last = "" // draw again in the caption font
+    })
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [lines, player])
+  return <canvas ref={ref} data-captions className="pointer-events-none absolute inset-0 size-full" />
 }

@@ -2,9 +2,9 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { EditResult, OpenedVideo } from "../shared/ipc"
+import type { AiStatus, EditResult, OpenedVideo } from "../shared/ipc"
 import type { VideoIndex } from "../shared/media-index"
-import { boardDurationMs } from "../shared/project"
+import { boardDurationMs, type VideoBoard } from "../shared/project"
 import { CanvasView } from "./CanvasView"
 import { Chat } from "./Chat"
 import { Dock } from "./Dock"
@@ -22,6 +22,8 @@ export function App() {
   const [log, setLog] = useState<LogEntry[]>([])
   const [clock, setClock] = useState<Clock>({ ms: 0, sourceMs: 0, playing: false, durationMs: 0 })
   const [project, setProject] = useState<{ name: string; displayDir: string } | null>(null)
+  const [ai, setAi] = useState<AiStatus | null>(null)
+  const [working, setWorking] = useState<{ boardId: string; step: string } | null>(null)
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -97,6 +99,19 @@ export function App() {
     return bridge.onVideoOpened((v) => void add(v))
   }, [bridge, add])
 
+  useEffect(() => {
+    void bridge?.aiStatus().then(setAi, () => {})
+  }, [bridge])
+
+  // The AI's progress: what it's doing, and the board as it changes it.
+  useEffect(() => {
+    if (!bridge) return
+    return bridge.onAiProgress(({ boardId, step, board }) => {
+      if (step) setWorking((w) => (w && w.boardId === boardId ? { ...w, step } : w))
+      if (board) setBoards((bs) => bs.map((b) => (b.cut?.id === boardId ? { ...b, cut: board } : b)))
+    })
+  }, [bridge])
+
   // Import and export progress.
   useEffect(() => {
     if (!bridge) return
@@ -116,7 +131,9 @@ export function App() {
     const tick = () => {
       const s = players.current.get(selected)?.state()
       if (s) {
-        const key = `${Math.floor(s.boardMs / 100)} ${Math.floor(s.sourceMs / 100)} ${s.playing} ${s.durationMs}`
+        // A tenth of a second at a time while playing; exactly while paused,
+        // when only a seek moves it.
+        const key = s.playing ? `${Math.floor(s.boardMs / 100)} ${Math.floor(s.sourceMs / 100)} ${s.durationMs}` : `${s.boardMs} ${s.sourceMs} ${s.durationMs}`
         if (key !== last) {
           last = key
           setClock({ ms: s.boardMs, sourceMs: s.sourceMs, playing: s.playing, durationMs: s.durationMs })
@@ -164,7 +181,7 @@ export function App() {
   // editWords cuts the selected words, or restores them.
   const editWords = useCallback(
     async (kind: "cut" | "restore") => {
-      if (!bridge || !sel?.cut || !sel.index || !sel.sourceId || !selection) return
+      if (!bridge || !sel?.cut || !sel.index || !sel.sourceId || !selection || working) return
       const [from, to] = selectedRange(selection)
       const words = sel.index.words
       const { inMs, outMs } = wordsRange(words, from, to, sel.index.durationMs)
@@ -181,12 +198,57 @@ export function App() {
         note({ who: "eyeoh", text: `Couldn't ${kind} that.`, detail: cleanError(e), problem: true })
       }
     },
-    [bridge, sel, selection, applied, note],
+    [bridge, sel, selection, working, applied, note],
   )
+
+  const setCaptions = useCallback(
+    async (enabled: boolean) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        const r = await bridge.edit(sel.cut.id, { kind: "captions", enabled }, enabled ? "captions on" : "captions off")
+        if (!r.changed) return
+        applied(r)
+        note({ who: "you", text: enabled ? "Turned captions on." : "Turned captions off." })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't change the captions.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
+  )
+
+  // ask sends a request to the AI about the selected board, with the
+  // selected words and the playhead. The board changes as the AI works; if
+  // it fails or is stopped, the board goes back to how it was.
+  const ask = useCallback(
+    async (request: string) => {
+      if (!bridge || !sel?.cut || working) return
+      const before = sel.cut
+      const range = selection ? selectedRange(selection) : null
+      note({ who: "you", text: request })
+      setWorking({ boardId: before.id, step: "reading the recording" })
+      try {
+        const r = await bridge.ask(before.id, request, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: clock.sourceMs })
+        applied(r.result)
+        setSelection(null)
+        note({ who: "eyeoh", text: r.reply, detail: changes(before, r.result.board, r.costUsd) })
+      } catch (e) {
+        setBoards((bs) => bs.map((b) => (b.cut?.id === before.id ? { ...b, cut: before } : b)))
+        const message = cleanError(e)
+        note(message === "stopped" ? { who: "eyeoh", text: "Stopped. Nothing changed." } : { who: "eyeoh", text: "That didn't work.", detail: message, problem: true })
+      } finally {
+        setWorking(null)
+      }
+    },
+    [bridge, sel, working, selection, clock.sourceMs, applied, note],
+  )
+
+  const stop = useCallback(() => {
+    if (working) void bridge?.stopAsking(working.boardId)
+  }, [bridge, working])
 
   const history = useCallback(
     async (which: "undo" | "redo") => {
-      if (!bridge) return
+      if (!bridge || working) return
       try {
         const r = await (which === "undo" ? bridge.undo() : bridge.redo())
         if (!r) return
@@ -197,7 +259,7 @@ export function App() {
         note({ who: "eyeoh", text: `Couldn't ${which}.`, detail: cleanError(e), problem: true })
       }
     },
-    [bridge, applied, note],
+    [bridge, working, applied, note],
   )
 
   const exportBoard = useCallback(async () => {
@@ -258,6 +320,7 @@ export function App() {
   if (sel && !sel.cut) exportState = { why: sel.importError || sel.error ? "this recording didn't import" : "still importing" }
   else if (sel?.cut && sel.cut.clips.length === 0) exportState = { why: "every part is cut" }
   else if (sel?.cut && sel.exporting !== undefined) exportState = { progress: sel.exporting }
+  else if (sel?.cut && working?.boardId === sel.cut.id) exportState = { why: "the AI is working" }
   else if (sel?.cut) exportState = { ready: true }
   return (
     <div className="flex h-full flex-col">
@@ -269,7 +332,16 @@ export function App() {
         onExport={() => void exportBoard()}
       />
       <div className="flex min-h-0 flex-1">
-        <Chat log={log} selection={sel ? `${stem(sel.video.name)} @ ${formatTimecode(clock.ms)[0]}` : null} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
+        <Chat
+          log={log}
+          selection={chip(sel, selection, clock.ms)}
+          canAsk={!!ai?.ready && !!sel?.cut && !working}
+          footer={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
+          working={working?.step ?? null}
+          onAsk={(r) => void ask(r)}
+          onStop={stop}
+          onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined}
+        />
         <main className="flex min-w-0 flex-1 flex-col">
           <CanvasView boards={boards} selected={selected} onSelect={select} onOpen={onOpen} onPlayer={registerPlayer} onPlaybackError={playbackError} />
           {sel && (
@@ -280,6 +352,7 @@ export function App() {
               undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
               onSelect={setSelection}
               onEdit={(kind) => void editWords(kind)}
+              onCaptions={(on) => void setCaptions(on)}
               onToggle={toggle}
               onSeek={seek}
               onSeekSource={seekSource}
@@ -289,6 +362,30 @@ export function App() {
       </div>
     </div>
   )
+}
+
+// chip says what travels with a request: the selected words, or the board
+// and the playhead.
+function chip(sel: Board | null, selection: WordSelection | null, ms: number): string | null {
+  if (!sel) return null
+  if (selection && sel.index) {
+    const [from, to] = selectedRange(selection)
+    return `“${quote(sel.index.words.slice(from, to + 1), 6)}”`
+  }
+  return `${stem(sel.video.name)} @ ${formatTimecode(ms)[0]}`
+}
+
+// changes says what a request changed, in short: "−00:12.4 · +cc · $0.04".
+function changes(before: VideoBoard, after: VideoBoard, costUsd: number | null): string {
+  const parts: string[] = []
+  const delta = boardDurationMs(after) - boardDurationMs(before)
+  if (Math.abs(delta) >= 50) parts.push(formatDelta(delta))
+  if (after.captions.enabled !== before.captions.enabled) parts.push(after.captions.enabled ? "+cc captions" : "−cc captions")
+  if (after.audio.denoise !== before.audio.denoise) parts.push(after.audio.denoise ? "+denoise" : "−denoise")
+  if (after.audio.loudnessLufs !== before.audio.loudnessLufs) parts.push(after.audio.loudnessLufs === null ? "loudness as recorded" : `${after.audio.loudnessLufs} LUFS`.replace("-", "−"))
+  if (parts.length === 0) parts.push("no change")
+  if (costUsd !== null) parts.push(costUsd < 0.01 ? "<$0.01" : `$${costUsd.toFixed(2)}`)
+  return parts.join(" · ")
 }
 
 // summary is an import's result in a line: "4 shots · 212 words · −16 LUFS".

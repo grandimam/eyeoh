@@ -20,7 +20,8 @@ computer. Only the transcript and a few small frames go to the model.
 > working copy that always plays, the transcript word by word, shots with a
 > frame each, silences and loudness. Select words in the transcript and press
 > ⌫ to cut them; the board plays the cut at once, ⌘Z undoes, and Export
-> renders it at full quality. The AI isn't connected yet. The plan is in
+> renders it at full quality. Or ask in the chat ("cut the long pauses and the
+> filler words, and add captions") and watch Claude edit it. The plan is in
 > [docs/design.md](docs/design.md).
 
 ## What it's for
@@ -54,7 +55,12 @@ You need Node 22 or later, ffmpeg, and whisper.cpp for transcripts:
 brew install ffmpeg whisper-cpp
 npm install
 npm run fetch-model   # the speech model, once per machine (about 142 MB)
+echo 'OPENROUTER_API_KEY=sk-or-…' > .env   # for the AI; .env is ignored by git
 ```
+
+The AI is Claude Opus 5.5 through [OpenRouter](https://openrouter.ai), with
+your key. A request on a short recording costs a few cents; the chat shows
+what each one cost.
 
 Then:
 
@@ -62,8 +68,9 @@ Then:
 npm run dev               # the UI on a Vite dev server, inside the Electron window
 npm run dev -- demo.mov   # the same, opening a video
 npm run check             # typecheck and tests, including a real import and export
-npm run smoke             # build, open the app hidden, then import, cut, undo, redo
-                          # and export a test video end to end, and quit
+npm run smoke             # build, open the app hidden, then import, cut, undo, redo,
+                          # caption and export a test video end to end, and quit
+EYEOH_SMOKE_AI=1 npm run smoke   # the same, plus one real AI request (about a cent)
 npm run dist              # package for macOS (a DMG per CPU) into dist/release
 ```
 

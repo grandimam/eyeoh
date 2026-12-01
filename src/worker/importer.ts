@@ -10,6 +10,7 @@ import { BIN_DIR_ENV, binPath } from "../shared/bins"
 import { IMPORT_STEPS, type ImportProgress, type ImportStep, type Range, type Shot, type TranscriptStatus, type VideoIndex, type Word } from "../shared/media-index"
 import { integratedLoudness, progressMs, sceneCuts, shotsFromCuts, silences, whisperProgress, whisperWords } from "./parse"
 import { run, ToolMissing } from "./run"
+import { fitWords } from "./words"
 
 export interface ImportOptions {
   source: string
@@ -146,7 +147,9 @@ export async function importVideo(o: ImportOptions, onProgress: (p: ImportProgre
     proxy: o.proxyPath,
     transcript: transcript.status,
     ...(transcript.note ? { transcriptNote: transcript.note } : {}),
-    words: transcript.words,
+    // whisper's raw timings stay in transcript.json; the pauses fix them
+    // each time, so a better fit reaches transcripts made before it.
+    words: fitWords(transcript.words, analysis.silences),
     shots,
     silences: analysis.silences,
     loudnessLufs: analysis.loudnessLufs,

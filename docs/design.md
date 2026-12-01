@@ -1,7 +1,8 @@
 # eyeoh design
 
-This is the target design. Milestones 0 to 2 are built (import, the stage,
-cutting from the script, export); the roadmap at the end says what's next.
+This is the target design. Milestones 0 to 3 are built (import, the stage,
+cutting from the script, export, the AI and captions); the roadmap at the end
+says what's next.
 
 ## What eyeoh is
 
@@ -110,8 +111,16 @@ open a recording, eyeoh turns it into text plus a few frames:
 | Proxy | ffmpeg | At most 720p, a constant frame rate, a keyframe every second, H.264 and AAC. Phones and screen recorders often record at a variable rate, which breaks exact cuts; and some formats (ProRes, HEVC with alpha) don't play in the window at all. |
 | Transcript | whisper.cpp, on your machine | Every word, with its time |
 | Shots | ffmpeg's scene detection on the proxy | Where each shot starts and ends, with one frame each |
-| Shot descriptions | Claude, one frame per shot | A sentence or two per shot (milestone 3; the frames are already there) |
+| Shot descriptions | Claude, one frame per shot | A sentence or two per shot (later; the frames are already there, and `look_at` covers it for now) |
 | Silences and loudness | ffmpeg (`silencedetect`, `ebur128`) | Ranges and levels |
+
+whisper.cpp guesses word times back to back and stretches a sentence across
+the pause after it, so a pause seems to fall inside a word, which no one can
+cut safely. The pauses come from the audio level and are reliable, so they
+win: each run of words that spills into a pause is squeezed, in proportion,
+into the speech before it (`src/worker/words.ts`). whisper's raw times stay in
+`transcript.json`, and the fit is redone on every load. whisper also tends to
+leave out "uh"; "um" mostly survives.
 
 The worker does all of this (`src/worker/importer.ts`). Each step writes its
 output only once it succeeds, so an import that's interrupted, or run again,
@@ -145,24 +154,44 @@ Three kinds of improvement, from most to least reliable:
 
 ## The AI's actions
 
-- **Read:** `get_project`, `get_index`, `get_transcript(from, to)`,
-  `look_at(t)` (returns one frame).
-- **Edit:** `cut(from, to)`, `restore(from, to)`, `keep_only(ranges)`, `move_clip(index, to)`,
-  `add_layer(...)`, `update_layer(id, ...)`, `remove_layer(id)`,
-  `set_captions(style)`, `set_audio(settings)`, `reframe(aspect, focus)`,
-  `zoom(at, rect, duration)`.
+Built (`src/main/ai.ts`):
+
+- **Read:** the recording's index comes with the first request about a board
+  (every word as `index start–end text`, the shots, the pauses, loudness), and
+  the board's clips and settings with every request and after every action.
+  `look_at(at_ms)` returns one frame.
+- **Edit:** `cut_words(spans)` and `restore_words(spans)` by word index;
+  `cut(ranges)`, `restore(ranges)` and `keep_only(ranges)` in milliseconds of
+  the recording; `set_captions(on)`; `set_audio(denoise, loudness_lufs)`. Each
+  takes a list, so cutting 40 pauses is one call.
+
+Later: `move_clip`, `add_layer`, `update_layer`, `remove_layer`,
+`reframe(aspect, focus)`, `zoom(at, rect, duration)`.
 
 Rules:
 
-- eyeoh checks every action against the project (Zod schemas) before applying
-  it. A bad action returns an error to the AI, never a broken project.
-- All the actions from one request become one version, with the AI's one-line
-  summary.
-- "Give me three versions" runs the same request three times in parallel, each
-  from the same starting version.
-- The model is Claude Opus 5.5 (`claude-opus-5-5`), through the Messages API
-  with the Anthropic TypeScript SDK's tool runner. The actions are local edits,
-  so the loop runs inside eyeoh, in the worker process.
+- eyeoh checks every action (Zod schemas) before applying it. A bad action
+  returns an error to the AI, never a broken project.
+- Each action changes a draft of the board, which the stage shows at once.
+  When the AI is done, all its actions from one request become one change to
+  undo, logged with its reply, what changed and what it cost
+  (`−00:06.7 · +cc captions · $0.03`). Stopping, or an error, puts the board
+  back. If you edit the board by hand while it works, its edit isn't applied.
+- The conversation about each board is remembered for the session, so "now
+  tighten it more" works; what's selected in the script and the playhead
+  travel with each request.
+- "Give me three versions" (later) runs the same request three times in
+  parallel, each from the same starting version.
+- The model is Claude Opus 5.5, reached through OpenRouter
+  (`anthropic/claude-opus-5.5`, `EYEOH_MODEL` to change it). OpenRouter speaks
+  Anthropic's Messages API, so eyeoh uses Anthropic's TypeScript SDK pointed at
+  it, in a plain tool loop of at most 16 calls. The actions are local edits
+  and the waiting is network, so the loop runs in the main process; frames
+  for `look_at` come from the worker. Requests aren't streamed: replies are
+  short, and OpenRouter reports each request's cost in the reply.
+- Measured: "cut the long pauses and the filler words, and add captions" on a
+  13-second recording took 9.5 seconds and cost $0.025, and cut it to 6.7
+  seconds.
 
 ## The interface
 
@@ -200,11 +229,12 @@ Rules:
 Look and feel: the Io theme, Instrument Sans with JetBrains Mono for time and
 data, and borders only between regions. See [brand.md](brand.md).
 
-**Built so far** (`src/ui/`): the top bar with Export, the chat log (the box
-is off until the AI lands; your edits and exports are logged), the canvas with
-the tool rail, and a video board for each opened file that plays its cut. The
+**Built so far** (`src/ui/`): the top bar with Export; the chat, where you ask
+the AI and which logs your edits, its changes (with what each request cost)
+and exports; the canvas with the tool rail, and a video board for each opened
+file that plays its cut, with captions drawn over it when they're on. The
 dock has the clock in cut time, play and pause (also on Space), previous and
-next shot, the filmstrip, and the script: click a word to play from it; drag
+next shot, captions on and off, the filmstrip, and the script: click a word to play from it; drag
 across words, shift-click or double-click to select them; ⌫ cuts them, or
 restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open from
 the dialog, from the command line (`npm run dev -- demo.mov`,
@@ -253,13 +283,18 @@ eyeoh.app
   loudness apply to the whole. A one-minute 1080p60 recording with 30 cuts
   exports in about 14 seconds on an M-series Mac. Exports go to the project's
   `exports/` folder and never overwrite one another.
-- **Preview and export, for layers** (milestone 4). Titles and end cards are
-  HTML, so what draws them in the window must also draw them in the export.
-  Two ways: Remotion (its Player in the window and its renderer for export,
-  both Chromium; free for individuals and small companies, paid above that),
-  or Electron's own Chromium drawing the layers offscreen into frames that
-  ffmpeg lays over the video. Either way it's Chromium on both sides, which is
-  why eyeoh is Electron and not Tauri (WebKit on macOS).
+- **What goes over the video: drawn by eyeoh's own Chromium.** Captions are
+  drawn on a canvas by one function (`src/ui/caption-draw.ts`): over the video
+  on the stage, and for export in a hidden window (`render.html`), which draws
+  every state of every line (each line once per word, with that word lit) as
+  a transparent PNG strip. ffmpeg lays the strips over the bottom of the
+  frame from an ffconcat list of how long each shows. The same drawing code on
+  both sides means what plays in eyeoh is what's in the file, and it needs
+  nothing from ffmpeg but `overlay` (Homebrew's ffmpeg has no `drawtext` or
+  `subtitles`). Titles and end cards (milestone 4) will work the same way,
+  so Remotion isn't needed. It's Chromium on both sides, which is why eyeoh is
+  Electron and not Tauri (WebKit on macOS). For a 10-minute recording that's
+  about 1,500 strips, roughly 10 to 15 seconds before the encode starts.
 - **Projects** are folders, in `~/Movies/eyeoh` (`EYEOH_PROJECTS_DIR` to put
   them elsewhere). A session starts one the first time it imports a video,
   named after it. Easy to move, back up or keep in git:
@@ -275,15 +310,17 @@ eyeoh.app
   └─ exports/<board>.mp4          what Export made
   ```
 
-  `versions/` joins with the AI (milestone 3), opening an existing project
-  with Home.
+  Still to come: `versions/`, a saved history of every change, and opening
+  an existing project from Home.
 - **The speech model** (whisper.cpp's base English model) lives in the app's
   data folder, `~/Library/Application Support/eyeoh/models/`.
   `npm run fetch-model` downloads it; the app will on first run later.
-- **The API key** is the user's own Anthropic API key at first, kept in the
-  Keychain. eyeoh can't ship a key inside the app, and Claude subscription
-  logins can't be used outside Claude Code and claude.ai. A backend that holds
-  a key and bills users can come later, for people who aren't developers.
+- **The key** is the user's own OpenRouter key, in `OPENROUTER_API_KEY`.
+  While developing it can sit in the repository's `.env` (ignored by git); a
+  packaged app reads only its environment, until there's a screen to paste a
+  key and keep it in the Keychain (`safeStorage`). eyeoh can't ship a key
+  inside the app. A backend that holds a key and bills users can come later,
+  for people who aren't developers.
 - **Signing.** Like jove's app, eyeoh is ad-hoc signed until there's an Apple
   Developer ID; one certificate covers both apps.
 
@@ -310,7 +347,7 @@ eyeoh.app
 | · | The interface shell in the Io theme: chat log, canvas of video boards, dock with clock and transport | ✅ |
 | 1 | Import: proxy, transcript, shots with frames, silences, loudness, all in a project folder; the dock shows shots and the script | ✅ |
 | 2 | The stage and transcript editing, no AI yet: the cut plays on the stage, cut and restore by selecting words, undo and redo, export with ffmpeg | ✅ |
-| 3 | The AI: chat, actions, versions; cut silences and filler words; captions | |
+| 3 | The AI: chat, actions, one undo per request; cut pauses and filler words; captions on the stage and in exports | ✅ |
 | 4 | Layers: title card, end card, zoom on click | |
 | 5 | 9:16 reframe and export presets | |
 | 6 | Versions side by side, and comments pinned to a moment | |
@@ -323,7 +360,8 @@ eyeoh.app
 - Whether to open plain video files without making a project first. (Today
   importing always does.)
 - Downloading the speech model from the app on first run, with progress.
-- How layers render, before milestone 4: Remotion (check its license) or
-  Electron's own Chromium offscreen; see Architecture.
+- Pasting the OpenRouter key in the app, kept in the Keychain, so a packaged
+  app can use the AI.
+- `versions/`: a saved history of every change, beside undo.
 - Cutting without a transcript: recordings with no speech can only be cut by
   the AI (milestone 3) for now. A trim on the filmstrip would help.

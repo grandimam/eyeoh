@@ -15,22 +15,54 @@ export const WORD_PAD_MS = 200
 
 const ms = z.number().int().nonnegative()
 
-// An edit someone, or the AI, makes to a board. Both take a range of one
-// source, in the source's own time.
+// An edit someone, or the AI, makes to a board. Ranges are of one source, in
+// the source's own time.
 export const Edit = z.discriminatedUnion("kind", [
   // cut removes the range wherever the board plays it.
   z.object({ kind: z.literal("cut"), source: z.string().min(1), inMs: ms, outMs: ms }),
   // restore puts a cut range back.
   z.object({ kind: z.literal("restore"), source: z.string().min(1), inMs: ms, outMs: ms }),
+  // keep_only makes the board play just these ranges, in recording order.
+  z.object({ kind: z.literal("keep_only"), source: z.string().min(1), ranges: z.array(z.object({ inMs: ms, outMs: ms })).min(1) }),
+  // captions turns the board's captions on or off.
+  z.object({ kind: z.literal("captions"), enabled: z.boolean() }),
+  // audio changes what export does to the sound; a field left out stays.
+  z.object({ kind: z.literal("audio"), denoise: z.boolean().optional(), loudnessLufs: z.number().min(-70).max(0).nullable().optional() }),
 ])
 export type Edit = z.infer<typeof Edit>
 
-// applyEdit returns the board with the edit made. A range that changes
-// nothing returns the same board.
-export function applyEdit(board: VideoBoard, edit: Edit, sourceDurationMs: number): VideoBoard {
-  if (edit.outMs <= edit.inMs) throw new Error("the range must end after it starts")
-  if (edit.kind === "cut") return cut(board, edit.source, edit.inMs, edit.outMs)
-  return restore(board, edit.source, edit.inMs, Math.min(edit.outMs, sourceDurationMs))
+// applyEdit returns the board with the edit made. An edit that changes
+// nothing returns the same board. durationOf says how long a source is.
+export function applyEdit(board: VideoBoard, edit: Edit, durationOf: (source: string) => number): VideoBoard {
+  switch (edit.kind) {
+    case "cut":
+      if (edit.outMs <= edit.inMs) throw new Error("the range must end after it starts")
+      return cut(board, edit.source, edit.inMs, edit.outMs)
+    case "restore":
+      if (edit.outMs <= edit.inMs) throw new Error("the range must end after it starts")
+      return restore(board, edit.source, edit.inMs, Math.min(edit.outMs, durationOf(edit.source)))
+    case "keep_only":
+      return keepOnly(board, edit.source, edit.ranges, durationOf(edit.source))
+    case "captions":
+      return board.captions.enabled === edit.enabled ? board : { ...board, captions: { ...board.captions, enabled: edit.enabled } }
+    case "audio": {
+      const audio = { ...board.audio }
+      if (edit.denoise !== undefined) audio.denoise = edit.denoise
+      if (edit.loudnessLufs !== undefined) audio.loudnessLufs = edit.loudnessLufs
+      const same = audio.denoise === board.audio.denoise && audio.loudnessLufs === board.audio.loudnessLufs
+      return same ? board : { ...board, audio }
+    }
+  }
+}
+
+// keepOnly makes a board play only the given ranges of a source, merged and
+// in recording order, clamped to the recording.
+export function keepOnly(board: VideoBoard, source: string, ranges: Array<{ inMs: number; outMs: number }>, durationMs: number): VideoBoard {
+  const clamped = ranges.map((r) => ({ startMs: Math.max(0, r.inMs), endMs: Math.min(durationMs, r.outMs) })).filter((r) => r.endMs - r.startMs >= MIN_CLIP_MS)
+  if (clamped.length === 0) throw new Error("none of those ranges are in the recording")
+  const clips = union(clamped).map((r) => ({ source, inMs: r.startMs, outMs: r.endMs }))
+  const same = clips.length === board.clips.length && clips.every((c, i) => c.source === board.clips[i]!.source && c.inMs === board.clips[i]!.inMs && c.outMs === board.clips[i]!.outMs)
+  return same ? board : { ...board, clips }
 }
 
 // cut removes [inMs, outMs) of a source from every clip that plays it,

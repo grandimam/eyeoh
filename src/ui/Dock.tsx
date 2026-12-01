@@ -1,4 +1,4 @@
-import { Pause, Play, SkipBack, SkipForward } from "lucide-react"
+import { Captions, Pause, Play, SkipBack, SkipForward } from "lucide-react"
 import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react"
 import { clipStarts, plays } from "../shared/edit"
 import type { VideoIndex, Word } from "../shared/media-index"
@@ -14,6 +14,7 @@ interface DockProps {
   undoKey: string // "⌘Z" or "ctrl+Z"
   onSelect: (s: WordSelection | null) => void
   onEdit: (kind: "cut" | "restore") => void
+  onCaptions: (on: boolean) => void
   onToggle: () => void
   onSeek: (boardMs: number) => void
   onSeekSource: (sourceMs: number) => void
@@ -21,7 +22,7 @@ interface DockProps {
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onToggle, onSeek, onSeekSource }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onToggle, onSeek, onSeekSource }: DockProps) {
   const [time, tenths] = formatTimecode(clock.ms)
   const info = board.info
   const index = board.index
@@ -63,6 +64,17 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onTog
             className="grid size-[30px] place-items-center rounded-md text-fg2 hover:text-fg disabled:opacity-40"
           >
             <SkipForward size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Captions"
+            aria-pressed={!!board.cut?.captions.enabled}
+            disabled={!board.cut || words.length === 0}
+            title={words.length === 0 ? "Captions need a transcript" : board.cut?.captions.enabled ? "Turn captions off" : "Turn captions on"}
+            onClick={() => board.cut && onCaptions(!board.cut.captions.enabled)}
+            className={`ml-1.5 grid size-[30px] place-items-center rounded-md disabled:opacity-40 ${board.cut?.captions.enabled ? "bg-sulfur-soft text-sulfur" : "text-fg2 hover:text-fg"}`}
+          >
+            <Captions size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
         <div className="mt-auto flex flex-col gap-0.5 font-mono text-[11px] text-fg3">

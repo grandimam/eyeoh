@@ -92,6 +92,18 @@ describe("ProjectStore", () => {
     expect(store.undo()).toBeNull()
   })
 
+  it("commits many changes as one step to undo, and ignores a copy that changed nothing", () => {
+    const store = new ProjectStore(root)
+    const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    const before = store.board(a.boardId)
+    const draft = { ...before, clips: [{ source: a.sourceId, inMs: 500, outMs: 1500 }, { source: a.sourceId, inMs: 3000, outMs: 4000 }], captions: { ...before.captions, enabled: true } }
+    expect(store.commit(a.boardId, structuredClone(before), "nothing")).toMatchObject({ changed: false, canUndo: false })
+    expect(store.commit(a.boardId, draft, "cut 2 pauses, turned captions on")).toMatchObject({ changed: true, canUndo: true })
+    expect(read(store.dir!).boards[0]!.captions.enabled).toBe(true)
+    expect(store.undo()).toMatchObject({ label: "cut 2 pauses, turned captions on", board: before })
+    expect(() => store.commit(a.boardId, { ...draft, id: "other" }, "x")).toThrow(/can't change its id/)
+  })
+
   it("names exports after the board and never overwrites one", () => {
     const store = new ProjectStore(root)
     store.addVideo(path.join(videos, "launch demo.mov"), info)

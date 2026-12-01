@@ -27,6 +27,12 @@ export const IPC = {
   exportProgress: "eyeoh:export:progress",
   // Show an exported file in Finder (the file manager on Linux).
   showFile: "eyeoh:file:show",
+  // The AI: whether it's set up, a request about a board, and stopping one.
+  // As a request goes, aiProgress says what it's doing and shows the draft.
+  aiStatus: "eyeoh:ai:status",
+  ask: "eyeoh:ai:ask",
+  stopAsking: "eyeoh:ai:stop",
+  aiProgress: "eyeoh:ai:progress",
 } as const
 
 // OpenedVideo is a file the person picked. url plays it: an eyeoh-media: URL,
@@ -76,6 +82,35 @@ export interface ExportedVideo {
   sizeBytes: number
 }
 
+// AiStatus says whether the AI can be asked, and if not, why.
+export interface AiStatus {
+  ready: boolean
+  model: string // as OpenRouter names it: "anthropic/claude-opus-5.5"
+  why?: string
+}
+
+// AskContext is what travels with a request: what's selected and where the
+// playhead is.
+export interface AskContext {
+  selection: { first: number; last: number } | null // words in the script
+  playheadMs: number | null // in the recording
+}
+
+// AskResult is a request's outcome. result is the board after it, as one
+// change to undo (changed is false if nothing changed).
+export interface AskResult {
+  result: EditResult
+  reply: string
+  actions: string[]
+  costUsd: number | null
+}
+
+export interface AiProgressEvent {
+  boardId: string
+  step?: string // "cut 4 words"
+  board?: VideoBoard // the draft, as the AI changes it
+}
+
 export interface ExportProgressEvent {
   boardId: string
   overall: number // 0 to 1
@@ -115,4 +150,9 @@ export interface EyeohBridge {
   onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
   // showFile shows an exported file in Finder.
   showFile(file: string): Promise<void>
+  aiStatus(): Promise<AiStatus>
+  // ask sends a request about a board to the AI; onAiProgress follows it.
+  ask(boardId: string, request: string, context: AskContext): Promise<AskResult>
+  stopAsking(boardId: string): Promise<void>
+  onAiProgress(listener: (e: AiProgressEvent) => void): () => void
 }

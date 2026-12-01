@@ -123,6 +123,23 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
     expect(Math.abs(lufs! + 16)).toBeLessThan(1.5)
   })
 
+  it("lays a caption track over the bottom of the picture, for as long as each strip says", async () => {
+    // A white strip from 0.5 s to 1.0 s, nothing before or after.
+    const strip = path.join(dir, "strip.png")
+    const blank = path.join(dir, "blank.png")
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:size=320x60", "-frames:v", "1", "-pix_fmt", "rgba", strip])
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black@0.0:size=320x60,format=rgba", "-frames:v", "1", blank])
+    const list = path.join(dir, "list.ffconcat")
+    fs.writeFileSync(list, ["ffconcat version 1.0", `file '${blank}'`, "duration 0.5", `file '${strip}'`, "duration 0.5", `file '${blank}'`, "duration 1.0", `file '${blank}'`, ""].join("\n"))
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 2000 }], overlay: { list, height: 60 } })
+    expect((await exportVideo(o)).durationMs).toBe(2000)
+    expect(Math.abs((await probe(o.dest)).durationMs - 2000)).toBeLessThan(60)
+    expect(named(colorAt(o.dest, 0.25, 160, 220))).toBe("red") // before the strip shows
+    expect(colorAt(o.dest, 0.75, 160, 220).every((c) => c > 230)).toBe(true) // the white strip
+    expect(named(colorAt(o.dest, 0.75, 160, 100))).toBe("red") // above it
+    expect(named(colorAt(o.dest, 1.25, 160, 220))).toBe("green") // after it
+  })
+
   it("refuses a board with nothing left, and a clip without a source", () => {
     expect(() => exportArgs(opts({ clips: [] }))).toThrow(/nothing to export/)
     expect(() => exportArgs(opts({ clips: [{ source: "zz", inMs: 0, outMs: 10 }] }))).toThrow(/isn't in the project/)
