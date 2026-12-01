@@ -16,13 +16,17 @@ does, so the two read as a family.
 | `assets/brand/mark-small.svg`, `mark-small-on-light.svg` | Under 48 px. Three thicker bands and one cut, so it holds up at 16 px |
 | `assets/brand/app-icon.svg` | The macOS app icon: Apple's 824 px rounded square on a 1024 canvas |
 
-`resources/icon.png` is the app icon rendered at 1024 px, which
-electron-builder turns into the `.icns`. After changing `app-icon.svg`,
-render it again:
+`resources/icon.png` is the app icon rendered at 1024 px with a transparent
+background, which electron-builder turns into the `.icns` and the Dock shows
+while developing. After changing `app-icon.svg`, render it again:
 
 ```sh
-qlmanage -t -s 1024 -o /tmp assets/brand/app-icon.svg && cp /tmp/app-icon.svg.png resources/icon.png
+npm run icon
 ```
+
+It renders with Chromium, which draws the mark's arcs exactly, and saves plain
+sRGB. (Quick Look renders onto white, which put a white square behind the icon
+in the Dock; ImageMagick draws the small arcs as polygons.)
 
 Don't rotate, outline, stretch or add effects to the mark, don't color it
 outside the palette, and don't use the five-band mark under 48 px.

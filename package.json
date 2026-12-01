@@ -20,7 +20,8 @@
     "check": "npm run typecheck && npm run test",
     "smoke": "npm run build && EYEOH_SMOKE=1 electron .",
     "dist": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
-    "fetch-model": "node scripts/fetch-model.mjs"
+    "fetch-model": "node scripts/fetch-model.mjs",
+    "icon": "electron scripts/icon.cjs"
   },
   "build": {
     "appId": "com.grandimam.eyeoh",

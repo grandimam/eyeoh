@@ -283,6 +283,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         const png = path.join(saved!.dir, "exports", /^Exported (.+?\.png)\./.exec(d.exported)?.[1] ?? "?")
         const size = fs.existsSync(png) ? pngSize(png) : { width: 0, height: 0 }
         if (size.width !== 2560 || size.height !== 1440) problems.push(`the 2× PNG is ${size.width}×${size.height}`)
+        // The placed image is solid #f2b33d: the export keeps its colour (a
+        // capture in the display's colour space would make it #e8b655).
+        else {
+          const c = await pixel(binPath("ffmpeg", binDir), png, 200, 160)
+          if ([242, 179, 61].some((v, i) => Math.abs(v - c[i]!) > 4)) problems.push(`the export's colours shifted: #f2b33d came out rgb(${c.join(",")})`)
+        }
       }
       if (problems.length === 0) done.push("designed by hand: selected, moved, retyped and restyled the title, deleted a layer, placed an image, exported at 2× (2560×1440), duplicated and undid")
     }

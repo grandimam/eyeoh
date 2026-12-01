@@ -117,10 +117,21 @@ export async function renderHtml(doc: string, width: number, height: number, rat
     const size = img.getSize()
     const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)]
     const out = size.width === w && size.height === h ? img : nativeImage.createFromBuffer(img.resize({ width: w, height: h, quality: "best" }).toPNG())
-    return out.toPNG()
+    return toSrgb(out)
   } finally {
     win.destroy()
   }
+}
+
+// toSrgb re-saves a capture as plain sRGB. A capture comes in the display's
+// colour space (Display P3 on most Macs) with a profile attached: viewers
+// that read the profile show it right, but ffmpeg, which lays layers over
+// the video, ignores it, and #f2b33d would come out #e8b655. Decoding the
+// PNG gives sRGB pixels; saving those again gives an sRGB file, alpha kept.
+export function toSrgb(img: Electron.NativeImage): Buffer {
+  const decoded = nativeImage.createFromBuffer(img.toPNG())
+  const { width, height } = decoded.getSize()
+  return nativeImage.createFromBitmap(decoded.toBitmap(), { width, height }).toPNG()
 }
 
 function wait(ms: number): Promise<void> {
