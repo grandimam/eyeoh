@@ -715,7 +715,7 @@ const HAND_DESIGN_CHECK = `
   // was when pressed, as a hand dragging it would.
   let origin = null;
   const pointer = (type, el, dx = 0, dy = 0) => { if (type === "pointerdown") { const r = el.getBoundingClientRect(); origin = { x: r.left + 10, y: r.top + 10 }; } el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: origin.x + dx, clientY: origin.y + dy, altKey: true })); }; // alt: exact moves, no snapping
-  const saved = (text) => until(() => document.querySelector("[data-design-dock]") && !document.querySelector("[data-saving]") && frame.contentDocument.body.innerHTML.includes(text) && true, 3000, "the change didn't show");
+  const saved = (text) => until(() => document.querySelector("[data-inspector]") && !document.querySelector("[data-saving]") && frame.contentDocument.body.innerHTML.includes(text) && true, 3000, "the change didn't show");
   // Select and move the title.
   let h1 = doc.querySelector("h1");
   pointer("pointerdown", h1); pointer("pointermove", h1, 20, 10); pointer("pointermove", h1, 40, 20); pointer("pointerup", h1, 40, 20);
@@ -877,7 +877,7 @@ const PAGES_CHECK = `
   key("Escape"); key("z", { metaKey: true });
   await sleep(400);
   const pagesNow = [...(await open()).querySelectorAll("[data-page]")].map((x) => x.textContent);
-  const undone = pagesNow.some((t) => t.includes("Covers")) && !document.querySelector("[data-design-dock]"); // and the cover, gone back to its page, isn't still selected
+  const undone = pagesNow.some((t) => t.includes("Covers")) && !document.querySelector("[data-inspector]"); // and the cover, gone back to its page, isn't still selected
   key("Escape");
   // The ask bar: one line, unfolding into the chat when it's focused, and
   // folding away on esc. Its history lists the chats.
@@ -924,7 +924,7 @@ const AI_CHATS_CHECK = `
 const AI_NOTHING_CHECK = `
   // Let go of everything: a click on empty canvas.
   document.querySelector("[data-canvas-flow]").click(); await sleep(150);
-  if (document.querySelector("[data-design-dock], section[aria-label$='.mp4']")) throw new Error("clicking empty canvas didn't let go of the board");
+  if (document.querySelector("[data-inspector], section[aria-label$='.mp4']")) throw new Error("clicking empty canvas didn't let go of the board");
   const before = new Set([...document.querySelectorAll("[data-design]")].map((d) => d.dataset.design));
   const box = document.querySelector("#ask");
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;

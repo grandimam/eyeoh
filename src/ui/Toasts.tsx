@@ -6,6 +6,7 @@ interface Props {
   toasts: LogEntry[]
   onDismiss: (id: number) => void
   onShowFile?: (file: string) => void
+  right?: number // room to leave on the right, for the inspector
 }
 
 const SHOWN_MS = 6000
@@ -13,9 +14,9 @@ const PROBLEM_MS = 12_000
 
 // Toasts: what happened, briefly, in the corner of the canvas (an import, an
 // export with Show in Finder, an undo, a problem), fading on their own.
-export function Toasts({ toasts, onDismiss, onShowFile }: Props) {
+export function Toasts({ toasts, onDismiss, onShowFile, right = 16 }: Props) {
   return (
-    <div data-toasts aria-live="polite" className="pointer-events-none absolute top-4 right-4 z-20 flex w-[300px] flex-col gap-2">
+    <div data-toasts aria-live="polite" className="pointer-events-none absolute top-4 z-30 flex w-[300px] flex-col gap-2" style={{ right }}>
       {toasts.slice(-4).map((t) => (
         <Toast key={t.id} toast={t} onDismiss={() => onDismiss(t.id)} onShowFile={onShowFile} />
       ))}

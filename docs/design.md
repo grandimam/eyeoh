@@ -251,9 +251,12 @@ Rules:
 - **A canvas of boards.** A project holds several boards side by side: video
   boards (the 16:9 cut, a 9:16 cut) and design boards (a thumbnail, an end
   card, a post). Versions appear as boards too, next to what they came from.
-- **The dock follows the selection.** Select a video board and the dock shows
-  its clock, transport and script; select a design board and it shows layers
-  and text.
+- **The panels follow the selection.** Select a video board and the dock
+  below the canvas shows its clock, transport and script: time runs left to
+  right, so it gets the width. Select a design board and its panels float on
+  the canvas instead (layers at the top left, beside the tools; the inspector
+  at the right), and the design grows to fit the room between them, so a
+  tall story isn't squeezed by a panel below.
 - **The script is the timeline.** The transcript, with each shot's thumbnail,
   is the main way to edit: select words and delete them to cut. Cut words stay
   in the script, struck through in lava, so you can select them and restore
@@ -290,13 +293,15 @@ handle to resize it (corners keep an image's shape, or anything's with
 shift), double-click text to retype it, arrows nudge it (shift for 10 px), ⌫
 deletes it. The Text tool adds a text box where you click; the Shape tool
 draws a rectangle where you drag. Drop a PNG, JPEG, GIF or WebP on it to place
-the image (copied into the project's `media/images/`). The dock shows the
-design's layers (its elements, outermost first) and the selected one's
-properties: font, size, weight, colour, fill, alignment, letter spacing, line
-height, corner radius, opacity; buttons to align it to the board's edges or
-centre, bring it forward or send it back, duplicate or delete it. With
-nothing selected, the dock shows the board: its name, size (or a standard
-one), background, and its HTML and CSS. ⌘D duplicates the selected element,
+the image (copied into the project's `media/images/`). Layers, a panel that
+folds to its title, list the design's elements, outermost first. The
+inspector, at the canvas's right edge, shows the selected element in
+sections: text (font, size, weight, line height, letter spacing, colour,
+alignment), fill (colour, corner radius, opacity), align to the board, and
+arrange (forward, back, duplicate, delete). With nothing selected in the
+design, it shows the board: its name, size (or a standard one), background,
+and its HTML and CSS. The scale the design is shown at is at the bottom
+left. ⌘D duplicates the selected element,
 or the board when nothing is; ⌘C and ⌘V copy and paste elements, between
 designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.

@@ -7,6 +7,8 @@ import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
+import { INSPECTOR_WIDTH } from "./DesignInspector"
+import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
 import { CutPlayer } from "./player"
@@ -40,15 +42,28 @@ interface CanvasProps {
   onPlaybackError: (id: string) => void
 }
 
-// The canvas: every board in the project, side by side. Pan, zoom and the
-// other tools come later; for now boards flow left to right.
+// The canvas: every board on the page, side by side. A selected design
+// grows to fit the space the layers and the inspector leave it.
 export type Tool = "select" | "zoom" | "text" | "shape"
 
 export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onOpen, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
+  const [area, setArea] = useState({ width: 0, height: 0 })
+  const scroller = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setArea({ width: el.clientWidth, height: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const selectedVideo = boards.find((b) => b.id === selected && b.cut)?.cut ?? null
   const selectedDesign = designs.find((d) => d.id === selected) ?? null
   const movable = selectedVideo ? { id: selectedVideo.id, name: selectedVideo.name } : selectedDesign ? { id: selectedDesign.id, name: selectedDesign.name } : null
+  // The room a selected design has: between the layers and the inspector,
+  // below the page pill and above the ask bar.
+  const pad = selectedDesign ? { left: DESIGN_LEFT, right: DESIGN_RIGHT } : { left: 84, right: 40 }
+  const fit = selectedDesign && area.width > 0 ? fitScale(selectedDesign, area.width - pad.left - pad.right, area.height - 64 - 120 - 22) : null
   return (
     <section
       aria-label="Canvas"
@@ -68,11 +83,11 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
         onDropFiles(Array.from(e.dataTransfer.files))
       }}
     >
-      <div data-canvas-scroll className="absolute inset-0 overflow-auto" onClick={(e) => (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasFlow !== undefined) && onDeselect()}>
+      <div ref={scroller} data-canvas-scroll className="absolute inset-0 overflow-auto" onClick={(e) => (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasFlow !== undefined) && onDeselect()}>
         {boards.length === 0 && designs.length === 0 ? (
           <Empty onOpen={onOpen} onNewDesign={onNewDesign} />
         ) : (
-          <div data-canvas-flow className="flex min-h-full flex-wrap content-start items-start gap-x-10 gap-y-12 pt-[64px] pr-10 pb-[120px] pl-[84px]">
+          <div data-canvas-flow className="flex min-h-full flex-wrap content-start items-start justify-center gap-x-10 gap-y-12 pt-[64px] pb-[120px]" style={{ paddingLeft: pad.left, paddingRight: pad.right }}>
             {boards.map((b) => (
               <VideoBoard
                 key={b.id}
@@ -91,6 +106,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
                 key={d.id}
                 design={d}
                 selected={d.id === selected}
+                scale={d.id === selected ? fit : null}
                 exporting={designExport?.id === d.id ? designExport.at : undefined}
                 element={d.id === selected ? designElement : null}
                 tool={tool === "text" || tool === "shape" ? tool : "select"}
@@ -118,7 +134,11 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
         />
       )}
       <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
-      <div className="absolute right-3.5 bottom-3 font-mono text-[11px] text-fg3">100%</div>
+      {fit !== null && (
+        <div data-zoom className="absolute bottom-3 left-3.5 font-mono text-[11px] text-fg3">
+          {Math.round(fit * 100)}%
+        </div>
+      )}
     </section>
   )
 }
@@ -603,9 +623,21 @@ function LayerFrames({ layers, output, player }: { layers: Layer[]; output: Outp
   )
 }
 
+// Where a selected design's room starts and ends: clear of the tools and
+// layers on the left, and of the inspector on the right.
+const DESIGN_LEFT = 60 + LAYERS_WIDTH + 28
+const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
+
+// fitScale is the scale that fits a design in a box: never past 2× (a small
+// design shouldn't blur), and never below a sliver.
+function fitScale(d: DesignBoard, width: number, height: number): number {
+  return Math.max(0.05, Math.min(2, width / d.width, height / d.height))
+}
+
 interface DesignBoardProps {
   design: DesignBoard
   selected: boolean
+  scale: number | null // when selected: fitted to the canvas
   exporting: number | undefined
   element: string | null
   tool: DesignTool
@@ -619,10 +651,10 @@ interface DesignBoardProps {
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it,
 // and edited by hand once it's selected.
-function DesignBoardView({ design, selected, exporting, element, tool, onToolDone, onSelect, onElement, onChange, onEditor, onDropImage }: DesignBoardProps) {
-  // Bigger when selected, for working on it.
-  const long = selected ? 720 : 480
-  const width = design.width >= design.height ? long : Math.round(((selected ? 520 : 300) * design.width) / design.height)
+function DesignBoardView({ design, selected, scale, exporting, element, tool, onToolDone, onSelect, onElement, onChange, onEditor, onDropImage }: DesignBoardProps) {
+  // Fitted to the canvas when selected, for working on it; a thumbnail's
+  // size otherwise.
+  const width = scale !== null ? Math.round(design.width * scale) : design.width >= design.height ? 480 : Math.round((300 * design.width) / design.height)
   const height = Math.round((width * design.height) / design.width)
   const ref = useInView(selected)
   return (
@@ -654,7 +686,9 @@ function DesignBoardView({ design, selected, exporting, element, tool, onToolDon
 function useInView(selected: boolean) {
   const ref = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (selected) void ref.current?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" })
+    // Centred: a selected design is fitted to the canvas's height, so
+    // "nearest" would leave its bottom under the ask bar.
+    if (selected) void ref.current?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" })
   }, [selected])
   return ref
 }

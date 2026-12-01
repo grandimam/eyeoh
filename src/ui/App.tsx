@@ -11,7 +11,8 @@ import { byPath, parseBody } from "./design-dom"
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
-import { DesignDock } from "./DesignDock"
+import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
+import { LayersPanel } from "./LayersPanel"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
@@ -48,6 +49,7 @@ export function App() {
   // Elements copied with ⌘C, to paste into any design.
   const clipboard = useRef<string | null>(null)
   const [editor, setEditor] = useState<DesignEditor | null>(null)
+  const [layersOpen, setLayersOpen] = useState(true)
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
   const nextLogId = useRef(1)
@@ -816,9 +818,14 @@ export function App() {
             onAsk={(r) => void ask(r)}
             onStop={stop}
           />
-          <Toasts toasts={toasts} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
+          {selDesign && (
+            <>
+              <LayersPanel design={selDesign} selected={designElement} open={layersOpen} onOpen={setLayersOpen} onSelect={setDesignElement} />
+              <DesignInspector design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />
+            </>
+          )}
+          <Toasts toasts={toasts} right={selDesign ? 16 + INSPECTOR_WIDTH + 12 : 16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
         </div>
-        {selDesign && <DesignDock design={selDesign} selected={designElement} editor={editor} onSelect={setDesignElement} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} />}
         {sel && (
           <Dock
             board={sel}
