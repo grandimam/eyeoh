@@ -52,7 +52,7 @@ function ToolRail() {
     <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="absolute top-3.5 left-3.5 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
       {TOOLS.map(([label, Icon], i) =>
         i === 0 ? (
-          <button key={label} type="button" aria-label={label} aria-pressed="true" className="grid size-8 place-items-center rounded-md bg-sulfur-soft text-sulfur">
+          <button key={label} type="button" aria-label={label} aria-pressed="true" className="grid size-8 place-items-center rounded-md bg-sulfur-soft text-sulfur-ink">
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : (
@@ -71,7 +71,7 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
       <div className="flex flex-col items-center gap-5">
         <Mark size={56} />
         {onOpen ? (
-          <button type="button" onClick={onOpen} className="h-9 rounded-md bg-sulfur px-4 text-[13px] font-semibold text-panel hover:brightness-110">
+          <button type="button" onClick={onOpen} className="h-9 rounded-md bg-primary px-4 text-[13px] font-semibold text-on-primary hover:brightness-110">
             Open a recording
           </button>
         ) : (
@@ -110,7 +110,7 @@ function VideoBoard({ board, selected, onSelect, onPlayer, onPlaybackError }: Bo
   return (
     <div data-board data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="flex flex-col gap-2" style={{ width: size.width }}>
       <div className="flex items-baseline gap-2.5 font-mono text-[11px] whitespace-nowrap">
-        <span className={selected ? "text-sulfur" : "text-fg2"}>{board.cut?.name ?? stem(board.video.name)}</span>
+        <span className={selected ? "text-sulfur-ink" : "text-fg2"}>{board.cut?.name ?? stem(board.video.name)}</span>
         <span className={board.importError ? "text-lava" : "text-fg3"}>{meta}</span>
       </div>
       {progress && (

@@ -11,6 +11,7 @@ import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
 import { quote } from "./script"
+import { applyTheme, savedTheme, type Theme } from "./theme"
 import { TopBar, type ExportState } from "./TopBar"
 import { selectedRange, stem, type Board, type Clock, type LogEntry, type WordSelection } from "./types"
 
@@ -23,6 +24,7 @@ export function App() {
   const [clock, setClock] = useState<Clock>({ ms: 0, sourceMs: 0, playing: false, durationMs: 0 })
   const [project, setProject] = useState<{ name: string; displayDir: string } | null>(null)
   const [ai, setAi] = useState<AiStatus | null>(null)
+  const [theme, setTheme] = useState<Theme>(savedTheme)
   const [working, setWorking] = useState<{ boardId: string; step: string } | null>(null)
   const players = useRef(new Map<string, CutPlayer>())
   const known = useRef(new Set<string>())
@@ -330,6 +332,11 @@ export function App() {
         onOpen={onOpen}
         exportState={exportState}
         onExport={() => void exportBoard()}
+        theme={theme}
+        onTheme={(t) => {
+          applyTheme(t)
+          setTheme(t)
+        }}
       />
       <div className="flex min-h-0 flex-1">
         <Chat

@@ -9,7 +9,7 @@ const SMALL =
 export function Mark({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <path fill="var(--color-sulfur)" d={size >= 48 ? FULL : SMALL} />
+      <path fill="var(--color-mark)" d={size >= 48 ? FULL : SMALL} />
     </svg>
   )
 }

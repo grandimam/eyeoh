@@ -226,7 +226,7 @@ Rules:
 - **One project, two editors.** Your hands and the AI edit the same file, and
   history shows both.
 
-Look and feel: the Io theme, Instrument Sans with JetBrains Mono for time and
+Look and feel: two themes, Paper (light) and Io (dark), Instrument Sans with JetBrains Mono for time and
 data, and borders only between regions. See [brand.md](brand.md).
 
 **Built so far** (`src/ui/`): the top bar with Export; the chat, where you ask

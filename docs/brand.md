@@ -33,12 +33,16 @@ outside the palette, and don't use the five-band mark under 48 px.
 In a lockup the mark sits to the left, about 1.3 times the wordmark's font
 size tall, with a quarter of the font size between them.
 
-## Color: the Io theme
+## Color: Paper and Io
 
-eyeoh is dark: footage should be the brightest thing on screen. The colors
-are Io's own, basalt and sulfur, with lava for what was cut. They're the
-`@theme` tokens in `src/ui/index.css`, so Tailwind classes use the names below
-(`bg-panel`, `text-fg2`, `border-line`, `text-sulfur`).
+eyeoh has two themes, switched from the top bar and remembered: **Paper**,
+light (the default), and **Io**, dark, where footage is the brightest thing on
+screen. Both mark where you are in sulfur and what was cut in lava. The colors
+are the `@theme` tokens in `src/ui/index.css`, so Tailwind classes use the
+names below (`bg-panel`, `text-fg2`, `border-line`, `text-sulfur-ink`); Paper
+overrides them on `<html data-theme="paper">`.
+
+### Io (dark)
 
 | Token | Hex | Role |
 |---|---|---|
@@ -51,17 +55,43 @@ are Io's own, basalt and sulfur, with lava for what was cut. They're the
 | `fg` | `#F1E9DC` | Text |
 | `fg2` | `#B0A593` | Secondary text, what you wrote in the chat |
 | `fg3` | `#918674` | Labels, hints, timecode tenths (passes 4.5:1 on `panel`) |
-| `sulfur` | `#F2B33D` | Where you are; the mark; the primary button |
-| `sulfur-soft` | 15% sulfur | Selected tool, references to things on the canvas |
+| `sulfur` | `#F2B33D` | Where you are, as a fill or outline: the selected board, the playhead, the current word's underline |
+| `sulfur-ink` | `#F2B33D` | Where you are, as text |
+| `sulfur-soft` | 15% sulfur | Selected tool, selected words, references to things on the canvas |
+| `primary`, `on-primary` | `#F2B33D` on `#15120F` | The primary button |
+| `mark` | `#F2B33D` | The mark |
 | `lava` | `#E5532B` | What was cut or removed, and problems (passes 4.5:1 on `panel`) |
+
+### Paper (light)
+
+True neutral grays and black ink. Sulfur is too pale for text on white, so
+amber text uses a deep brown amber, and the primary button is black.
+
+| Token | Hex | Note |
+|---|---|---|
+| `chrome`, `panel` | `#FFFFFF` | |
+| `canvas` | `#EDEDEC` | |
+| `raised` | `#F2F2F1` | |
+| `line` | `#E3E3E1` | |
+| `boardline` | `#DADAD8` | |
+| `fg` | `#121212` | |
+| `fg2` | `#4F4F4F` | |
+| `fg3` | `#6B6B6B` | 5.3:1 on white, 4.5:1 on the canvas |
+| `sulfur` | `#E39B12` | Fills and outlines |
+| `sulfur-ink` | `#8A5300` | 6.3:1 on white |
+| `sulfur-soft` | `#FDF1D8` | |
+| `primary`, `on-primary` | `#121212` on `#FFFFFF` | |
+| `mark` | `#E09A1F` | As `mark-on-light.svg` |
+| `lava` | `#C2410C` | 5.2:1 on white |
+
+Captions are drawn over the video, so they keep sulfur for the spoken word in
+both themes.
 
 **Sulfur marks where you are:** the selected board, the playhead, the
 selected tool, the current word, the thing a message refers to. Primary
 actions use it too. **Lava marks what's gone:** cut words, removed parts,
 errors. Nothing else gets color.
 
-A light theme (Paper: true neutral grays, black ink, a deeper amber) is
-drawn but not built.
 
 ## Type
 

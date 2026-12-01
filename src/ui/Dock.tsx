@@ -72,7 +72,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
             disabled={!board.cut || words.length === 0}
             title={words.length === 0 ? "Captions need a transcript" : board.cut?.captions.enabled ? "Turn captions off" : "Turn captions on"}
             onClick={() => board.cut && onCaptions(!board.cut.captions.enabled)}
-            className={`ml-1.5 grid size-[30px] place-items-center rounded-md disabled:opacity-40 ${board.cut?.captions.enabled ? "bg-sulfur-soft text-sulfur" : "text-fg2 hover:text-fg"}`}
+            className={`ml-1.5 grid size-[30px] place-items-center rounded-md disabled:opacity-40 ${board.cut?.captions.enabled ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:text-fg"}`}
           >
             <Captions size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -130,7 +130,7 @@ function SelectionBar({ words, clips, source, selection, onEdit, onClear }: Sele
         {cut > 0 && kept > 0 && <span className="text-fg3"> · {cut} already cut</span>}
       </span>
       {kept > 0 ? (
-        <button type="button" onClick={() => onEdit("cut")} className={`${action} bg-sulfur-soft text-sulfur hover:brightness-125`}>
+        <button type="button" onClick={() => onEdit("cut")} className={`${action} bg-sulfur-soft text-sulfur-ink hover:brightness-125`}>
           cut ⌫
         </button>
       ) : (
@@ -266,7 +266,7 @@ function Script({ index, clips, source, clock, selection, onSelect, onSeek, onSe
               {at === null ? (
                 <span className="self-start pt-1 font-mono text-[11px] text-lava">cut</span>
               ) : (
-                <button type="button" onClick={() => onSeek(at)} aria-label={`Play from ${formatTimecode(at)[0]}`} className={`self-start pt-1 text-left font-mono text-[11px] ${pi === currentPara ? "text-sulfur" : "text-fg3 hover:text-fg2"}`}>
+                <button type="button" onClick={() => onSeek(at)} aria-label={`Play from ${formatTimecode(at)[0]}`} className={`self-start pt-1 text-left font-mono text-[11px] ${pi === currentPara ? "text-sulfur-ink" : "text-fg3 hover:text-fg2"}`}>
                   {formatTimecode(at)[0]}
                 </button>
               )}

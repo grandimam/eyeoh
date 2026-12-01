@@ -46,7 +46,7 @@ export function Chat({ log, selection, canAsk, footer, working, onAsk, onStop, o
         <div ref={end} />
       </div>
       <div className="flex flex-none flex-col gap-2.5 border-t border-line px-[18px] pt-3.5 pb-4">
-        {selection && <span className="max-w-full self-start truncate rounded bg-sulfur-soft px-1.5 py-0.5 font-mono text-[11px] text-sulfur">{selection}</span>}
+        {selection && <span className="max-w-full self-start truncate rounded bg-sulfur-soft px-1.5 py-0.5 font-mono text-[11px] text-sulfur-ink">{selection}</span>}
         <label htmlFor="ask" className="sr-only">
           Ask eyeoh for a change
         </label>
@@ -74,7 +74,7 @@ export function Chat({ log, selection, canAsk, footer, working, onAsk, onStop, o
               <Square size={11} fill="currentColor" strokeWidth={0} aria-hidden="true" />
             </button>
           ) : (
-            <button type="button" onClick={send} disabled={!canAsk || !draft.trim()} aria-label="Send" className="ml-auto grid size-7 flex-none place-items-center rounded-md bg-sulfur text-panel hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3">
+            <button type="button" onClick={send} disabled={!canAsk || !draft.trim()} aria-label="Send" className="ml-auto grid size-7 flex-none place-items-center rounded-md bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3">
               <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
             </button>
           )}

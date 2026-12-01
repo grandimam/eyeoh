@@ -1,7 +1,10 @@
 @import "tailwindcss";
 
-/* The Io theme: basalt grounds, cream text, sulfur for where you are, lava
-   for what was cut. Tokens and rules: docs/brand.md. */
+/* Two themes. Io, dark: basalt grounds and cream text, so footage is the
+   brightest thing on screen. Paper, light: white panels, true neutral grays,
+   black ink. Both mark where you are in amber (sulfur) and what was cut in
+   red (lava). Tokens and rules: docs/brand.md. Io's values are the defaults;
+   Paper overrides them on <html data-theme="paper">. */
 @theme {
   --color-chrome: #100e0c;
   --color-panel: #15120f;
@@ -12,8 +15,12 @@
   --color-fg: #f1e9dc;
   --color-fg2: #b0a593;
   --color-fg3: #918674;
-  --color-sulfur: #f2b33d;
+  --color-sulfur: #f2b33d; /* fills and outlines: the playhead, the selected board */
+  --color-sulfur-ink: #f2b33d; /* amber text */
   --color-sulfur-soft: rgb(242 179 61 / 0.15);
+  --color-primary: #f2b33d; /* the primary button */
+  --color-on-primary: #15120f;
+  --color-mark: #f2b33d;
   --color-lava: #e5532b;
 
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
@@ -23,6 +30,26 @@
 
 :root {
   color-scheme: dark;
+}
+
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --color-chrome: #ffffff;
+  --color-panel: #ffffff;
+  --color-canvas: #ededec;
+  --color-raised: #f2f2f1;
+  --color-line: #e3e3e1;
+  --color-boardline: #dadad8;
+  --color-fg: #121212;
+  --color-fg2: #4f4f4f;
+  --color-fg3: #6b6b6b; /* 5.3:1 on white, 4.5:1 on the canvas */
+  --color-sulfur: #e39b12;
+  --color-sulfur-ink: #8a5300; /* sulfur is too pale for text on white */
+  --color-sulfur-soft: #fdf1d8;
+  --color-primary: #121212;
+  --color-on-primary: #ffffff;
+  --color-mark: #e09a1f;
+  --color-lava: #c2410c; /* 5.2:1 on white */
 }
 
 html,
