@@ -289,10 +289,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
         else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
-        // A suggestion at the selection: pick a title, click Bigger.
+        // Asked about a picked layer: pick a title, ask for it bigger.
         const g = await page<{ before: number; after: number }>(AI_CHIP_CHECK)
-        if (!(g.after > g.before)) problems.push(`clicking Bigger on a picked title left it at ${g.after}px (was ${g.before}px)`)
-        else done.push(`picked a title and clicked the Bigger suggestion: ${g.before}px → ${g.after}px`)
+        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px)`)
+        else done.push(`picked a title and asked for it bigger: ${g.before}px → ${g.after}px`)
       }
     }
 
@@ -387,15 +387,16 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // The canvas: a board moves where it's dragged, as one step to undo; two
     // fingers pan, a pinch zooms, a double-click goes inside, esc comes out.
     if (problems.length === 0) {
-      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean; designChips: string[]; atBottom: boolean; freeChips: string[]; canAsk: boolean }>(CANVAS_CHECK)
+      const c = await page<{ id: string; moved: number; undone: number; panned: number; zoomed: boolean; inside: boolean; out: boolean; designChips: string[]; atBottom: boolean; freeChips: string[]; canAsk: boolean; pill: boolean; chooser: boolean }>(CANVAS_CHECK)
       if (Math.abs(c.moved - 120) > 2) problems.push(`dragging a board by its name moved it ${c.moved} px, not 120`)
       else if (Math.abs(c.undone) > 2) problems.push(`undoing the move left the board ${c.undone} px off`)
       else if (Math.abs(c.panned + 50) > 2) problems.push(`two fingers panned the canvas ${c.panned} px, not −50`)
       else if (!c.zoomed) problems.push("a pinch didn't zoom the canvas")
       else if (!c.inside || !c.out) problems.push(`a double-click ${c.inside ? "" : "didn't go "}inside the design${c.out ? "" : ", and esc didn't come out"}`)
-      else if ((c.canAsk && !c.designChips.includes("3 variations")) || (!c.canAsk && c.designChips.length > 0)) problems.push(`the ask bar didn't offer what it could do with the selected design (${c.designChips.join(", ")})`)
-      else if (!c.atBottom || (c.canAsk && !c.freeChips.includes("Launch post"))) problems.push(`with nothing selected the ask bar moved or didn't offer to make something (${c.freeChips.join(", ")})`)
-      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar stayed put, its suggestions following the selection")
+      else if (c.designChips.length > 0 || c.freeChips.length > 0 || c.pill) problems.push(`the ask bar isn't clean: suggestions (${[...c.designChips, ...c.freeChips].join(", ")})${c.pill ? " and a selection pill" : ""}`)
+      else if (!c.atBottom) problems.push("the ask bar moved")
+      else if (!c.chooser) problems.push("clicking the project's name in the ask bar didn't offer the projects, ticked, with Open a folder")
+      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar stayed clean and put, and its project name opens the projects")
     }
 
     // 11. Pages and chats.
@@ -409,10 +410,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!pc.back) problems.push("removing the page didn't bring its design back to the first page")
       if (!pc.undone) problems.push("⌘Z didn't bring the removed page back with its design")
       if (!saved?.project.pages.some((p) => p.name === "Covers")) problems.push(`project.json's pages are ${JSON.stringify(saved?.project.pages)}`)
-      if (!pc.freshChat) problems.push("the ask bar didn't unfold into the chat when focused")
+      if (!pc.freshChat) problems.push("the ask bar opened a chat on a click in the box, or a chat picked from the history didn't show")
       if (!pc.oldLog) problems.push("esc didn't fold the chat away")
       if (pc.chatsAfterDelete !== 1) problems.push(`the chat history lists ${pc.chatsAfterDelete} chats, not 1`)
-      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar unfolds and folds")
+      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar stays one line when clicked into, and a chat from its history shows and folds")
     }
 
     // 12. Opening an image makes a design board of it, at its size: the way a
@@ -968,10 +969,12 @@ const PAGES_CHECK = `
   (await open()).querySelector("button[role=menuitem]:not([data-move-to])").click();
   await until(() => pageName() !== first, 3000, "New page didn't switch pages");
   await sleep(200);
-  // An empty page offers a start: a design of a standard size, or a file.
-  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-empty] [data-new-design=post]");
-  document.querySelector("[data-empty] [data-new-design=post]").click();
-  await until(() => document.querySelector("[data-design]"), 3000, "the empty page's Post didn't make a design");
+  // An empty page says how to start, with no design sizes on it; a design
+  // comes from the New board menu.
+  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-empty]") && !document.querySelector("[data-empty] [data-new-design]");
+  document.querySelector("button[aria-label='New board']").click();
+  (await until(() => document.querySelector("[role=menu] [data-size=post]"), 3000, "the New board menu didn't open")).click();
+  await until(() => document.querySelector("[data-design]"), 3000, "New board's Post didn't make a design");
   (await open()).querySelector("[data-page=p1]").click();
   await until(() => pageName() === first, 3000, "couldn't switch back");
   await sleep(200);
@@ -1005,8 +1008,8 @@ const PAGES_CHECK = `
   const pagesNow = [...(await open()).querySelectorAll("[data-page]")].map((x) => x.textContent);
   const undone = pagesNow.some((t) => t.includes("Covers")) && !document.querySelector("[data-inspector]"); // and the cover, gone back to its page, isn't still selected
   key("Escape");
-  // The ask bar: one line, unfolding into the chat when it's focused, and
-  // folding away on esc. Its history lists the chats.
+  // The ask bar: one line that stays one line when it's clicked into; a
+  // chat picked from its history shows, and esc folds it away.
   const anyDesign = document.querySelector("[data-design] [role=button]");
   if (anyDesign) { anyDesign.click(); await sleep(150); }
   const box = document.querySelector("#ask");
@@ -1017,13 +1020,15 @@ const PAGES_CHECK = `
   box.focus(); box.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
   await sleep(150);
   const unfolded = !!document.querySelector("[data-thread]");
+  document.querySelector("button[aria-label='Chat history']").click();
+  const chatsMenu = await until(() => document.querySelector("[role=menu][aria-label=Chats]"), 2000, "no chats menu");
+  const chatsAfterDelete = chatsMenu.querySelectorAll("[data-chat]").length;
+  chatsMenu.querySelector("[data-chat]").click();
+  const picked = !!(await until(() => document.querySelector("[data-thread]"), 2000, "").catch(() => null));
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await sleep(150);
   const foldedAgain = !document.querySelector("[data-thread]");
-  document.querySelector("button[aria-label='Chat history']").click();
-  const chatsAfterDelete = (await until(() => document.querySelector("[role=menu][aria-label=Chats]"), 2000, "no chats menu")).querySelectorAll("[data-chat]").length;
-  document.querySelector("button[aria-label='Chat history']").click();
-  const freshChat = folded && unfolded, oldLog = foldedAgain;
+  const freshChat = folded && !unfolded && picked, oldLog = foldedAgain;
   return { first, emptyPage, moved, renamed, back, undone, freshChat, oldLog, chatsAfterDelete };
 `
 
@@ -1091,11 +1096,18 @@ const CANVAS_CHECK = `
   const bottom0 = fixed();
   const chips = () => [...document.querySelectorAll("[data-suggestion]")].map((b) => b.dataset.suggestion);
   const designChips = chips();
-  const canAsk = !document.querySelector("#ask").disabled; // no AI set up: no suggestions to offer
+  const pill = !!document.querySelector("[data-askbar] .bg-sulfur-soft");
+  const canAsk = !document.querySelector("#ask").disabled;
   key("Escape"); await sleep(150);
   const atBottom = fixed() === bottom0;
   const freeChips = chips();
-  return { id, moved, undone, panned, zoomed, inside, out, designChips, atBottom, freeChips, canAsk };
+  // The project's name opens the projects: this one ticked, and a way to
+  // open another.
+  document.querySelector("[data-project]").click(); await sleep(150);
+  const menu = document.querySelector("[role=menu][aria-label=Projects]");
+  const chooser = !!menu && [...menu.querySelectorAll("button")].some((b) => b.textContent.includes("Open a folder")) && !!menu.querySelector("[data-project-item] svg.text-sulfur-ink");
+  document.querySelector("[data-project]").click(); await sleep(100);
+  return { id, moved, undone, panned, zoomed, inside, out, designChips, atBottom, freeChips, canAsk, pill, chooser };
 `
 
 // The agent remembers, and asks: with the video selected, tell it the
@@ -1130,7 +1142,7 @@ const AI_AGENT_CHECK = `
   return { question, options, captions };
 `
 
-// Inside a design, pick its title and click the Bigger suggestion.
+// Inside a design, pick its title and ask for it bigger.
 const AI_CHIP_CHECK = `
   key("Escape"); key("Escape"); key("Escape"); await sleep(150);
   const card = [...document.querySelectorAll("[data-design]")].find((d) => d.querySelector("iframe").contentDocument?.querySelector("h1"));
@@ -1144,8 +1156,11 @@ const AI_CHIP_CHECK = `
   if (!layer) throw new Error("the title isn't in the layers list");
   layer.click(); await sleep(200);
   const before = size();
-  const chip = await until(() => document.querySelector("[data-suggestion=Bigger]"), 3000, "no Bigger suggestion for a picked title");
-  chip.click();
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "Make this text bigger and bolder."); box.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(50);
+  document.querySelector("button[aria-label=Send]").click();
   await until(() => document.querySelector("[data-working]"), 3000, "the AI didn't start");
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);

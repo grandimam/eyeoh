@@ -358,7 +358,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
         {!project ? (
           <Welcome onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
         ) : items.length === 0 ? (
-          <Empty onOpen={onOpen} onNewDesign={onNewDesign} />
+          <Empty onOpen={onOpen} />
         ) : (
           (
             <div data-world className="absolute top-0 left-0" style={{ transform: `translate(${shownView.x}px, ${shownView.y}px)` }}>
@@ -597,9 +597,9 @@ function Welcome({ onOpen, onNewProject, recent, onOpenRecent }: { onOpen?: () =
   )
 }
 
-// Empty: a page with nothing on it yet. Start with anything: a design of a
-// standard size, a video or an image, a file dropped here, or a request.
-function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (size: DesignSize) => void }) {
+// Empty: a page with nothing on it yet: bring something from the folder, or
+// ask eyeoh.
+function Empty({ onOpen }: { onOpen?: () => void }) {
   if (!onOpen) {
     return (
       <div className="grid h-full place-items-center">
@@ -609,28 +609,9 @@ function Empty({ onOpen, onNewDesign }: { onOpen?: () => void; onNewDesign?: (si
   }
   return (
     <div data-empty className="grid h-full place-items-center pb-16">
-      <div className="flex flex-col items-center gap-7">
-        <Mark size={48} />
-        {onNewDesign && (
-          <div role="group" aria-label="New design" className="flex items-end gap-3">
-            {(Object.keys(DESIGN_SIZES) as DesignSize[]).map((size) => {
-              const s = DESIGN_SIZES[size]
-              const k = 64 / Math.max(s.width, s.height)
-              return (
-                <button key={size} type="button" data-new-design={size} onClick={() => onNewDesign(size)} className="group flex w-[104px] flex-col items-center gap-2 rounded-lg p-2.5 hover:bg-panel">
-                  <span className="grid h-16 place-items-center">
-                    <span className="block rounded-[3px] border border-boardline bg-panel group-hover:border-sulfur" style={{ width: Math.round(s.width * k), height: Math.round(s.height * k) }} />
-                  </span>
-                  <span className="text-[12px] text-fg">{SIZE_LABELS[size]}</span>
-                  <span className="-mt-1.5 text-[10px] text-fg3">
-                    {s.width}×{s.height}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-        <p className="max-w-[360px] text-center text-[12px] leading-[1.5] text-fg2">Drag a file here from Files (⌘B), start a design of a standard size, or ask eyeoh below. Put files in the project folder with Finder, or drop them on the window.</p>
+      <div className="flex flex-col items-center gap-5">
+        <Mark size={44} />
+        <p className="max-w-[340px] text-center text-[12px] leading-[1.55] text-fg2">Drag a file here from Files (⌘B), or ask eyeoh below. Put files in the project folder with Finder, or drop them on the window.</p>
       </div>
     </div>
   )

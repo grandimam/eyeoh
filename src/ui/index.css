@@ -111,9 +111,18 @@ pre {
   letter-spacing: -0.02em;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-sulfur);
-  outline-offset: 2px;
+/* The focus ring, for the keyboard: in the base layer, so a control's own
+   style (no outline, a ring) wins; never on a box you type in. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-sulfur);
+    outline-offset: 2px;
+  }
+  textarea:focus-visible,
+  input:focus-visible,
+  [contenteditable]:focus-visible {
+    outline: none;
+  }
 }
 
 /* The window has no title bar on macOS: .drag strips move it. Anything

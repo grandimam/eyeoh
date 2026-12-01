@@ -21,7 +21,7 @@ import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
-import { placeholderFor, suggestionsFor, type SelectionKind } from "./suggestions"
+import { placeholderFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
@@ -53,8 +53,6 @@ export function App() {
   // The agent's task as it goes: its plan, what it's done, a question it's
   // waiting on.
   const [run, setRun] = useState<AgentRun>({ plan: [], steps: [], question: null })
-  // Whether EYEOH.md says anything yet: if not, eyeoh offers to set it up.
-  const [notesEmpty, setNotesEmpty] = useState(true)
   const [designs, setDesigns] = useState<DesignBoard[]>([])
   const [designExport, setDesignExport] = useState<{ id: string; at: number } | null>(null)
   const [tool, setTool] = useState<Tool>("select")
@@ -342,14 +340,6 @@ export function App() {
     },
     [bridge, working, pages, applied, showPage, note],
   )
-
-  useEffect(() => {
-    if (!bridge || working) return
-    void bridge
-      .projectNotes()
-      .then((n) => setNotesEmpty(n.empty))
-      .catch(() => {})
-  }, [bridge, project, working])
 
   // Back to the window: the folder may have changed while eyeoh was away.
   useEffect(() => {
@@ -851,11 +841,6 @@ export function App() {
   const pickedEl = selDesign && inside && designElement ? byPath(parseBody(selDesign.html), designElement) : null
   const selectionKind: SelectionKind = pickedEl ? kindOf(pickedEl) : selDesign ? "design" : sel?.cut ? (selection ? "words" : "video") : "none"
 
-  // What's already true of a selected video, so it isn't offered again.
-  const alreadyDone: string[] = []
-  if (sel?.cut?.captions.enabled) alreadyDone.push("Add captions")
-  if (sel?.cut && sel.sourceId && firstPasses[sel.id]?.some((i) => (i.id === "pauses" || i.id === "fillers") && inEffect(i, sel.cut!, sel.sourceId!))) alreadyDone.push("Cut pauses and fillers")
-
   let exportState: ExportState = { why: "select a board to export it" }
   if (selDesign) {
     const presets = (Object.keys(DESIGN_EXPORTS) as DesignExport[]).map((id) => ({ id, label: DESIGN_EXPORTS[id].label, detail: `${selDesign.width * DESIGN_EXPORTS[id].ratio}×${selDesign.height * DESIGN_EXPORTS[id].ratio}` }))
@@ -964,15 +949,17 @@ export function App() {
             onChat={setChat}
             onNewChat={newChat}
             onRemoveChat={removeChat}
-            suggestions={suggestionsFor(selectionKind, boards.some((b) => b.index), alreadyDone, notesEmpty)}
             run={working ? run : null}
             onAnswer={(id, answer) => {
               say({ who: "you", text: answer })
               void bridge?.answerAgent(id, answer)
             }}
-            project={project?.dir ? { name: project.name, path: project.displayDir } : null}
+            project={project?.dir ? { name: project.name, path: project.displayDir, dir: project.dir } : null}
+            recent={recent}
+            onOpenRecent={bridge ? (dir) => void bridge.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true })) : undefined}
+            onOpenFolder={onOpen}
+            onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             files={files.map((f) => f.path)}
-            selection={selDesign ? `${selDesign.name} · ${selDesign.width}×${selDesign.height}` : chip(sel, selection, clock.ms)}
             canAsk={!!ai?.ready && !working}
             placeholder={placeholderFor(selectionKind)}
             status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
@@ -1038,17 +1025,6 @@ function freshChat(): ChatSession {
 function titleFrom(text: string): string {
   const t = text.replace(/\s+/g, " ").trim().replace(/\.$/, "")
   return t.length > 40 ? `${t.slice(0, 40)}…` : t || NEW_CHAT
-}
-
-// chip says what travels with a request: the selected words, or the board
-// and the playhead.
-function chip(sel: Board | null, selection: WordSelection | null, ms: number): string | null {
-  if (!sel) return null
-  if (selection && sel.index) {
-    const [from, to] = selectedRange(selection)
-    return `“${quote(sel.index.words.slice(from, to + 1), 6)}”`
-  }
-  return `${stem(sel.video.name)} @ ${formatTimecode(ms)[0]}`
 }
 
 // videoIn is the video board an edit result changed, if any.

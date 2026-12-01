@@ -1,7 +1,6 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Minus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { AgentQuestion, PlanItem } from "../shared/ipc"
-import type { Suggestion } from "./suggestions"
 import type { LogEntry } from "./types"
 
 // A chat: one conversation with the AI, as in Claude.
@@ -18,10 +17,12 @@ interface Props {
   onChat: (id: string) => void
   onNewChat: () => void
   onRemoveChat: (id: string) => void
-  project: { name: string; path: string } | null // the folder it works in, as an identifier
+  project: { name: string; path: string; dir: string } | null // the folder it works in, as an identifier
+  recent: Array<{ dir: string; name: string; displayDir: string }> // to switch to
+  onOpenRecent?: (dir: string) => void
+  onOpenFolder?: () => void
+  onNewProject?: () => void
   files: string[] // the folder's files, for @mentions
-  selection: string | null // what travels with a request, shown at the bottom
-  suggestions: Suggestion[]
   canAsk: boolean
   placeholder: string
   status: string // the model, or why it can't be asked
@@ -32,15 +33,18 @@ interface Props {
   onStop: () => void
 }
 
-// AskBar: the AI, always in one place at the bottom of the canvas. It knows
-// what's selected, and offers what it could do with that, one click each.
-// ⌘K or / focuses it. The open chat unfolds above it while you ask and the
+// AskBar: the AI, always in one place at the bottom of the canvas, and
+// nothing but the box: the chats, the project it works in, what you type.
+// It knows what's selected. ⌘K or / focuses it. The chat shows only when
+// there's something to show: a request and its answer, or a chat picked
+// from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, files, selection, suggestions, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, files, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [projects, setProjects] = useState(false) // the project chooser
   // @mentions: the file names that match what's typed after an @.
   const [mention, setMention] = useState<{ query: string; at: number; pick: number } | null>(null)
   const root = useRef<HTMLDivElement | null>(null)
@@ -65,6 +69,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
     const down = (e: MouseEvent) => {
       if (root.current?.contains(e.target as Node)) return
       setMenu(false)
+      setProjects(false)
       if (!working) setOpen(false)
     }
     const key = (e: KeyboardEvent) => {
@@ -165,7 +170,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 </button>
               </div>
               <div role="log" className="flex min-h-[56px] flex-col gap-3.5 overflow-y-auto px-3.5 py-3">
-                {log.length === 0 && !working && <p className="text-[12px] text-fg3">{canAsk ? "Ask for a change to what's selected, or for something new." : status}</p>}
+                {log.length === 0 && !working && <p className="text-[12px] text-fg3">Nothing in this chat yet.</p>}
                 {log.map((e) => (
                   <div key={e.id} data-entry={e.who} className={e.who === "you" ? "max-w-[85%] self-end rounded-lg bg-raised px-3 py-1.5" : ""}>
                     <p className={`text-[13px] whitespace-pre-wrap ${e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
@@ -225,6 +230,43 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           )}
         </div>
       )}
+      {projects && (
+        <div role="menu" aria-label="Projects" className={`absolute bottom-[calc(100%+8px)] left-0 z-10 flex w-[300px] flex-col p-1 ${card}`}>
+          {recent.map((p) => (
+            <button
+              key={p.dir}
+              type="button"
+              role="menuitem"
+              data-project-item={p.dir}
+              onClick={() => {
+                setProjects(false)
+                if (p.dir !== project?.dir) onOpenRecent?.(p.dir)
+              }}
+              className="flex h-9 items-center gap-2 rounded-md px-2 text-left hover:bg-raised"
+            >
+              <Check size={12} strokeWidth={2.25} aria-hidden="true" className={`flex-none ${p.dir === project?.dir ? "text-sulfur-ink" : "invisible"}`} />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[12px] text-fg">{p.name}</span>
+                <span className="truncate text-[10.5px] text-fg3">{p.displayDir}</span>
+              </span>
+            </button>
+          ))}
+          <div className={recent.length > 0 ? "mt-1 border-t border-line pt-1" : ""}>
+            {onOpenFolder && (
+              <button type="button" role="menuitem" onClick={() => (setProjects(false), onOpenFolder())} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+                <Folder size={13} strokeWidth={1.75} aria-hidden="true" />
+                Open a folder…
+              </button>
+            )}
+            {onNewProject && (
+              <button type="button" role="menuitem" onClick={() => (setProjects(false), onNewProject())} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+                <SquarePen size={13} strokeWidth={1.75} aria-hidden="true" />
+                New project…
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {mention && matches.length > 0 && (
         <div role="listbox" aria-label="Files" className={`absolute right-0 bottom-[calc(100%+8px)] left-0 z-10 flex max-h-[260px] flex-col overflow-y-auto p-1 ${card}`}>
           {matches.map((f, i) => (
@@ -252,12 +294,10 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             <History size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
           {project && (
-            <span data-project title={project.path} className="mb-1.5 flex max-w-[160px] flex-none items-center gap-1 truncate px-1 py-0.5 text-[11px] text-fg3">
-              <Folder size={11} strokeWidth={1.75} aria-hidden="true" className="flex-none" />
-              <span className="truncate">{project.name}</span>
-            </span>
+            <button type="button" data-project aria-haspopup="menu" aria-expanded={projects} title={`${project.path} · click for another project`} onClick={() => (setProjects((p) => !p), setMenu(false))} className="mb-1 h-6 max-w-[160px] flex-none truncate rounded-md px-1.5 text-[11.5px] text-fg3 hover:bg-raised hover:text-fg2">
+              {project.name}
+            </button>
           )}
-          {selection && <span className="mb-1.5 max-w-[180px] flex-none truncate rounded bg-sulfur-soft px-1.5 py-0.5 text-[11px] text-sulfur-ink">{selection}</span>}
           <label htmlFor="ask" className="sr-only">
             Ask eyeoh
           </label>
@@ -267,7 +307,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             rows={1}
             value={draft}
             disabled={!canAsk && !question}
-            onFocus={() => setOpen(true)}
             onChange={(e) => {
               setDraft(e.target.value)
               watchMention(e.target.value, e.target.selectionStart ?? e.target.value.length)
@@ -327,16 +366,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             </button>
           )}
         </div>
-        {suggestions.length > 0 && !working && canAsk && !draft.trim() && (
-          <div role="group" aria-label="Suggestions" className="flex flex-wrap gap-1 px-2 pb-2">
-            {suggestions.map((s) => (
-              <button key={s.label} type="button" data-suggestion={s.label} title={s.request} onClick={() => ask(s.request)} className="flex h-6 items-center gap-1 rounded-full bg-raised px-2.5 text-[11.5px] text-fg2 hover:bg-sulfur-soft hover:text-sulfur-ink">
-                <Sparkles size={11} strokeWidth={1.75} aria-hidden="true" className="text-sulfur-ink" />
-                {s.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   )
