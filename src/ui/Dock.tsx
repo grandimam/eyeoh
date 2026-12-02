@@ -6,6 +6,8 @@ import type { Clip } from "../shared/project"
 import type { FirstPassItem } from "../shared/first-pass"
 import { FirstPassStrip } from "./FirstPass"
 import { SoundButton, type SoundChange } from "./SoundPanel"
+import { LayerChips } from "./LayerChips"
+import type { LayerOp } from "../shared/ipc"
 import { formatBytes, formatTimecode } from "./format"
 import { indexAt, paragraphs } from "./script"
 import { selectedRange, type Board, type Clock, type WordSelection } from "./types"
@@ -24,6 +26,8 @@ interface DockProps {
   onSeek: (boardMs: number) => void
   onSeekSource: (sourceMs: number) => void
   onSound?: (change: SoundChange) => void // volume, music, fades
+  onLayer?: (op: LayerOp) => void // what's drawn over it, by hand
+  images: Array<{ path: string; url: string }>
   audioFiles: string[]
   // What eyeoh did to this recording on its own, until dismissed.
   pass?: { items: FirstPassItem[]; onToggle: (item: FirstPassItem) => void; onDismiss: () => void }
@@ -31,7 +35,7 @@ interface DockProps {
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onFraming, onRemoveZoom, onToggle, onSeek, onSeekSource, pass, onSound, audioFiles }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onFraming, onRemoveZoom, onToggle, onSeek, onSeekSource, pass, onSound, audioFiles, onLayer, images }: DockProps) {
   const [time, tenths] = formatTimecode(clock.ms)
   const info = board.info
   const index = board.index
@@ -133,6 +137,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
                 ))}
               </div>
             )}
+            {cut && onLayer && <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} />}
             <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
           </>
         ) : (

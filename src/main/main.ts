@@ -10,9 +10,9 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { DEFAULT_BRAND, parseBrand } from "../shared/components"
+import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
-import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
+import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -785,6 +785,53 @@ function start() {
     const board = projects.board(boardId)
     if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
     return projects.apply([{ id: boardId, after: null }], `remove ${board.name}`)
+  })
+
+  // A video's layers, by hand: a component added at a moment, its fields,
+  // its timing, or a layer removed.
+  ipcMain.handle(IPC.editLayer, (e, boardId: unknown, raw: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || !projects || !raw || typeof raw !== "object") throw new Error("this needs a board and a change")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    const op = raw as LayerOp
+    const b = projects.videoBoard(boardId)
+    const brand = brandOf(projects.readNotes())
+    const frame = { width: b.output.width, height: b.output.height }
+    const total = boardDurationMs(b)
+    const layer = (id: string) => {
+      const l = b.layers.find((x) => x.id === id)
+      if (!l) throw new Error("that layer is gone")
+      return l
+    }
+    if (op.op === "add") {
+      const k = componentKind(String(op.kind))
+      if (!k) throw new Error("there's no such component")
+      const ids = new Set(b.layers.map((l) => l.id))
+      let n = b.layers.length + 1
+      while (ids.has(`l${n}`)) n++
+      const at = Math.max(0, Math.min(Math.round(Number(op.atMs) || 0), Math.max(0, total - 500)))
+      const durationMs = k.kind === "logo" ? Math.max(500, total - at) : k.kind === "end-screen" ? Math.max(500, Math.min(5000, total - at)) : Math.max(500, Math.min(4000, total - at))
+      const html = componentMarkup(k, newComponentId(b.layers.map((l) => l.html).join("")), cleanProps(k, {}, brand), brand, frame, k.place(frame.width, frame.height))
+      return projects.commit(boardId, { ...b, layers: [...b.layers, { id: `l${n}`, atMs: at, durationMs, html, css: "" }] }, `add ${k.label.toLowerCase()}`)
+    }
+    if (op.op === "props") {
+      const l = layer(String(op.layerId))
+      const comp = findComponents(l.html)[0]
+      if (!comp) throw new Error("that layer isn't a component")
+      const html = updateComponent(l.html, comp.id, (op.props ?? {}) as Record<string, string | number>, brand, frame)
+      return projects.commit(boardId, { ...b, layers: b.layers.map((x) => (x.id === l.id ? { ...x, html } : x)) }, "change a layer")
+    }
+    if (op.op === "time") {
+      const l = layer(String(op.layerId))
+      const atMs = Math.max(0, Math.round(Number(op.atMs) || 0))
+      const durationMs = Math.max(200, Math.round(Number(op.durationMs) || 0))
+      return projects.commit(boardId, { ...b, layers: b.layers.map((x) => (x.id === l.id ? { ...x, atMs, durationMs } : x)) }, "time a layer")
+    }
+    if (op.op === "remove") {
+      const l = layer(String(op.layerId))
+      return projects.commit(boardId, { ...b, layers: b.layers.filter((x) => x.id !== l.id) }, "remove a layer")
+    }
+    throw new Error("there's no such change")
   })
 
   // Keep one of a task's options: the others go, as one step.

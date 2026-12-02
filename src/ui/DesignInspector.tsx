@@ -4,6 +4,7 @@ import { DESIGN_FONTS } from "../shared/fonts"
 import { DESIGN_SIZES, type DesignBoard } from "../shared/project"
 import { byPath, firstFamily, kindOf, KIND_NAMES, label, parseBody, toHex, type StyleProp } from "./design-dom"
 import { componentKind, type Props as ComponentProps } from "../shared/components"
+import { ComponentForm } from "./ComponentForm"
 import type { DesignEditor, Edge } from "./DesignSurface"
 
 interface Props {
@@ -268,47 +269,12 @@ function BoardSettings({ design, editor, onChange }: { design: DesignBoard; edit
   )
 }
 
-// ComponentFields: a component's fields, to change by hand what the AI fills
-// in: text, colours, numbers, choices, and pictures from the folder. Each
-// change re-renders it where it is, one step to undo.
+// ComponentFields: a selected component's fields, in the inspector.
 function ComponentFields({ path, editor, comp, images }: { path: string; editor: DesignEditor; comp: { id: string; kind: string; props: ComponentProps }; images: Array<{ path: string; url: string }> }) {
   const k = componentKind(comp.kind)
-  if (!k) return <p className="p-4 text-[11px] text-fg3">an unknown component</p>
-  const set = (key: string, value: string | number) => editor.updateComponent(path, { [key]: value })
   return (
-    <Section title={k.label}>
-      {k.fields.map((f) => {
-        const v = comp.props[f.key]
-        return (
-          <Field key={f.key} label={f.label}>
-            {f.type === "text" || f.type === "longtext" ? (
-              <input aria-label={f.label} data-field={f.key} defaultValue={String(v ?? "")} onBlur={(e) => e.target.value !== String(v ?? "") && set(f.key, e.target.value)} onKeyDown={enter} className={input} />
-            ) : f.type === "color" ? (
-              <Swatch label={f.label} value={String(v || "#000000")} onChange={(x) => set(f.key, x)} />
-            ) : f.type === "number" ? (
-              <input aria-label={f.label} data-field={f.key} type="number" min={f.min} max={f.max} step={f.step ?? 1} defaultValue={Number(v ?? 0)} onBlur={(e) => Number(e.target.value) !== Number(v) && set(f.key, Number(e.target.value))} onKeyDown={enter} className={`${input} !w-[72px] flex-none`} />
-            ) : f.type === "choice" ? (
-              <select aria-label={f.label} data-field={f.key} value={String(v ?? f.choices?.[0] ?? "")} onChange={(e) => set(f.key, e.target.value)} className={select}>
-                {(f.choices ?? []).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select aria-label={f.label} data-field={f.key} value={String(v ?? "")} onChange={(e) => set(f.key, e.target.value)} className={select}>
-                <option value="">None</option>
-                {v && !images.some((i) => i.url === v) && <option value={String(v)}>(current)</option>}
-                {images.map((i) => (
-                  <option key={i.url} value={i.url}>
-                    {i.path}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        )
-      })}
+    <Section title={k?.label ?? "Component"}>
+      <ComponentForm kind={comp.kind} props={comp.props} images={images} onChange={(key, value) => editor.updateComponent(path, { [key]: value })} />
     </Section>
   )
 }

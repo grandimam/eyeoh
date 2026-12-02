@@ -54,7 +54,9 @@ re-rendered by its id without a parser (the tag never nests in itself). On
 the canvas a component is one piece: a click selects it whole, its insides
 aren't layers, the layers list names it ("Thumbnail: Ship faster"), and the
 inspector shows its fields (pictures chosen from the folder). Insert (the
-tool rail) adds one to the selected design; an image dropped on a design
+tool rail) adds one to the selected design, or over the selected video at
+the playhead as a layer; a video's dock lists its layers, and a click opens
+one: its fields, when it shows and for how long, or remove it; an image dropped on a design
 becomes an image component. The AI adds them with `add_component` (on a
 design, or over a video as a layer) and changes them with
 `update_component`; it writes HTML itself only for what no component

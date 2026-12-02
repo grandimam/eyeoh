@@ -2,7 +2,7 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { AgentQuestion, AiStatus, AssetEntry, EditResult, PlanItem } from "../shared/ipc"
+import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem } from "../shared/ipc"
 
 // AgentRun: the agent's task as it goes.
 interface AgentRun {
@@ -401,16 +401,30 @@ export function App() {
     [boards, bridge, applied, note],
   )
 
+  // editLayer changes the selected video's layers by hand: one step each.
+  const editLayer = useCallback(
+    async (op: LayerOp) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        applied(await bridge.editLayer(sel.cut.id, op))
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't change the layer.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
+  )
+
   // Insert: a component into the selected design (going inside it first,
-  // so its editor is there).
+  // so its editor is there), or over the selected video at the playhead.
   const insertComponent = useCallback(
     (kind: string) => {
+      if (sel?.cut && !selDesign) return void editLayer({ op: "add", kind, atMs: clock.ms })
       if (!selDesign) return
       if (inside && designEditor.current) return designEditor.current.insertComponent(kind)
       pendingInsert.current = kind
       setInside(true)
     },
-    [selDesign, inside],
+    [selDesign, inside, sel, editLayer, clock.ms],
   )
   useEffect(() => {
     if (editor && pendingInsert.current) {
@@ -1013,7 +1027,7 @@ export function App() {
             onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}
             onDropAsset={(asset, at) => void useAsset(asset, at)}
             brand={brand}
-            onInsert={selDesign ? insertComponent : undefined}
+            onInsert={selDesign || sel?.cut ? insertComponent : undefined}
             options={Object.fromEntries(
               optionGroups
                 .map((g) => g.filter((id) => designs.some((d) => d.id === id)))
@@ -1101,6 +1115,8 @@ export function App() {
             onCaptions={(on) => void setCaptions(on)}
             audioFiles={files.filter((f) => f.kind === "audio").map((f) => f.path)}
             onSound={(change) => void changeSound(change)}
+            onLayer={(op) => void editLayer(op)}
+            images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))}
             onFraming={(mode) => void setFraming(mode)}
             onRemoveZoom={(id) => void removeZoom(id)}
             onToggle={toggle}

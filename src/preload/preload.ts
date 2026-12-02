@@ -4,7 +4,7 @@
 // imported for checking only.
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
 import type { Edit } from "../shared/edit"
-import type { AssetEntry, ProjectState, RecordingState, AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, OpenResult, ProbeResult } from "../shared/ipc"
+import type { AssetEntry, LayerOp, ProjectState, RecordingState, AiProgressEvent, AiStatus, AskContext, AskResult, DesignChange, EditResult, Exported, ExportProgressEvent, EyeohBridge, ImportedImage, ImportedVideo, ImportProgressEvent, OpenedVideo, OpenResult, ProbeResult } from "../shared/ipc"
 import type { DesignExport, ExportPreset } from "../shared/presets"
 import type { Aspect, DesignSize } from "../shared/project"
 
@@ -81,6 +81,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     moveBoard: (boardId: string, pageId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:move", String(boardId), String(pageId)),
     removeBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:remove", String(boardId)),
     keepOption: (keep: string, drop: string[]): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:keep-option", String(keep), drop.map(String)),
+    editLayer: (boardId: string, op: LayerOp): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:edit-layer", String(boardId), JSON.parse(JSON.stringify(op))),
     onExportProgress: (listener: (e: ExportProgressEvent) => void) => {
       const handler = (_e: IpcRendererEvent, ev: ExportProgressEvent) => listener(ev)
       ipcRenderer.on("eyeoh:export:progress", handler)

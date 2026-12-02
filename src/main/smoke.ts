@@ -425,6 +425,26 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else done.push("inserted a thumbnail component, changed its headline in the inspector, saw it named in the layers")
     }
 
+    // Layers over a video, by hand: Insert a lower third at the playhead,
+    // change its name and length in the layer editor, remove it, undo.
+    if (problems.length === 0) {
+      const before = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")?.layers.length ?? 0
+      const lc = await page<{ chip: boolean; editor: boolean }>(LAYER_CHECK)
+      const v = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
+      const added = v?.layers.length === before + 1 ? v.layers[v.layers.length - 1] : undefined
+      if (!lc.chip) problems.push("Insert → Lower third on the video didn't add a layer chip")
+      else if (!lc.editor) problems.push("clicking the layer chip didn't open its editor")
+      else if (!added || !added.html.includes("Grace") || added.durationMs !== 2000) problems.push(`the lower third saved as ${JSON.stringify(added && { len: added.durationMs, grace: added.html.includes("Grace") })}`)
+      else {
+        const gone = await page<boolean>(`document.querySelector("[data-layer-editor] [data-remove-layer]").click(); await sleep(400); return document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]").length === ${before};`)
+        await page<boolean>(`for (let i = 0; i < 4; i++) { key("z", { metaKey: true }); await sleep(250); } return true;`)
+        const back = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")?.layers.length ?? -1
+        if (!gone) problems.push("removing the layer didn't")
+        else if (back !== before) problems.push(`undoing left ${back} layers, not ${before}`)
+        else done.push("inserted a lower third over the video, renamed it and set its length in the layer editor, removed it, undid")
+      }
+    }
+
     // The key: without one, the ask box asks for it, and refuses nonsense.
     if (problems.length === 0) {
       const kc = await page<{ ready: boolean; form: boolean; problem: string }>(KEY_CHECK)
@@ -1266,6 +1286,28 @@ const AI_CHIP_CHECK = `
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);
   return { before, after: size() };
+`
+
+const LAYER_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  board().querySelector("[aria-label^=Select]").click(); await sleep(300);
+  const count = document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]").length;
+  document.querySelector("button[aria-label=Insert]").click();
+  (await until(() => document.querySelector("[role=menu][aria-label=Insert] [data-insert-kind=lower-third]"), 3000, "the Insert menu didn't open for the video")).click();
+  const chip = !!(await until(() => document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]").length === count + 1 && "yes", 4000, "").catch(() => null));
+  if (!chip) return { chip, editor: false };
+  const last = [...document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]")].pop();
+  last.click();
+  const editor = !!(await until(() => document.querySelector("[data-layer-editor]"), 2000, "").catch(() => null));
+  if (!editor) return { chip, editor };
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  const name = document.querySelector("[data-layer-editor] [data-field=name]");
+  set.call(name, "Grace"); name.dispatchEvent(new Event("input", { bubbles: true })); name.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  await sleep(500);
+  const len = await until(() => document.querySelector("[data-layer-editor] [data-time=durationMs]"), 2000, "no length field");
+  set.call(len, "2"); len.dispatchEvent(new Event("input", { bubbles: true })); len.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  await sleep(500);
+  return { chip, editor };
 `
 
 const KEY_CHECK = `

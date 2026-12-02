@@ -71,6 +71,7 @@ export const IPC = {
   importImage: "eyeoh:image:import",
   removeBoard: "eyeoh:board:remove",
   keepOption: "eyeoh:board:keep-option",
+  editLayer: "eyeoh:board:edit-layer",
   // The AI: whether it's set up, a request about a board, and stopping one.
   // As a request goes, aiProgress says what it's doing and shows the draft.
   aiStatus: "eyeoh:ai:status",
@@ -228,6 +229,12 @@ export interface AskResult {
   plan: PlanItem[] // the agent's plan, as it left it
 }
 
+export type LayerOp =
+  | { op: "add"; kind: string; atMs: number }
+  | { op: "props"; layerId: string; props: Record<string, string | number> }
+  | { op: "time"; layerId: string; atMs: number; durationMs: number }
+  | { op: "remove"; layerId: string }
+
 // A step of the agent's plan, as the creator sees it.
 export interface PlanItem {
   text: string
@@ -329,6 +336,9 @@ export interface EyeohBridge {
   removeBoard(boardId: string): Promise<EditResult>
   // keepOption keeps one of a task's options and removes the others.
   keepOption(keep: string, drop: string[]): Promise<EditResult>
+  // editLayer changes a video's layers: a component added at a moment, its
+  // fields, its timing, or a layer removed. One step to undo each.
+  editLayer(boardId: string, op: LayerOp): Promise<EditResult>
   onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
   // showFile shows an exported file in Finder.
   showFile(file: string): Promise<void>

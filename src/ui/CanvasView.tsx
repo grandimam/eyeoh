@@ -584,7 +584,7 @@ function ToolRail({ onNewDesign, onNewVersion, onInsert, video, tool, onTool }: 
         ),
       )}
       <div data-insert className="relative mt-0.5 border-t border-line pt-0.5">
-        <button type="button" aria-label="Insert" aria-expanded={insert} aria-haspopup="menu" disabled={!onInsert} title={onInsert ? "Insert a component: thumbnail, title card, lower third, end screen, callout, logo, image" : "Select a design to insert into"} onClick={() => setInsert((m) => !m)} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${insert ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+        <button type="button" aria-label="Insert" aria-expanded={insert} aria-haspopup="menu" disabled={!onInsert} title={onInsert ? "Insert a component: on a design, or over a video at the playhead" : "Select a design or a video to insert into"} onClick={() => setInsert((m) => !m)} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${insert ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
           <Blocks size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {insert && onInsert && (
