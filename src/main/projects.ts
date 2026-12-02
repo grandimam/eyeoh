@@ -104,6 +104,31 @@ export class ProjectStore {
     return project
   }
 
+  // upgrade rewrites boards' markup in place (a format change, not an
+  // edit): saved, with nothing to undo. It returns how many changed.
+  upgrade(design: (b: DesignBoard) => string, layer: (html: string, b: VideoBoard) => string): number {
+    const p = this.current?.project
+    if (!p) return 0
+    let n = 0
+    p.boards = p.boards.map((b) => {
+      if (b.kind === "design") {
+        const html = design(b)
+        if (html === b.html) return b
+        n++
+        return { ...b, html }
+      }
+      const layers = b.layers.map((l) => {
+        const html = layer(l.html, b)
+        return html === l.html ? l : { ...l, html }
+      })
+      if (layers.every((l, i) => l === b.layers[i])) return b
+      n++
+      return { ...b, layers }
+    })
+    if (n > 0) this.save()
+    return n
+  }
+
   close() {
     this.current = null
     this.done = []

@@ -359,6 +359,25 @@ export function updateComponent(html: string, id: string, props: Props, brand: B
   return html.replace(found.markup, () => markup)
 }
 
+// upgradeComponents redraws, with their own fields, components saved before
+// their parts could move on their own (markup without data-part, a kind
+// that has parts now), so their headline and picture can be picked and
+// moved. Where each sits stays. It returns the html as it was if none needed it.
+export function upgradeComponents(html: string, brand: Brand, frame: { width: number; height: number }): string {
+  let out = html
+  for (const c of findComponents(html)) {
+    if (c.markup.includes("data-part=")) continue
+    const k = componentKind(c.kind)
+    if (!k || !k.render(cleanProps(k, c.props, brand), brand, frame).includes("data-part=")) continue
+    try {
+      out = updateComponent(out, c.id, c.props, brand, frame)
+    } catch {
+      // left as it was
+    }
+  }
+  return out
+}
+
 // keepPartMoves carries where the creator moved a component's parts (its
 // headline, its picture: elements with data-part) into its markup drawn
 // again with new fields.

@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
+import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent, upgradeComponents } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
 import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
@@ -204,6 +204,17 @@ function openProject(dir: string) {
   failed.clear()
   for (const b of s.project!.boards) if (b.kind === "video" && b.clips[0]) boardSources.set(b.id, b.clips[0].source)
   registerComponents(s.listComponents())
+  // Components saved before their parts could move on their own: redrawn,
+  // so a thumbnail's headline and picture can be picked and moved.
+  try {
+    const brand = brandOf(s.readNotes())
+    s.upgrade(
+      (d) => upgradeComponents(d.html, brand, { width: d.width, height: d.height }),
+      (html, v) => upgradeComponents(html, brand, { width: v.output.width, height: v.output.height }),
+    )
+  } catch (e) {
+    console.warn("eyeoh: couldn't upgrade the project's components:", e instanceof Error ? e.message : e)
+  }
   rememberRecent(s.dir!, s.project!.name)
   watcher?.close()
   try {
