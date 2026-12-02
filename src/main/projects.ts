@@ -127,6 +127,51 @@ export class ProjectStore {
     this.writeNotes(notes >= 0 ? `${text.slice(0, notes)}${section}\n\n${text.slice(notes)}` : `${text.trimEnd()}\n\n${section}\n`)
   }
 
+  // Chats, as Claude Code keeps sessions: the list the creator sees, in
+  // .eyeoh/chats.json, and each chat's conversation with the agent, in
+  // .eyeoh/chats/<id>.json.
+  readChats(): unknown[] {
+    try {
+      const list: unknown = JSON.parse(fs.readFileSync(path.join(this.need(), EYEOH_DIR, "chats.json"), "utf8"))
+      return Array.isArray(list) ? list : []
+    } catch {
+      return []
+    }
+  }
+
+  writeChats(list: unknown[]) {
+    const file = path.join(this.need(), EYEOH_DIR, "chats.json")
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify(list) + "\n")
+  }
+
+  private chatFile(id: string): string {
+    if (!/^[a-z0-9_-]{1,80}$/i.test(id)) throw new Error(`"${id}" isn't a chat`)
+    return path.join(this.need(), EYEOH_DIR, "chats", `${id}.json`)
+  }
+
+  readChat(id: string): unknown {
+    try {
+      return JSON.parse(fs.readFileSync(this.chatFile(id), "utf8"))
+    } catch {
+      return null
+    }
+  }
+
+  writeChat(id: string, conversation: unknown) {
+    const file = this.chatFile(id)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify(conversation) + "\n")
+  }
+
+  removeChat(id: string) {
+    try {
+      fs.rmSync(this.chatFile(id), { force: true })
+    } catch {
+      // not a chat
+    }
+  }
+
   // The project's own components, in .eyeoh/components/<kind>.json.
   listComponents(): CustomComponent[] {
     const dir = path.join(this.need(), EYEOH_DIR, "components")

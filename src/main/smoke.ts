@@ -79,6 +79,9 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     const transcribes = speaks && fs.existsSync(modelPath) && (await ok(binPath("whisper-cli", binDir), ["--help"]))
     const file = path.join(dir, "smoke test.mp4")
     await makeVideo(binPath("ffmpeg", binDir), dir, file, speaks)
+    // A chat the project kept from before, which History should offer.
+    fs.mkdirSync(path.join(dir, ".eyeoh"), { recursive: true })
+    fs.writeFileSync(path.join(dir, ".eyeoh", "chats.json"), JSON.stringify([{ id: "cearlier", title: "An earlier chat", log: [{ id: 1, who: "you", text: "Tidy it" }, { id: 2, who: "eyeoh", text: "Tidied." }], updatedAt: 1 }]))
     open(file)
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
@@ -91,6 +94,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
     else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
     else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); eyeoh read ${flow.name} on its own, and nothing was on the canvas until it was double-clicked in Files`)
+
+    // The chat kept from before is in History, and a new one is open.
+    const kept = await page<string>(CHATS_CHECK)
+    if (kept !== "ok") problems.push(kept)
+    else done.push("the project's earlier chat was in History, with a new chat open")
 
     // (A picture of the first pass's card, while it shows.)
     if (process.env.EYEOH_SCREENSHOT) {
@@ -289,6 +297,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
         else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
+        // The chat, and the agent's side of it, kept with the project.
+        const chatsNow = fs.readFileSync(path.join(dir, ".eyeoh", "chats.json"), "utf8")
+        const convos = fs.existsSync(path.join(dir, ".eyeoh", "chats")) ? fs.readdirSync(path.join(dir, ".eyeoh", "chats")) : []
+        if (!/beginner/i.test(chatsNow) || !chatsNow.includes("cearlier")) problems.push(`the chats weren't kept with the project: ${chatsNow.slice(0, 300)}`)
+        else if (convos.length === 0) problems.push("the agent's conversation wasn't kept with the project")
+        else done.push(`the chats were kept in .eyeoh/chats.json, and the agent's conversation in .eyeoh/chats/ (${convos.length})`)
         // Two takes into one cut: a second recording in the folder, read on
         // its own; the agent arranges a board from both; export plays both.
         fs.copyFileSync(file, path.join(dir, "take 2.mp4"))
@@ -679,6 +693,22 @@ const HELPERS = `
   const duration = () => Number(board().dataset.duration);
   const words = () => [...document.querySelectorAll("[data-word]")];
   const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+`
+
+// The project's earlier chat, in the Chats menu; the open one is new.
+const CHATS_CHECK = `
+  const button = document.querySelector("button[aria-label='Chat history']");
+  if (!button) return "there's no chat history button";
+  button.click();
+  const item = await until(() => document.querySelector("[role=menu][aria-label=Chats] [data-chat=cearlier]"), 3000, "").catch(() => null);
+  const text = item ? item.textContent : "";
+  const open = document.querySelector("[role=menu][aria-label=Chats] .bg-raised");
+  button.click(); // closed again, the selection kept
+  await sleep(50);
+  if (!item) return "the project's earlier chat isn't in History";
+  if (!/An earlier chat/.test(text)) return "the earlier chat is in History as " + JSON.stringify(text);
+  if (open && open.dataset.chat === "cearlier") return "the earlier chat opened instead of a new one";
+  return "ok";
 `
 
 const FOLDER_CHECK = `
@@ -1118,8 +1148,9 @@ const PAGES_CHECK = `
   const unfolded = !!document.querySelector("[data-thread]");
   document.querySelector("button[aria-label='Chat history']").click();
   const chatsMenu = await until(() => document.querySelector("[role=menu][aria-label=Chats]"), 2000, "no chats menu");
-  const chatsAfterDelete = chatsMenu.querySelectorAll("[data-chat]").length;
-  chatsMenu.querySelector("[data-chat]").click();
+  // (Leaving out the chat the project kept from before.)
+  const chatsAfterDelete = chatsMenu.querySelectorAll("[data-chat]:not([data-chat=cearlier])").length;
+  chatsMenu.querySelector("[data-chat]:not([data-chat=cearlier])").click();
   const picked = !!(await until(() => document.querySelector("[data-thread]"), 2000, "").catch(() => null));
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await sleep(150);
@@ -1142,7 +1173,7 @@ const AI_CHATS_CHECK = `
   document.querySelector("button[aria-label='Chat history']").click();
   (await until(() => [...document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]")].find((x) => x.textContent.startsWith("New chat")), 2000, "the new chat isn't listed")).querySelector("button[aria-label^=Delete]").click();
   await sleep(150);
-  const count = document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]").length;
+  const count = document.querySelectorAll("[role=menu][aria-label=Chats] [data-chat]:not([data-chat=cearlier])").length;
   key("Escape");
   return { fresh, old, count };
 `

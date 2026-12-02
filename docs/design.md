@@ -26,6 +26,16 @@ them up. See [brief.md](brief.md) for who it's for and why.
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
+## Chats kept with the project
+
+As Claude Code keeps sessions, a project keeps its chats: the list the
+creator sees in .eyeoh/chats.json, and each chat's conversation with the
+agent in .eyeoh/chats/<id>.json, without the pictures it looked at (they're
+large, and it can look again). Opening a project starts a new chat; the
+earlier ones are in History, and picking one carries on where it left off,
+so "now make it shorter" still works after eyeoh was closed. Deleting a chat
+deletes its conversation.
+
 ## Several recordings in one cut
 
 A board's clips can come from any of the project's recordings, in any

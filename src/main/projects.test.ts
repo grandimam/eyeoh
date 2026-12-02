@@ -272,7 +272,25 @@ describe("ProjectStore", () => {
     expect(again.board(made.id).name).toBe("teaser")
   })
 
-  it("names exports after the board and never overwrites one", () => {
+  it("keeps chats and each chat's conversation in the project", () => {
+    const folder = path.join(root, "episode 13")
+    fs.mkdirSync(folder, { recursive: true })
+    const store = new ProjectStore(root)
+    store.open(folder)
+    expect(store.readChats()).toEqual([])
+    store.writeChats([{ id: "c1", title: "Tidy it", log: [], updatedAt: 1 }])
+    store.writeChat("c1", { messages: [], told: [] })
+    const again = new ProjectStore(root)
+    again.open(folder)
+    expect(again.readChats()).toEqual([{ id: "c1", title: "Tidy it", log: [], updatedAt: 1 }])
+    expect(again.readChat("c1")).toEqual({ messages: [], told: [] })
+    expect(again.readChat("nope")).toBeNull()
+    expect(() => again.writeChat("../escape", {})).toThrow(/isn't a chat/)
+    again.removeChat("c1")
+    expect(again.readChat("c1")).toBeNull()
+  })
+
+    it("names exports after the board and never overwrites one", () => {
     const store = new ProjectStore(root)
     store.addVideo(path.join(videos, "launch demo.mov"), info)
     const first = store.exportPath("launch demo")

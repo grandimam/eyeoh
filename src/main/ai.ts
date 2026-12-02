@@ -88,7 +88,18 @@ export interface AskHooks {
   saveRecipe?: (name: string, description: string, prompt: string) => string // its name, cleaned
   writeTextFile?: (file: string, text: string) => string // its path in the folder
   saveComponent?: (c: CustomComponent) => void // a component of the project's own, saved and known
+  // The chat's conversation, kept with the project, so it carries on after
+  // eyeoh is reopened (as Claude Code resumes a session).
+  loadChat?: () => SavedConversation | null
+  saveChat?: (c: SavedConversation) => void
   signal: AbortSignal
+}
+
+// SavedConversation is a chat's conversation as kept on disk: what was said,
+// without the pictures the agent looked at, and the recordings it was told.
+export interface SavedConversation {
+  messages: Anthropic.MessageParam[]
+  told: string[]
 }
 
 export type { PlanItem }
@@ -124,6 +135,13 @@ export class Assistant {
     const target = ctx.board
     const boards = ctx.boards ?? (target ? [target] : [])
     const recordings = ctx.recordings ?? (ctx.recording ? [ctx.recording] : [])
+    if (!this.histories.has(chat)) {
+      const saved = savedConversation(hooks.loadChat?.())
+      if (saved) {
+        this.histories.set(chat, saved.messages)
+        this.told.set(chat, new Set(saved.told))
+      }
+    }
     const history = this.histories.get(chat) ?? []
     const told = new Set(this.told.get(chat))
     const content: Anthropic.ContentBlockParam[] = []
@@ -191,11 +209,40 @@ export class Assistant {
     }
     this.histories.set(chat, messages)
     this.told.set(chat, told)
+    try {
+      hooks.saveChat?.({ messages: withoutImages(messages), told: [...told] })
+    } catch {
+      // kept in memory; it's lost only when eyeoh quits
+    }
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
     const made = Object.fromEntries(changed.filter((b) => !originals.has(b.id) && state.sourceOf[b.id]).map((b) => [b.id, state.sourceOf[b.id]!]))
     return { boards: changed, pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost, sourceOf: made, plan: state.plan }
   }
+}
+
+// withoutImages is a conversation with each picture swapped for a line saying
+// one was there: pictures are large, and the agent can look again.
+export function withoutImages(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const gone: Anthropic.TextBlockParam = { type: "text", text: "[a picture you looked at, not kept: look again if you need it]" }
+  const strip = <T extends { type: string }>(b: T): T | Anthropic.TextBlockParam => {
+    if (b.type === "image") return gone
+    const r = b as unknown as Anthropic.ToolResultBlockParam
+    if (r.type === "tool_result" && Array.isArray(r.content)) return { ...r, content: r.content.map((c) => (c.type === "image" ? gone : c)) } as unknown as T
+    return b
+  }
+  return messages.map((m) => (typeof m.content === "string" ? m : ({ ...m, content: m.content.map(strip) } as Anthropic.MessageParam)))
+}
+
+// savedConversation checks a conversation read back from disk: whole turns,
+// starting with the creator's and ending with the agent's.
+function savedConversation(c: unknown): SavedConversation | null {
+  if (!c || typeof c !== "object") return null
+  const { messages, told } = c as Partial<SavedConversation>
+  if (!Array.isArray(messages) || messages.length < 2) return null
+  if (messages[0]?.role !== "user" || messages[messages.length - 1]?.role !== "assistant") return null
+  if (!messages.every((m) => m && (m.role === "user" || m.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content)))) return null
+  return { messages, told: Array.isArray(told) ? told.filter((t): t is string => typeof t === "string") : [] }
 }
 
 // changedDrafts lists the drafts that differ from how they started: the

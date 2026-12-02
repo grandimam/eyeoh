@@ -2,7 +2,7 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem } from "../shared/ipc"
+import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, SavedChat } from "../shared/ipc"
 
 // AgentRun: the agent's task as it goes.
 interface AgentRun {
@@ -46,6 +46,8 @@ export function App() {
   const [chat, setChat] = useState(() => chats[0]!.id)
   const chatNow = useRef(chat)
   chatNow.current = chat
+  // The project the chats belong to: they're kept in its folder.
+  const chatsFor = useRef<string | null>(null)
   // The project's pages, and the one on the canvas.
   const [pages, setPages] = useState<Page[]>([])
   const [page, setPage] = useState<string | null>(null)
@@ -145,6 +147,14 @@ export function App() {
     [bridge, chats, chat],
   )
 
+  // The chats are saved with the project as they change (the empty ones
+  // aren't).
+  useEffect(() => {
+    const dir = chatsFor.current
+    if (!bridge || !dir) return
+    void bridge.saveChats(dir, chats.filter((c) => c.log.length > 0)).catch(() => {})
+  }, [bridge, chats])
+
   const update = useCallback((id: string, change: Partial<Board>) => {
     setBoards((bs) => bs.map((b) => (b.id === id ? { ...b, ...change } : b)))
   }, [])
@@ -164,6 +174,15 @@ export function App() {
   const loadProject = useCallback(async () => {
     if (!bridge) return
     const st = await bridge.projectState()
+    // Its chats: the past ones in History, and a new one open, as Claude
+    // Code starts a new session and can resume an old one.
+    const saved = await bridge.chats().catch(() => null)
+    const past = (saved?.chats ?? []).flatMap(chatFrom)
+    const fresh = freshChat()
+    nextLogId.current = Math.max(nextLogId.current, ...past.flatMap((c) => c.log.map((l) => l.id + 1)))
+    chatsFor.current = saved?.dir ?? null
+    setChats([...past, fresh])
+    setChat(fresh.id)
     const recs: Board[] = st.recordings.map((r) => ({ id: r.path, video: { path: r.path, name: r.name, url: r.url }, info: r.info, index: r.index, sourceId: r.sourceId, importError: r.error, importing: r.index || r.error ? undefined : { step: "proxy", overall: 0 } }))
     const videos: Board[] = st.boards
       .filter((b): b is VideoBoard => b.kind === "video")
@@ -1149,6 +1168,16 @@ const NEW_CHAT = "New chat"
 
 function freshChat(): ChatSession {
   return { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title: NEW_CHAT, log: [], updatedAt: Date.now() }
+}
+
+// chatFrom is a chat the project kept, if it still reads as one.
+function chatFrom(c: SavedChat): ChatSession[] {
+  if (!c || typeof c.id !== "string" || typeof c.title !== "string" || !Array.isArray(c.log)) return []
+  const log = c.log.filter((l): l is LogEntry => {
+    const e = l as Partial<LogEntry> | null
+    return !!e && typeof e.id === "number" && (e.who === "you" || e.who === "eyeoh") && typeof e.text === "string"
+  })
+  return log.length > 0 ? [{ id: c.id, title: c.title, log, updatedAt: typeof c.updatedAt === "number" ? c.updatedAt : 0 }] : []
 }
 
 // titleFrom names a chat after the first thing you did in it.

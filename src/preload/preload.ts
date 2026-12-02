@@ -95,6 +95,8 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     ask: (boardId: string, request: string, context: AskContext): Promise<AskResult> => ipcRenderer.invoke("eyeoh:ai:ask", String(boardId), String(request), context),
     stopAsking: (boardId: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:stop", String(boardId)),
     forgetChat: (chat: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:forget", String(chat)),
+    chats: () => ipcRenderer.invoke("eyeoh:project:chats"),
+    saveChats: (dir: string, chats: unknown[]): Promise<void> => ipcRenderer.invoke("eyeoh:project:save-chats", String(dir), chats),
     answerAgent: (id: string, answer: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:answer", String(id), String(answer)),
     setApiKey: (key: string): Promise<AiStatus> => ipcRenderer.invoke("eyeoh:ai:set-key", String(key)),
     projectNotes: (): Promise<{ project: boolean; empty: boolean }> => ipcRenderer.invoke("eyeoh:project:notes"),

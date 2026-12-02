@@ -20,7 +20,7 @@ import { cleanHtml } from "../shared/layer-doc"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Source } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
-import { Assistant, DEFAULT_MODEL, openRouter, type Recording } from "./ai"
+import { Assistant, DEFAULT_MODEL, openRouter, type Recording, type SavedConversation } from "./ai"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { EYEOH_DIR, NOTES_TEMPLATE, notesEmpty, ProjectStore } from "./projects"
@@ -934,6 +934,8 @@ function start() {
             registerComponents(projects!.listComponents())
           },
           writeTextFile: (file, text) => projects!.writeTextFile(file, text),
+          loadChat: () => projects!.readChat(chat) as SavedConversation | null,
+          saveChat: (c) => projects!.writeChat(chat, c),
           askCreator: (question, options) =>
             new Promise<string>((resolve, reject) => {
               const id = `q${++questionCount}`
@@ -990,7 +992,27 @@ function start() {
 
   ipcMain.handle(IPC.forgetChat, (e, chat: unknown) => {
     checkSender(e)
-    if (typeof chat === "string") assistant?.forget(chat)
+    if (typeof chat === "string") {
+      assistant?.forget(chat)
+      projects?.removeChat(chat)
+    }
+  })
+
+  ipcMain.handle(IPC.chats, (e) => {
+    checkSender(e)
+    const dir = projects?.dir
+    if (!dir) throw new Error("no project is open")
+    return { dir, chats: projects!.readChats() }
+  })
+
+  // The window's chats, for the project it says: a write meant for the
+  // project that was open before is dropped.
+  ipcMain.handle(IPC.saveChats, (e, dir: unknown, list: unknown) => {
+    checkSender(e)
+    if (!projects?.dir || dir !== projects.dir || !Array.isArray(list)) return
+    const kept = list.slice(-200)
+    if (JSON.stringify(kept).length > 8_000_000) throw new Error("the chats are too large to keep")
+    projects.writeChats(kept)
   })
 
   ipcMain.handle(IPC.stopAsking, (e, boardId: unknown) => {

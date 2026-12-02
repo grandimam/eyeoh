@@ -2,7 +2,7 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { describe, expect, it } from "vitest"
 import { designBoardFor, videoBoardFor, type Board, type DesignBoard, type Source, type VideoBoard } from "../shared/project"
-import { Assistant, describeBoard, describeRecording, searchFootage, type AskHooks, type BoardContext, type ModelCaller, type PlanItem } from "./ai"
+import { Assistant, describeBoard, describeRecording, searchFootage, type AskHooks, type BoardContext, type ModelCaller, type PlanItem, type SavedConversation } from "./ai"
 
 const source: Source = { id: "s", file: "/tmp/demo.mov", durationMs: 6000, width: 1920, height: 1080, fps: 30, hasAudio: true }
 const words = [
@@ -108,6 +108,31 @@ describe("Assistant", () => {
     expect(asked).toEqual([1200])
     const result = (requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[])[0]!
     expect((result.content as Array<{ type: string }>).map((b) => b.type)).toEqual(["image", "text"])
+  })
+
+  it("keeps a chat with the project, without its pictures, and carries it on in a new session", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "look_at", { at_ms: 1200 })], stop: "tool_use" },
+      { content: [text("A title slide.")], stop: "end_turn" },
+      { content: [text("Still a title slide.")], stop: "end_turn" },
+    ])
+    let kept: SavedConversation | null = null
+    await new Assistant(call, "m").ask("what's on screen?", ctx(), hooks({ saveChat: (c) => (kept = c) }).h, "c1")
+    expect(kept).not.toBeNull()
+    expect(JSON.stringify(kept)).not.toContain('"type":"image"')
+    expect(JSON.stringify(kept)).toContain("not kept")
+    expect(kept!.told).toEqual(["s"])
+    // eyeoh reopened: a new assistant, the same chat.
+    await new Assistant(call, "m").ask("and now?", ctx(), hooks({ loadChat: () => JSON.parse(JSON.stringify(kept)) }).h, "c1")
+    const msgs = requests[2]!.messages
+    expect(msgs).toHaveLength(5)
+    expect(JSON.stringify(msgs[0])).toContain("what's on screen?")
+    expect((msgs[0]!.content as unknown[]).length).toBe(3) // the recording, the notes, the task
+    expect((msgs[4]!.content as unknown[]).length).toBe(2) // the recording isn't described again
+    // A conversation that doesn't read as one is ignored.
+    const { call: call2, requests: req2 } = scripted([{ content: [text("Hi.")], stop: "end_turn" }])
+    await new Assistant(call2, "m").ask("hi", ctx(), hooks({ loadChat: () => ({ messages: [{ role: "assistant", content: "x" }], told: [] }) as unknown as SavedConversation }).h, "c2")
+    expect(req2[0]!.messages).toHaveLength(1)
   })
 
   it("remembers the conversation about a board, without sending the index again", async () => {

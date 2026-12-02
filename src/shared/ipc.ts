@@ -26,6 +26,8 @@ export const IPC = {
   projectBrand: "eyeoh:project:brand",
   recipes: "eyeoh:project:recipes",
   components: "eyeoh:project:components",
+  chats: "eyeoh:project:chats",
+  saveChats: "eyeoh:project:save-chats",
   projectChanged: "eyeoh:project:changed",
   filesChanged: "eyeoh:project:files-changed",
   recordingReady: "eyeoh:project:recording-ready",
@@ -237,6 +239,14 @@ export type LayerOp =
   | { op: "remove"; layerId: string }
 
 // A step of the agent's plan, as the creator sees it.
+// A chat as the project keeps it: its title and log, as the window shows them.
+export interface SavedChat {
+  id: string
+  title: string
+  log: unknown[]
+  updatedAt: number
+}
+
 export interface PlanItem {
   text: string
   status: "pending" | "doing" | "done"
@@ -349,6 +359,9 @@ export interface EyeohBridge {
   ask(boardId: string, request: string, context: AskContext): Promise<AskResult>
   stopAsking(boardId: string): Promise<void>
   forgetChat(chat: string): Promise<void>
+  // The project's chats, as the creator left them; dir says whose they are.
+  chats(): Promise<{ dir: string; chats: SavedChat[] }>
+  saveChats(dir: string, chats: SavedChat[]): Promise<void>
   answerAgent(id: string, answer: string): Promise<void>
   // setApiKey checks an OpenRouter key and keeps it, encrypted.
   setApiKey(key: string): Promise<AiStatus>
