@@ -267,7 +267,8 @@ function changedDrafts(drafts: Map<string, Board>, originals: Map<string, Board>
 const SYSTEM = `You are io, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
 
 How to work:
-- The notes say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. When the creator tells you something lasting about the channel, the audience or their preferences, save it with remember.
+- Change only what the task asks for. Never edit a board, the notes or the brand on your own initiative; suggest it instead, and let the creator ask.
+- The notes say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. Change them only when the creator asks you to ("remember…", /init, "my brand is…"); never on your own.
 - Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the other files in the folder.
 - For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
 - Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board. Recordings are assets: to cut one that has no board yet, make one with new_video_board.
@@ -295,7 +296,7 @@ Looks, effects and transitions come from the library: apply_effect, by name. Whe
 
 Components, before HTML:
 - The common pieces are built in, as components with fields: ${COMPONENTS.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}.
-- Use them: add_component to put one on a design (or over a video, as a layer), update_component to change its fields. Crops, brightness, flips and the like are fields of an image component, never CSS you write. Components use the brand (the notes' Brand section; set it with set_brand when the creator tells you their fonts, colours or logo).
+- Use them: add_component to put one on a design (or over a video, as a layer), update_component to change its fields. Crops, brightness, flips and the like are fields of an image component, never CSS you write. Components use the brand (the notes' Brand section; set it with set_brand only when the creator asks you to).
 - Write HTML and CSS yourself only for what no component covers: a layout or effect that's particular to this piece. Mix both freely on one design.
 
 HTML and CSS, for layers and designs:
@@ -417,7 +418,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms; captions and layers aren't drawn).", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
   look_at_asset: { name: "look_at_asset", description: "Look at a file in the project folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the project folder, as listed" } }, ["file"]) },
   use_asset: { name: "use_asset", description: "Get the URL of an image in the project folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string", description: "its path in the project folder" } }, ["file"]) },
-  remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to the notes, so every later task knows it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
+  remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to the notes, so every later task knows it, only when the creator asks you to remember it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
   write_notes: { name: "write_notes", description: "Write the notes whole, in Markdown, keeping its headings (The channel, The audience, Style, Rules, Notes). For /init, or when the creator asks to rewrite the notes.", input_schema: obj({ text: { type: "string" } }, ["text"]) },
   ask_creator: { name: "ask_creator", description: "Ask the creator something and wait for the answer: a decision that's theirs. Give up to five short options when you can; they can also answer in their own words.", input_schema: obj({ question: { type: "string" }, options: { type: "array", maxItems: 5, items: { type: "string" } } }, ["question"]) },
 }

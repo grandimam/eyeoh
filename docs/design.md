@@ -41,8 +41,10 @@ open while the agent works or a chat shows). Without a key, the pill offers
 to connect the AI, and only then shows the key form. Opened, it has the
 project (its menu opens another or makes a new one) and the chats.
 
-io doesn't edit a new recording on its own: it plays as recorded until the
-creator asks (/tidy does what the old first pass did: pauses, fillers,
+io never edits on its own. It reads (transcribes, finds shots, makes
+working copies) but changes a board, the notes or the brand only when the
+creator does or asks: a new recording plays as recorded until the creator
+asks (/tidy does what the old first pass did: pauses, fillers,
 captions, loudness).
 
 Media is the project's files as CapCut keeps them, in a panel below the

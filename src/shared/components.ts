@@ -359,30 +359,6 @@ export function updateComponent(html: string, id: string, props: Props, brand: B
   return html.replace(found.markup, () => markup)
 }
 
-// upgradeComponents redraws, with their own fields, components whose parts
-// aren't the ones their kind draws now (saved before parts could move on
-// their own, or with a part since dropped, such as a thumbnail's picture),
-// so their headline can be picked and moved and nothing stays out of place. Where each sits stays. It returns the html as it was if none needed it.
-export function upgradeComponents(html: string, brand: Brand, frame: { width: number; height: number }): string {
-  let out = html
-  const partsIn = (h: string) => new Set([...h.matchAll(/data-part="([a-z-]+)"/g)].map((m) => m[1]!))
-  for (const c of findComponents(html)) {
-    const k = componentKind(c.kind)
-    if (!k) continue
-    const want = partsIn(k.render(cleanProps(k, c.props, brand), brand, frame))
-    const have = partsIn(c.markup)
-    // Up to date: the parts it has are the parts it's drawn with now.
-    if (have.size === want.size && [...have].every((p) => want.has(p))) continue
-    if (want.size === 0 && have.size === 0) continue
-    try {
-      out = updateComponent(out, c.id, c.props, brand, frame)
-    } catch {
-      // left as it was
-    }
-  }
-  return out
-}
-
 // keepPartMoves carries where the creator moved a component's parts (its
 // headline, its picture: elements with data-part) into its markup drawn
 // again with new fields.
