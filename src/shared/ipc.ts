@@ -83,6 +83,7 @@ export const IPC = {
   // A chat that's gone: the AI forgets its conversation.
   forgetChat: "eyeoh:ai:forget",
   rewindTask: "eyeoh:ai:rewind",
+  peaks: "eyeoh:media:peaks",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
@@ -364,6 +365,9 @@ export interface EyeohBridge {
   // rewindTask takes the boards a task changed back to how they were after
   // one of its steps (-1: before it), as an edit to undo.
   rewindTask(task: string, step: number): Promise<EditResult>
+  // peaks: a recording's waveform for the timeline, a byte every 20 ms,
+  // base64 ("" when it has no sound).
+  peaks(sourceId: string): Promise<string>
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>

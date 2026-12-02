@@ -1011,6 +1011,16 @@ function start() {
     }
   })
 
+  ipcMain.handle(IPC.peaks, async (e, sourceId: unknown): Promise<string> => {
+    checkSender(e)
+    if (typeof sourceId !== "string" || !projects?.project || !worker) return ""
+    const src = projects.project.sources.find((s) => s.id === sourceId)
+    if (!src?.hasAudio) return ""
+    const file = projects.proxyPath(sourceId)
+    if (!fs.existsSync(file)) return ""
+    return worker.call("peaks", { file, cache: path.join(projects.indexDir(sourceId), "peaks.bin") })
+  })
+
   ipcMain.handle(IPC.rewindTask, (e, task: unknown, step: unknown): EditResult => {
     checkSender(e)
     if (typeof task !== "string" || typeof step !== "number" || !projects?.project) throw new Error("this needs a task and a step")

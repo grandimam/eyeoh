@@ -13,6 +13,7 @@ interface Props {
   cut: VideoBoard
   audioFiles: string[] // the folder's audio files, for music
   onChange: (change: SoundChange) => void
+  onVideo?: boolean // in the controls drawn over a video
 }
 
 const FADES = [0, 500, 1000, 2000, 3000]
@@ -21,7 +22,7 @@ const FADES = [0, 500, 1000, 2000, 3000]
 // a small panel: the recording's volume, music from the folder under it (its
 // level, ducked or not), and fades from and to black. The AI sets the same
 // with set_audio and set_fades.
-export function SoundButton({ cut, audioFiles, onChange }: Props) {
+export function SoundButton({ cut, audioFiles, onChange, onVideo }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -45,11 +46,11 @@ export function SoundButton({ cut, audioFiles, onChange }: Props) {
   const field = "h-6 w-full min-w-0 rounded-[5px] bg-raised px-1.5 text-[11.5px] text-fg outline-none"
   return (
     <div ref={root} className="relative">
-      <button type="button" aria-label="Sound" aria-expanded={open} title="Volume, music and fades" onClick={() => setOpen((o) => !o)} className={`grid size-[30px] place-items-center rounded-md ${on || open ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:text-fg"}`}>
-        <Volume2 size={16} strokeWidth={1.75} aria-hidden="true" />
+      <button type="button" aria-label="Sound" aria-expanded={open} title="Volume, music and fades" onClick={() => setOpen((o) => !o)} className={onVideo ? `grid size-7 place-items-center rounded-md ${on || open ? "bg-white/15 text-sulfur" : "text-white/80 hover:bg-white/10 hover:text-white"}` : `grid size-[30px] place-items-center rounded-md ${on || open ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:text-fg"}`}>
+        <Volume2 size={onVideo ? 14 : 16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && (
-        <div data-sound className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-[272px] flex-col gap-2.5 rounded-xl border border-line bg-panel p-3 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
+        <div data-sound className={`absolute bottom-[calc(100%+8px)] ${onVideo ? "right-0 text-left" : "left-0"} z-30 flex w-[272px] flex-col gap-2.5 rounded-xl border border-line bg-panel p-3 shadow-[0_8px_30px_rgb(0_0_0/0.12)]`}>
           <div className="t-label">Sound</div>
           <label className={row}>
             <span className={name}>Volume</span>

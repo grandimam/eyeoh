@@ -40,6 +40,19 @@ An open project with nothing on its page shows its home on the canvas: the
 project's name and folder, its recordings and pictures as cards (a click
 puts one on the canvas), its other files, or how to add some.
 
+## The player and the timeline
+
+The selected video carries its own controls, as a player's: the shots
+either side, play, the time, captions and sound, on a dark glass bar along
+its bottom that fades while it plays and comes back on hover. The dock is
+the cut's timeline, full width: a ruler, the video track (each clip, with
+its shots' frames, the recording named when a cut plays several, fades
+shaded), the audio track (the waveform of what plays, at the board's
+volume; the worker reads a recording's peaks once from its working copy and
+keeps them beside its index), music under it, then layers and zooms laid out
+in time. A playhead runs through them all; click or drag anywhere to move
+it (arrow keys too). The script stays below, for cutting by words.
+
 ## Checkpoints
 
 As in Claude Code, each task the agent does keeps a checkpoint after every

@@ -1,12 +1,12 @@
-import { Captions, Pause, Play, SkipBack, SkipForward, X } from "lucide-react"
+import { X } from "lucide-react"
 import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "react"
 import { clipStarts, plays } from "../shared/edit"
 import type { VideoIndex, Word } from "../shared/media-index"
 import type { Clip } from "../shared/project"
 import type { FirstPassItem } from "../shared/first-pass"
 import { FirstPassStrip } from "./FirstPass"
-import { SoundButton, type SoundChange } from "./SoundPanel"
 import { LayerChips } from "./LayerChips"
+import { Timeline } from "./Timeline"
 import type { LayerOp } from "../shared/ipc"
 import { formatBytes, formatTimecode } from "./format"
 import { indexAt, paragraphs } from "./script"
@@ -19,132 +19,70 @@ interface DockProps {
   undoKey: string // "⌘Z" or "ctrl+Z"
   onSelect: (s: WordSelection | null) => void
   onEdit: (kind: "cut" | "restore") => void
-  onCaptions: (on: boolean) => void
   onFraming: (mode: "fill" | "fit") => void
   onRemoveZoom: (id: string) => void
-  onToggle: () => void
   onSeek: (boardMs: number) => void
   onSeekSource: (sourceMs: number) => void
-  onSound?: (change: SoundChange) => void // volume, music, fades
   onLayer?: (op: LayerOp) => void // what's drawn over it, by hand
   images: Array<{ path: string; url: string }>
-  audioFiles: string[]
+  indexes: Record<string, VideoIndex> // every read recording, by source id, for a cut of several
+  names: Record<string, string> // their names
   // What eyeoh did to this recording on its own, until dismissed.
   pass?: { items: FirstPassItem[]; onToggle: (item: FirstPassItem) => void; onDismiss: () => void }
 }
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCaptions, onFraming, onRemoveZoom, onToggle, onSeek, onSeekSource, pass, onSound, audioFiles, onLayer, images }: DockProps) {
-  const [time, tenths] = formatTimecode(clock.ms)
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onSeek, onSeekSource, pass, onLayer, images, indexes, names }: DockProps) {
   const info = board.info
   const index = board.index
   const clips = board.cut?.clips ?? null
   const source = board.sourceId ?? ""
-  const shot = index ? indexAt(index.shots, clock.sourceMs) : -1
-  const total = clock.durationMs || info?.durationMs || 0
   const shortened = info && clips && clock.durationMs < info.durationMs - 50
   const words = index?.transcript === "done" ? index.words : []
   const cut = board.cut
   const reshaped = !!(cut && info && Math.abs(cut.output.width / cut.output.height - info.width / info.height) > 0.01)
+  // The recordings the cut plays, with this board's own.
+  const all = useMemo(() => (index && source ? { ...indexes, [source]: index } : indexes), [indexes, index, source])
   return (
-    <section aria-label={board.video.name} className="flex h-[262px] flex-none border-t border-line bg-panel">
-      <div className="flex w-[200px] flex-none flex-col gap-1 border-r border-line p-[18px]">
-        <div aria-label={`At ${time}${tenths}`} className="t-tc text-[26px] leading-[1.1] font-light">
-          {time}
-          <span className="text-fg3">{tenths}</span>
-        </div>
-        <div className="t-tc text-[11px] text-fg3">
-          of {total > 0 ? formatTimecode(total).join("") : "…"}
-          {shortened && <span className="text-lava"> · was {formatTimecode(info.durationMs)[0]}</span>}
-        </div>
-        <div className="mt-3.5 flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Previous shot"
-            disabled={!index || shot <= 0}
-            onClick={() => index && shot > 0 && onSeekSource(index.shots[shot - 1]!.startMs)}
-            className="grid size-[30px] place-items-center rounded-md text-fg2 hover:text-fg disabled:opacity-40"
-          >
-            <SkipBack size={15} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <button type="button" aria-label={clock.playing ? "Pause" : "Play"} onClick={onToggle} className="grid size-[38px] place-items-center rounded-full bg-fg text-chrome hover:brightness-95">
-            {clock.playing ? <Pause size={14} fill="currentColor" strokeWidth={0} aria-hidden="true" /> : <Play size={14} fill="currentColor" strokeWidth={0} aria-hidden="true" className="ml-0.5" />}
-          </button>
-          <button
-            type="button"
-            aria-label="Next shot"
-            disabled={!index || shot < 0 || shot >= index.shots.length - 1}
-            onClick={() => index && shot >= 0 && shot < index.shots.length - 1 && onSeekSource(index.shots[shot + 1]!.startMs)}
-            className="grid size-[30px] place-items-center rounded-md text-fg2 hover:text-fg disabled:opacity-40"
-          >
-            <SkipForward size={15} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label="Captions"
-            aria-pressed={!!board.cut?.captions.enabled}
-            disabled={!board.cut || words.length === 0}
-            title={words.length === 0 ? "Captions need a transcript" : board.cut?.captions.enabled ? "Turn captions off" : "Turn captions on"}
-            onClick={() => board.cut && onCaptions(!board.cut.captions.enabled)}
-            className={`ml-1.5 grid size-[30px] place-items-center rounded-md disabled:opacity-40 ${board.cut?.captions.enabled ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:text-fg"}`}
-          >
-            <Captions size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          {board.cut && onSound && <SoundButton cut={board.cut} audioFiles={audioFiles} onChange={onSound} />}
-        </div>
-        {reshaped && cut && (
-          <div role="group" aria-label="Framing" className="mt-3 flex w-fit rounded-md bg-raised p-0.5 text-[11px]">
-            {(["fill", "fit"] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={cut.framing.mode === m} onClick={() => onFraming(m)} className={`h-5 rounded px-2 ${cut.framing.mode === m ? "bg-panel text-fg" : "text-fg3 hover:text-fg2"}`}>
-                {m}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="mt-auto flex flex-col gap-0.5 text-[11px] text-fg3">
-          {reshaped && cut?.framing.mode === "fill" && <span>drag the video to move the crop</span>}
-          <span>space plays and pauses</span>
-          {words.length > 0 && <span>⌫ cuts · {undoKey} undoes</span>}
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3 px-[22px] pt-4 pb-3">
-        {index ? (
-          <>
-            {pass && board.cut && <FirstPassStrip items={pass.items} cut={board.cut} source={source} onToggle={pass.onToggle} onDismiss={pass.onDismiss} />}
+    <section aria-label={board.video.name} className="flex h-[300px] flex-none flex-col gap-2.5 border-t border-line bg-panel px-4 pt-2.5 pb-2">
+      {index ? (
+        <>
+          {pass && board.cut && <FirstPassStrip items={pass.items} cut={board.cut} source={source} onToggle={pass.onToggle} onDismiss={pass.onDismiss} />}
+          <div className="flex h-6 flex-none items-center gap-3">
             {selection && words.length > 0 ? (
               <SelectionBar words={words} clips={clips} source={source} selection={selection} onEdit={onEdit} onClear={() => onSelect(null)} />
             ) : (
-              <div className="truncate text-[11px] leading-5 text-fg3" title={board.video.path}>
+              <div className="min-w-0 flex-1 truncate text-[11px] text-fg3" title={board.video.path}>
+                <span className="t-tc text-fg2">
+                  {formatTimecode(clock.durationMs || info?.durationMs || 0)[0]}
+                  {shortened && <span className="text-lava"> · was {formatTimecode(info.durationMs)[0]}</span>}
+                </span>
+                {" · "}
                 {info && `${info.width}×${info.height} · ${info.fps} fps · ${info.videoCodec} · `}
                 {index.loudnessLufs !== null && `${index.loudnessLufs.toFixed(0).replace("-", "−")} LUFS · `}
                 {info && `${formatBytes(info.sizeBytes)} · `}
                 {board.video.path}
               </div>
             )}
-            <Filmstrip index={index} clips={clips} source={source} current={shot} onSeekSource={onSeekSource} />
-            {cut && cut.zooms.length > 0 && (
-              <div role="list" aria-label="Zooms" className="flex flex-none flex-wrap gap-1.5 text-[11px]">
-                {cut.zooms.map((z) => (
-                  <div role="listitem" key={z.id} data-zoom={z.id} className="flex h-6 items-center rounded-md bg-raised text-fg2">
-                    <button type="button" onClick={() => onSeek(z.atMs)} className="h-full pr-1 pl-2 hover:text-fg" title="Play from this zoom">
-                      zoom {formatTimecode(z.atMs)[0]} · {z.scale}×
-                    </button>
-                    <button type="button" aria-label={`Remove the zoom at ${formatTimecode(z.atMs)[0]}`} onClick={() => onRemoveZoom(z.id)} className="grid h-full place-items-center pr-1.5 pl-0.5 text-fg3 hover:text-lava">
-                      <X size={12} strokeWidth={2} aria-hidden="true" />
-                    </button>
-                  </div>
+            {reshaped && cut && (
+              <div role="group" aria-label="Framing" className="flex flex-none rounded-md bg-raised p-0.5 text-[11px]" title={cut.framing.mode === "fill" ? "Drag the video to move the crop" : undefined}>
+                {(["fill", "fit"] as const).map((m) => (
+                  <button key={m} type="button" aria-pressed={cut.framing.mode === m} onClick={() => onFraming(m)} className={`h-5 rounded px-2 ${cut.framing.mode === m ? "bg-panel text-fg" : "text-fg3 hover:text-fg2"}`}>
+                    {m}
+                  </button>
                 ))}
               </div>
             )}
-            {cut && onLayer && <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} />}
-            {cut && new Set(cut.clips.map((c) => c.source)).size > 1 && <p data-several className="text-[11px] text-fg3">This cut plays {new Set(cut.clips.map((c) => c.source)).size} recordings; the script below is {board.video.name}'s.</p>}
-            <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
-          </>
-        ) : (
-          <Details board={board} />
-        )}
-      </div>
+            <span className="flex-none text-[11px] text-fg3">space plays{words.length > 0 && ` · ⌫ cuts · ${undoKey} undoes`}</span>
+          </div>
+          {cut && <Timeline cut={cut} clock={clock} indexes={all} names={names} onSeek={onSeek} onRemoveZoom={onRemoveZoom} layers={onLayer && cut.layers.length > 0 ? <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} durationMs={Math.max(1, clock.durationMs)} /> : undefined} />}
+          {cut && new Set(cut.clips.map((c) => c.source)).size > 1 && <p data-several className="flex-none text-[11px] text-fg3">This cut plays {new Set(cut.clips.map((c) => c.source)).size} recordings; the script below is {board.video.name}'s.</p>}
+          <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
+        </>
+      ) : (
+        <Details board={board} />
+      )}
     </section>
   )
 }
@@ -189,31 +127,6 @@ function SelectionBar({ words, clips, source, selection, onEdit, onClear }: Sele
       <button type="button" onClick={onClear} className={`${action} text-fg3 hover:text-fg2`}>
         esc
       </button>
-    </div>
-  )
-}
-
-function Filmstrip({ index, clips, source, current, onSeekSource }: { index: VideoIndex; clips: Clip[] | null; source: string; current: number; onSeekSource: (ms: number) => void }) {
-  return (
-    <div role="list" aria-label="Shots" className="flex flex-none gap-1 overflow-x-auto pb-0.5">
-      {index.shots.map((s, i) => {
-        const cut = clips !== null && !clips.some((c) => c.source === source && c.inMs < s.endMs && c.outMs > s.startMs)
-        return (
-          <div role="listitem" key={s.startMs}>
-            <button
-              type="button"
-              data-shot
-              data-cut={cut ? "" : undefined}
-              aria-label={`Shot ${i + 1}, at ${formatTimecode(s.startMs)[0]}${cut ? ", cut" : ""}`}
-              aria-current={i === current ? "true" : undefined}
-              onClick={() => onSeekSource(s.startMs)}
-              className={`block overflow-hidden rounded-[3px] ${i === current ? "outline-[1.5px] outline-offset-1 outline-sulfur outline-solid" : cut ? "opacity-30 grayscale" : "opacity-80 hover:opacity-100"}`}
-            >
-              <img src={s.frame} alt="" className="block h-10 w-auto" />
-            </button>
-          </div>
-        )
-      })}
     </div>
   )
 }

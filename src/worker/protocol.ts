@@ -6,12 +6,14 @@ import type { ImportProgress, VideoIndex } from "../shared/media-index"
 import type { ExportOptions, ExportProgress, ExportResult } from "./exporter"
 import type { FrameOptions } from "./frame"
 import type { ImportOptions } from "./importer"
+import type { PeaksOptions } from "./peaks"
 
 export interface Jobs {
   probe: { args: { file: string }; result: ProbeResult; progress: never }
   import: { args: ImportOptions; result: VideoIndex; progress: ImportProgress }
   export: { args: ExportOptions; result: ExportResult; progress: ExportProgress }
   frame: { args: FrameOptions; result: string; progress: never }
+  peaks: { args: PeaksOptions; result: string; progress: never }
 }
 
 export type JobName = keyof Jobs

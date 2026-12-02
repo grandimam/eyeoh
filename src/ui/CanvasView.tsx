@@ -10,6 +10,7 @@ import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurfa
 import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
 import { ProjectHome } from "./ProjectHome"
+import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./FilesDrawer"
 import { INSPECTOR_WIDTH } from "./DesignInspector"
 import { LAYERS_WIDTH } from "./LayersPanel"
@@ -20,6 +21,7 @@ import { stem, type Board } from "./types"
 
 interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
+  playback: Playback | null // the selected video's controls, drawn on it
   home: ComponentProps<typeof ProjectHome> | null // what's in the folder, while the page is empty
   boards: Board[] // the ones on the page
   designs: DesignBoard[]
@@ -94,7 +96,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -388,6 +390,7 @@ export function CanvasView({ chromeInset, home, boards, designs, pages, page, on
                       fileUrls={fileUrls}
                       recordings={recordingsBySource}
                       selected={b.id === selected}
+                      playback={b.id === selected ? playback : null}
                       tool={tool}
                       onSelect={() => onSelect(b.id)}
                       onReframe={(x, y) => b.cut && onReframe(b.cut.id, x, y)}
@@ -678,6 +681,7 @@ interface BoardProps {
   fileUrls: Record<string, string> // the folder's files, by path, for music
   recordings: Record<string, { proxy: string; words: Word[] }> // every read recording, by source id
   selected: boolean
+  playback: Playback | null // its controls, when it's selected
   tool: Tool
   onSelect: () => void
   onReframe: (x: number, y: number) => void
@@ -686,7 +690,7 @@ interface BoardProps {
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, box, fileUrls, recordings, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
+function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
@@ -717,7 +721,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, tool, onSelect
     [cut, board.info],
   )
   return (
-    <div data-item={board.id} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
+    <div data-item={board.id} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="group/video absolute" style={box}>
       <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] flex-col gap-1">
         <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap" title={meta}>
           <span className={`flex-none font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{board.cut?.name ?? stem(board.video.name)}</span>
@@ -755,6 +759,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, tool, onSelect
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left text-[11px] text-lava">{board.error}</span>}
       </button>
+      {playback && board.index && <PlayerControls {...playback} cut={cut} index={board.index} compact={box.width < 330} />}
     </div>
   )
 }

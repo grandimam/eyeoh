@@ -1016,6 +1016,7 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
+            playback={sel?.cut ? { clock, onToggle: toggle, onSeekSource: seekSource, onCaptions: (on) => void setCaptions(on), onSound: (change) => void changeSound(change), audioFiles: files.filter((f) => f.kind === "audio").map((f) => f.path) } : null}
             home={
               project?.dir
                 ? {
@@ -1176,14 +1177,12 @@ export function App() {
             undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
             onSelect={setSelection}
             onEdit={(kind) => void editWords(kind)}
-            onCaptions={(on) => void setCaptions(on)}
-            audioFiles={files.filter((f) => f.kind === "audio").map((f) => f.path)}
-            onSound={(change) => void changeSound(change)}
+            indexes={Object.fromEntries(recordings.flatMap((r) => (r.sourceId && r.index ? [[r.sourceId, r.index]] : [])))}
+            names={Object.fromEntries(recordings.flatMap((r) => (r.sourceId ? [[r.sourceId, stem(r.video.name)]] : [])))}
             onLayer={(op) => void editLayer(op)}
             images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))}
             onFraming={(mode) => void setFraming(mode)}
             onRemoveZoom={(id) => void removeZoom(id)}
-            onToggle={toggle}
             onSeek={seek}
             onSeekSource={seekSource}
           />

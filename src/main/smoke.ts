@@ -834,7 +834,7 @@ const IMPORT_CHECK = `
     video.currentTime = video.currentTime + 0.05;
     litWord = await until(() => { const s = words().find((x) => x.className.includes("inset")); return s ? s.textContent : ""; }, 3000, "no word lit up (clock " + document.querySelector("[aria-label^='At ']")?.getAttribute("aria-label") + ", active video at " + board().querySelector("video[data-active]")?.currentTime + ", the first is " + (board().querySelector("video[data-active]") === video ? "" : "not ") + "active)");
   }
-  return { pass, board: true, imported, proxy, duration: dur, shots: shotButtons.length, frames, details, transcript, text, litWord };
+  return { pass, board: true, imported, proxy, duration: dur, shots: new Set(shotButtons.map((s) => s.dataset.shot)).size, frames, details, transcript, text, litWord };
 `
 
 // Drag from the first of the words to the last, then press ⌫.

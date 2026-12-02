@@ -76,6 +76,5 @@ project, plan, search, check its work, ask, remember), recipes (/thumbnail,
 project saves for reuse, several takes into one cut, chats kept with the
 project, and checkpoints (back to any step of a task). Next:
 
-1. **The timeline**: the dock as the cut's video and audio tracks, with the
-   player's controls on the video itself.
-2. **Background tasks**: let a long task run while the creator keeps working.
+1. **Background tasks**: let a long task run while the creator keeps working.
+2. **Trimming on the timeline**: drag a clip's edges, as the script cuts words.

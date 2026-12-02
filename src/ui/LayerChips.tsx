@@ -11,12 +11,13 @@ interface Props {
   images: Array<{ path: string; url: string }>
   onSeek: (boardMs: number) => void
   onLayer: (op: LayerOp) => void
+  durationMs?: number // laid out in time, as a timeline track
 }
 
 // LayerChips: what's drawn over a video (title cards, lower thirds, end
 // screens…), a chip each in its dock. A click plays from it and opens it:
 // its fields (a component's), when it shows and for how long, or remove it.
-export function LayerChips({ cut, images, onSeek, onLayer }: Props) {
+export function LayerChips({ cut, images, onSeek, onLayer, durationMs }: Props) {
   const [open, setOpen] = useState<string | null>(null)
   const root = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -44,7 +45,7 @@ export function LayerChips({ cut, images, onSeek, onLayer }: Props) {
   }
   const sec = (ms: number) => Math.round(ms / 100) / 10
   return (
-    <div ref={root} role="list" aria-label="Layers" className="relative flex flex-none flex-wrap gap-1.5 text-[11px]">
+    <div ref={root} role="list" aria-label="Layers" className={durationMs ? "relative h-6 text-[10.5px]" : "relative flex flex-none flex-wrap gap-1.5 text-[11px]"}>
       {cut.layers.map((l) => (
         <button
           key={l.id}
@@ -52,14 +53,16 @@ export function LayerChips({ cut, images, onSeek, onLayer }: Props) {
           role="listitem"
           data-layer={l.id}
           aria-expanded={open === l.id}
+          title={`${name(l.html)} · ${formatTimecode(l.atMs)[0]}`}
+          style={durationMs ? { left: `${(Math.min(l.atMs, durationMs) / durationMs) * 100}%`, width: `max(${(Math.min(l.durationMs, durationMs - Math.min(l.atMs, durationMs)) / durationMs) * 100}%, 28px)` } : undefined}
           onClick={() => {
             onSeek(l.atMs)
             setOpen((o) => (o === l.id ? null : l.id))
           }}
-          className={`flex h-6 items-center gap-1.5 rounded-md px-2 ${open === l.id ? "bg-sulfur-soft text-sulfur-ink" : "bg-raised text-fg2 hover:text-fg"}`}
+          className={`flex h-6 items-center gap-1.5 overflow-hidden whitespace-nowrap ${durationMs ? "absolute inset-y-0 rounded-[4px] px-1.5" : "rounded-md px-2"} ${open === l.id ? "bg-sulfur-soft text-sulfur-ink" : "bg-raised text-fg2 hover:text-fg"}`}
         >
-          <Layers size={11} strokeWidth={1.75} aria-hidden="true" />
-          {name(l.html)} · {formatTimecode(l.atMs)[0]}
+          <Layers size={11} strokeWidth={1.75} aria-hidden="true" className="flex-none" />
+          <span className="truncate">{durationMs ? name(l.html) : `${name(l.html)} · ${formatTimecode(l.atMs)[0]}`}</span>
         </button>
       ))}
       {layer && (
