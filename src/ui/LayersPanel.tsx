@@ -1,4 +1,4 @@
-import { Blocks, ChevronDown, ChevronRight, Group, Image, Layers, Square, Type, type LucideIcon } from "lucide-react"
+import { Blocks, Group, Image, Layers, Square, Type, X, type LucideIcon } from "lucide-react"
 import { useMemo } from "react"
 import type { DesignBoard } from "../shared/project"
 import { parseBody, tree, type LayerKind } from "./design-dom"
@@ -8,28 +8,27 @@ const ICONS: Record<LayerKind, LucideIcon> = { text: Type, image: Image, shape: 
 interface Props {
   design: DesignBoard
   selected: string | null
-  open: boolean
-  onOpen: (open: boolean) => void
+  onClose: () => void
   onSelect: (path: string) => void
 }
 
 export const LAYERS_WIDTH = 232
 
-// LayersPanel: the selected design's elements, outermost first, under the
-// page pill at the top left of the canvas (beside the tools), as Figma keeps
-// layers under its pages. It folds to its title.
-export function LayersPanel({ design, selected, open, onOpen, onSelect }: Props) {
+// LayersPanel: the selected design's elements, outermost first, opening from
+// the toolbar's Layers button at its side, as Figma keeps layers by its tools.
+export function LayersPanel({ design, selected, onClose, onSelect }: Props) {
   const items = useMemo(() => tree(parseBody(design.html)), [design.html])
   return (
-    <div data-layers className="absolute top-[58px] left-[60px] z-20 flex max-h-[calc(100%-160px)] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]" style={{ width: LAYERS_WIDTH }}>
-      <button type="button" aria-expanded={open} onClick={() => onOpen(!open)} className="flex h-9 flex-none items-center gap-2 px-3 text-left text-[12px] text-fg hover:bg-raised">
+    <div data-layers className="absolute top-0 left-[calc(100%+8px)] z-20 flex max-h-[min(560px,calc(100vh-220px))] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)] group-data-[flip]/rail:right-[calc(100%+8px)] group-data-[flip]/rail:left-auto" style={{ width: LAYERS_WIDTH }}>
+      <div className="flex h-9 flex-none items-center gap-2 pr-1.5 pl-3 text-[12px] text-fg">
         <Layers size={14} strokeWidth={1.75} aria-hidden="true" className="text-fg2" />
         <span className="font-medium">Layers</span>
         <span className="text-[11px] text-fg3">{items.length}</span>
-        {open ? <ChevronDown size={13} strokeWidth={2} aria-hidden="true" className="ml-auto text-fg3" /> : <ChevronRight size={13} strokeWidth={2} aria-hidden="true" className="ml-auto text-fg3" />}
-      </button>
-      {open && (
-        <div role="tree" aria-label="Layers" className="flex min-h-0 flex-col overflow-y-auto border-t border-line py-1.5">
+        <button type="button" aria-label="Close the layers" onClick={onClose} className="ml-auto grid size-6 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
+          <X size={12} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
+      <div role="tree" aria-label="Layers" className="flex min-h-0 flex-col overflow-y-auto border-t border-line py-1.5">
           {items.map((it) => (
             <button
               key={it.path}
@@ -48,8 +47,7 @@ export function LayersPanel({ design, selected, open, onOpen, onSelect }: Props)
               <span className="truncate">{it.label}</span>
             </button>
           ))}
-        </div>
-      )}
+      </div>
     </div>
   )
 }

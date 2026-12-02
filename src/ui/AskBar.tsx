@@ -1,7 +1,6 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, Minus, Moon, Square, SquarePen, Sun, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AgentQuestion, PlanItem } from "../shared/ipc"
-import type { Theme } from "./theme"
 import type { LogEntry } from "./types"
 
 // A chat: one conversation with the AI, as in Claude.
@@ -24,8 +23,6 @@ interface Props {
   onOpenFolder?: () => void
   onNewProject?: () => void
   onNotes?: () => void // EYEOH.md, in the creator's editor
-  theme: Theme
-  onTheme: (theme: Theme) => void
   onFiles?: () => void // the Files drawer, open or closed
   filesOpen?: boolean
   exportButton?: ReactNode // Export, for the selected board
@@ -51,7 +48,7 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, theme, onTheme, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
@@ -299,10 +296,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 EYEOH.md
               </button>
             )}
-            <button type="button" role="menuitem" data-theme-toggle onClick={() => onTheme(theme === "paper" ? "io" : "paper")} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-              {theme === "paper" ? <Moon size={13} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={13} strokeWidth={1.75} aria-hidden="true" />}
-              {theme === "paper" ? "Dark theme" : "Light theme"}
-            </button>
           </div>
         </div>
       )}

@@ -28,12 +28,14 @@ them up. See [brief.md](brief.md) for who it's for and why.
 
 ## The window: no header
 
-There's no header. On macOS the traffic lights float at the canvas's top
-left, with the Pages pill beside them (it, and the space around the lights,
-move the window); full screen, or with Files open, the pill moves left. The
-ask bar carries the rest: the project (its menu opens another, makes a new
-one, opens EYEOH.md and switches the theme), Files, and Export for the
-selected board. While the agent works, a flame of light runs back and forth
+There's no header, and the canvas has one floating toolbar, at the left
+under the traffic lights (the space around them moves the window): its
+pages, the selected design's layers (a list that opens beside it), the
+tools, Insert, the zoom and the theme. Its grip moves it anywhere on the
+canvas, where it stays; a double-click on the grip puts it back, and its
+menus open on whichever side has room. The ask bar carries the rest: the
+project (its menu opens another, makes a new one, opens EYEOH.md), Files,
+and Export for the selected board. While the agent works, a flame of light runs back and forth
 along the chat's top edge (a gentle pulse with reduced motion).
 
 An open project with nothing on its page shows its home on the canvas: the

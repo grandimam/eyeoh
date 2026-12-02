@@ -1016,6 +1016,26 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
+            layers={{
+              open: layersOpen,
+              onToggle: () => setLayersOpen((o) => !o),
+              panel: selDesign ? (
+                <LayersPanel
+                  design={selDesign}
+                  selected={designElement}
+                  onClose={() => setLayersOpen(false)}
+                  onSelect={(path) => {
+                    setInside(true)
+                    setDesignElement(path)
+                  }}
+                />
+              ) : null,
+            }}
+            theme={theme}
+            onTheme={(t) => {
+              applyTheme(t)
+              setTheme(t)
+            }}
             playback={sel?.cut ? { clock, onToggle: toggle, onSeek: seek, onSeekSource: seekSource, onCaptions: (on) => void setCaptions(on), onSound: (change) => void changeSound(change), audioFiles: files.filter((f) => f.kind === "audio").map((f) => f.path) } : null}
             home={
               project?.dir
@@ -1111,11 +1131,6 @@ export function App() {
             onOpenFolder={onOpen}
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             onNotes={bridge && project?.dir ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
-            theme={theme}
-            onTheme={(t) => {
-              applyTheme(t)
-              setTheme(t)
-            }}
             onFiles={project?.dir ? () => setFilesOpen((o) => !o) : undefined}
             filesOpen={filesOpen}
             onRewind={(task, step, label) => void rewind(task, step, label)}
@@ -1145,16 +1160,6 @@ export function App() {
           />
           {selDesign && (
             <>
-              <LayersPanel
-                design={selDesign}
-                selected={designElement}
-                open={layersOpen}
-                onOpen={setLayersOpen}
-                onSelect={(path) => {
-                  setInside(true)
-                  setDesignElement(path)
-                }}
-              />
               <DesignInspector design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />
             </>
           )}
