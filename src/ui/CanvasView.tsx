@@ -1,7 +1,7 @@
 import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
-import { COMPONENTS, type Brand } from "../shared/components"
+import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Page } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
@@ -50,6 +50,7 @@ interface CanvasProps {
   onDropAsset?: (asset: DraggedAsset, at: At) => void // from Files: a board of it, there
   brand: Brand // for components
   onInsert?: (kind: string) => void // a component into the selected design
+  kinds: Array<{ kind: string; label: string }> // what Insert offers
   options: Record<string, { index: number; total: number }> // designs that are one of a task's options
   fileUrls: Record<string, string> // the folder's files, by path
   onKeep: (id: string) => void
@@ -88,7 +89,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, options, onKeep, fileUrls, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -431,7 +432,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
           onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)}
         />
       )}
-      <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+      <ToolRail onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       {items.length > 0 && (
         <div className="absolute bottom-3 left-3.5 flex items-center gap-0.5 rounded-md border border-line bg-panel p-0.5 text-[11px] text-fg2">
           <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={() => zoomBy(1 / 1.25)} className="grid size-6 place-items-center rounded hover:bg-raised hover:text-fg">
@@ -468,6 +469,7 @@ const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: 
 
 interface ToolRailProps {
   onInsert?: (kind: string) => void // with a design selected
+  kinds: Array<{ kind: string; label: string }>
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void
   video: { name: string; width: number; height: number } | null // the selected video board
@@ -475,7 +477,7 @@ interface ToolRailProps {
   onTool: (tool: Tool) => void
 }
 
-function ToolRail({ onNewDesign, onNewVersion, onInsert, video, tool, onTool }: ToolRailProps) {
+function ToolRail({ onNewDesign, onNewVersion, onInsert, kinds, video, tool, onTool }: ToolRailProps) {
   const [menu, setMenu] = useState(false)
   const [insert, setInsert] = useState(false)
   useEffect(() => {
@@ -590,7 +592,7 @@ function ToolRail({ onNewDesign, onNewVersion, onInsert, video, tool, onTool }: 
         {insert && onInsert && (
           <div role="menu" aria-label="Insert" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[210px] flex-col rounded-lg border border-line bg-panel p-1">
             <div className="t-label px-2.5 pt-2 pb-1">Insert</div>
-            {COMPONENTS.map((c) => (
+            {kinds.map((c) => (
               <button key={c.kind} type="button" role="menuitem" data-insert-kind={c.kind} onClick={() => (onInsert(c.kind), setInsert(false))} className="flex h-7 items-center rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised">
                 {c.label}
               </button>

@@ -34,6 +34,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     listFiles: (): Promise<AssetEntry[]> => ipcRenderer.invoke("eyeoh:project:files"),
     projectBrand: () => ipcRenderer.invoke("eyeoh:project:brand"),
     recipes: () => ipcRenderer.invoke("eyeoh:project:recipes"),
+    components: () => ipcRenderer.invoke("eyeoh:project:components"),
     onProjectChanged: (listener: () => void) => {
       const handler = () => listener()
       ipcRenderer.on("eyeoh:project:changed", handler)

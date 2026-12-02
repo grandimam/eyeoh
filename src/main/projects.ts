@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import type { CustomComponent } from "../shared/components"
 import { recipeFile, recipeName, recipeText, type Recipe } from "../shared/recipes"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
@@ -124,6 +125,32 @@ export class ProjectStore {
     }
     const notes = text.search(/^## Notes[ \t]*$/m)
     this.writeNotes(notes >= 0 ? `${text.slice(0, notes)}${section}\n\n${text.slice(notes)}` : `${text.trimEnd()}\n\n${section}\n`)
+  }
+
+  // The project's own components, in .eyeoh/components/<kind>.json.
+  listComponents(): CustomComponent[] {
+    const dir = path.join(this.need(), EYEOH_DIR, "components")
+    try {
+      return fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith(".json"))
+        .sort()
+        .flatMap((f) => {
+          try {
+            return [JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as CustomComponent]
+          } catch {
+            return []
+          }
+        })
+    } catch {
+      return []
+    }
+  }
+
+  saveComponent(c: CustomComponent) {
+    const dir = path.join(this.need(), EYEOH_DIR, "components")
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, `${c.kind}.json`), JSON.stringify(c, null, 2) + "\n")
   }
 
   // The project's own recipes, in .eyeoh/recipes/<name>.md.

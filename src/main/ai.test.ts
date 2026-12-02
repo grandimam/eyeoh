@@ -347,6 +347,25 @@ describe("components", () => {
   })
 })
 
+describe("a project's own components", () => {
+  it("are saved by the agent, then reused instead of written again", async () => {
+    const thumb: DesignBoard = designBoardFor("d1", "thumbnail", 1280, 720)
+    const { call } = scripted([
+      { content: [tool("t1", "save_component", { name: "quote card", label: "Quote card", about: "a big pull quote", template: '<div style="font-family:{{brand.heading}}">“{{quote}}”</div>', fields: [{ key: "quote", label: "Quote", type: "text", default: "…" }] })], stop: "tool_use" },
+      { content: [tool("t2", "add_component", { board: "thumbnail", kind: "quote-card", props: { quote: "Ship it" } })], stop: "tool_use" },
+      { content: [text("Saved and used it.")], stop: "end_turn" },
+    ])
+    const saved: unknown[] = []
+    const { registerComponents } = await import("../shared/components")
+    const r = await new Assistant(call, "m").ask("make a quote card I can reuse", ctx({ board: thumb, boards: [thumb] }), hooks({ saveComponent: (c) => (saved.push(c), registerComponents([c])) }).h)
+    expect(saved).toHaveLength(1)
+    const design = r.boards.find((b): b is DesignBoard => b.kind === "design")!
+    expect(design.html).toContain('data-component="quote-card"')
+    expect(design.html).toContain("“Ship it”")
+    registerComponents([])
+  })
+})
+
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
     const d = describeRecording({ source, index })

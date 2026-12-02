@@ -55,3 +55,21 @@ describe("the brand", () => {
     expect(parseBrand(`${s}\n`).colors.accent).toBe("#00ff88")
   })
 })
+
+describe("a project's own components", () => {
+  it("fill their template with fields and the brand, safely, and are known once registered", async () => {
+    const { customComponentFrom, registerComponents, componentKind: kindOf, cleanProps: clean, componentMarkup: markup } = await import("./components")
+    const c = customComponentFrom({ kind: "Quote Card", label: "Quote card", about: "a quote", template: '<div style="font-family:{{brand.heading}};color:{{tint}}">“{{quote}}”</div>', fields: [{ key: "quote", label: "Quote", type: "text", default: "Hi" }, { key: "tint", label: "Tint", type: "color", default: "#ff0000" }] })
+    expect(c.kind).toBe("quote-card")
+    expect(() => customComponentFrom({ kind: "x", label: "x", about: "x", template: "<img onerror=alert(1)>", fields: [] })).toThrow(/scripts/)
+    expect(() => customComponentFrom({ kind: "thumbnail", label: "x", about: "x", template: "x", fields: [] })).toThrow(/built-in/)
+    registerComponents([c])
+    const k = kindOf("quote-card")!
+    const html = markup(k, "c1", clean(k, { quote: "<b>ship</b>", tint: "red;}" }, DEFAULT_BRAND), DEFAULT_BRAND, frame)
+    expect(html).toContain("&lt;b&gt;ship&lt;/b&gt;")
+    expect(html).toContain("font-family:'Archivo Black'")
+    expect(html).toContain("color:#000000") // a colour that isn't one
+    registerComponents([])
+    expect(kindOf("quote-card")).toBeUndefined()
+  })
+})

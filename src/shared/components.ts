@@ -214,8 +214,77 @@ export const COMPONENTS: ComponentKind[] = [
   },
 ]
 
+// A project's own components: HTML the AI (or the creator) wrote once for
+// something no built-in covers, saved with its fields so it's reused, never
+// written again. Kept in .eyeoh/components/<kind>.json. The template is the
+// HTML inside the component, with {{field}} where a field's value goes and
+// {{brand.heading}}, {{brand.body}}, {{brand.background}}, {{brand.text}},
+// {{brand.accent}} for the brand's.
+export interface CustomComponent {
+  kind: string
+  label: string
+  about: string
+  fields: Field[]
+  defaults: Props
+  template: string
+  box?: boolean // a box in the frame (else the whole frame)
+}
+
+let custom: ComponentKind[] = []
+
+// registerComponents makes a project's own components known here.
+export function registerComponents(list: CustomComponent[]) {
+  custom = list.filter((c) => !COMPONENTS.some((b) => b.kind === c.kind)).map(customKind)
+}
+
+// allComponents: the built-ins, then the project's own.
+export function allComponents(): ComponentKind[] {
+  return [...COMPONENTS, ...custom]
+}
+
 export function componentKind(kind: string): ComponentKind | undefined {
-  return COMPONENTS.find((c) => c.kind === kind)
+  return allComponents().find((c) => c.kind === kind)
+}
+
+function customKind(c: CustomComponent): ComponentKind {
+  return {
+    kind: c.kind,
+    label: c.label,
+    about: c.about,
+    fields: c.fields,
+    defaults: () => ({ ...c.defaults }),
+    place: c.box ? (w, h) => ({ x: Math.round(w * 0.25), y: Math.round(h * 0.25), width: Math.round(w * 0.5), height: Math.round(h * 0.5) }) : full,
+    render: (p, b) => fillTemplate(c.template, c.fields, p, b),
+  }
+}
+
+// fillTemplate puts fields' values and the brand into a template, each
+// made safe for where it goes: text escaped, colours checked, pictures
+// eyeoh's own only.
+export function fillTemplate(template: string, fields: Field[], p: Props, b: Brand): string {
+  const brand: Record<string, string> = { heading: font(b.heading), body: font(b.body), background: b.colors.background, text: b.colors.text, accent: b.colors.accent }
+  return template
+    .replace(/\{\{\s*brand\.(\w+)\s*\}\}/g, (_m, k: string) => brand[k] ?? "")
+    .replace(/\{\{\s*([\w-]+)\s*\}\}/g, (_m, k: string) => {
+      const f = fields.find((x) => x.key === k)
+      const v = p[k]
+      if (!f) return ""
+      if (f.type === "image") return url(v)
+      if (f.type === "color") return color(v, "#000000")
+      if (f.type === "number") return String(num(v, 0))
+      return esc(v)
+    })
+}
+
+// customComponentFrom checks a component the AI or the creator saves.
+export function customComponentFrom(raw: { kind: string; label: string; about: string; template: string; fields: Array<{ key: string; label: string; type: FieldType; default?: string | number; choices?: string[]; min?: number; max?: number }>; box?: boolean }): CustomComponent {
+  const kind = raw.kind.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
+  if (!kind) throw new Error("a component needs a name")
+  if (COMPONENTS.some((c) => c.kind === kind)) throw new Error(`"${kind}" is a built-in component`)
+  if (/<script|on\w+\s*=|javascript:/i.test(raw.template)) throw new Error("a component's HTML can't have scripts")
+  const fields: Field[] = raw.fields.slice(0, 20).map((f) => ({ key: f.key.replace(/[^\w-]/g, "").slice(0, 30), label: f.label.slice(0, 40), type: f.type, ...(f.choices ? { choices: f.choices.slice(0, 12).map(String) } : {}), ...(f.min !== undefined ? { min: f.min } : {}), ...(f.max !== undefined ? { max: f.max } : {}) }))
+  const defaults: Props = Object.fromEntries(raw.fields.map((f, i) => [fields[i]!.key, f.default ?? (f.type === "number" ? 0 : "")]))
+  return { kind, label: raw.label.slice(0, 40) || kind, about: raw.about.slice(0, 300), fields, defaults, template: raw.template.slice(0, 50_000), ...(raw.box ? { box: true } : {}) }
 }
 
 // The props a kind takes, kept to its fields, with its defaults for the rest.

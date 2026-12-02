@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
-import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, updateComponent } from "../shared/components"
+import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
 import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
@@ -201,6 +201,7 @@ function openProject(dir: string) {
   readQueue.length = 0
   failed.clear()
   for (const b of s.project!.boards) if (b.kind === "video" && b.clips[0]) boardSources.set(b.id, b.clips[0].source)
+  registerComponents(s.listComponents())
   rememberRecent(s.dir!, s.project!.name)
   watcher?.close()
   try {
@@ -568,6 +569,11 @@ function start() {
     return rel
   })
 
+  ipcMain.handle(IPC.components, (e) => {
+    checkSender(e)
+    return projects?.dir ? projects.listComponents() : []
+  })
+
   ipcMain.handle(IPC.recipes, (e) => {
     checkSender(e)
     const own = projects?.dir ? projects.listRecipes() : []
@@ -923,6 +929,10 @@ function start() {
           writeNotes: (text) => projects!.writeNotes(text),
           setBrand: (section) => projects!.setBrand(section),
           saveRecipe: (name, description, prompt) => projects!.saveRecipe(name, description, prompt),
+          saveComponent: (c) => {
+            projects!.saveComponent(c)
+            registerComponents(projects!.listComponents())
+          },
           writeTextFile: (file, text) => projects!.writeTextFile(file, text),
           askCreator: (question, options) =>
             new Promise<string>((resolve, reject) => {

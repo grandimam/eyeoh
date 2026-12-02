@@ -60,7 +60,12 @@ one: its fields, when it shows and for how long, or remove it; an image dropped 
 becomes an image component. The AI adds them with `add_component` (on a
 design, or over a video as a layer) and changes them with
 `update_component`; it writes HTML itself only for what no component
-covers. Every component uses the brand: EYEOH.md's Brand section (heading
+covers, and when that's something the creator will want again (a style of
+title, a recurring layout) it saves it with `save_component` as one of the
+project's own: a template with {{field}} and {{brand.*}} placeholders, filled
+safely (text escaped, colours checked, eyeoh's pictures only), kept in
+.eyeoh/components/<kind>.json, offered in Insert and reused from then on.
+Every component uses the brand: EYEOH.md's Brand section (heading
 and body fonts, background, text and accent colours, a logo file), set by
 hand or by the AI's `set_brand`.
 

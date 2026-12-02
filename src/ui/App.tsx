@@ -20,7 +20,7 @@ import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
-import { DEFAULT_BRAND, type Brand } from "../shared/components"
+import { allComponents, DEFAULT_BRAND, registerComponents, type Brand } from "../shared/components"
 import type { Edit } from "../shared/edit"
 import type { SoundChange } from "./SoundPanel"
 import { BUILT_IN_RECIPES, expandRecipe, type Recipe } from "../shared/recipes"
@@ -79,6 +79,17 @@ export function App() {
   // The brand every component uses, from EYEOH.md.
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
   const [recipes, setRecipes] = useState<Recipe[]>(BUILT_IN_RECIPES)
+  // The components Insert offers: the built-ins and the project's own.
+  const [kinds, setKinds] = useState(() => allComponents().map((c) => ({ kind: c.kind, label: c.label })))
+  const refreshComponents = useCallback(async () => {
+    if (!bridge) return
+    try {
+      registerComponents(await bridge.components())
+      setKinds(allComponents().map((c) => ({ kind: c.kind, label: c.label })))
+    } catch {
+      // none
+    }
+  }, [bridge])
   // Options: designs one task made side by side, to keep one of.
   const [optionGroups, setOptionGroups] = useState<string[][]>([])
   const pendingInsert = useRef<string | null>(null)
@@ -166,6 +177,7 @@ export function App() {
     setRecent(st.recent)
     setBrand(st.brand)
     void bridge.recipes().then(setRecipes, () => {})
+    void refreshComponents()
     setRecordings(recs)
     setFiles(st.files)
     setBoards(videos)
@@ -614,6 +626,7 @@ export function App() {
         // It may have saved a recipe, or changed the brand.
         void bridge.recipes().then(setRecipes, () => {})
         void bridge.projectBrand().then(setBrand, () => {})
+        void refreshComponents()
       }
     },
     [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say, recipes],
@@ -1028,6 +1041,7 @@ export function App() {
             onDropAsset={(asset, at) => void useAsset(asset, at)}
             brand={brand}
             onInsert={selDesign || sel?.cut ? insertComponent : undefined}
+            kinds={kinds}
             options={Object.fromEntries(
               optionGroups
                 .map((g) => g.filter((id) => designs.some((d) => d.id === id)))

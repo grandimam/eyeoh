@@ -16,7 +16,7 @@ import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
-import { brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type Props } from "../shared/components"
+import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
 import type { PlanItem } from "../shared/ipc"
 import type { Asset } from "./projects"
 
@@ -87,6 +87,7 @@ export interface AskHooks {
   setBrand?: (section: string) => void // EYEOH.md's Brand section, rewritten
   saveRecipe?: (name: string, description: string, prompt: string) => string // its name, cleaned
   writeTextFile?: (file: string, text: string) => string // its path in the folder
+  saveComponent?: (c: CustomComponent) => void // a component of the project's own, saved and known
   signal: AbortSignal
 }
 
@@ -278,6 +279,7 @@ const inputs = {
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
   add_component: z.object({ board: boardArg, kind: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().positive().optional(), height: z.number().positive().optional(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional() }),
   update_component: z.object({ board: boardArg, id: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])) }),
+  save_component: z.object({ name: z.string().min(1).max(60), label: z.string().min(1).max(60), about: z.string().min(1).max(300), template: z.string().min(1).max(50_000), fields: z.array(z.object({ key: z.string().min(1).max(30), label: z.string().min(1).max(40), type: z.enum(["text", "longtext", "color", "image", "number", "choice"]), default: z.union([z.string(), z.number()]).optional(), choices: z.array(z.string()).optional() })).max(20), box: z.boolean().optional() }),
   save_recipe: z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), prompt: z.string().min(1).max(8000) }),
   write_text_file: z.object({ path: z.string().min(1).max(300), text: z.string().max(200_000) }),
   set_brand: z.object({ heading_font: z.string().min(1).max(60).optional(), body_font: z.string().min(1).max(60).optional(), background: z.string().optional(), text: z.string().optional(), accent: z.string().optional(), logo: z.string().max(300).optional() }),
@@ -327,9 +329,14 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   add_component: {
     name: "add_component",
     description: `Put a built-in component on a board: on a design, an element (in the box x, y, width, height in px, or where it usually goes); on a video, a layer over it from at_ms for duration_ms (cut time). kind is one of: ${COMPONENTS.map((c) => c.kind).join(", ")}. props are its fields (left out: the brand's defaults); images are URLs from grab_frame or use_asset. Returns its id.`,
-    input_schema: obj({ board: boardProp, kind: { type: "string", enum: COMPONENTS.map((c) => c.kind) }, props: { type: "object", description: "the component's fields", additionalProperties: { type: ["string", "number"] } }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" } }, ["kind"]),
+    input_schema: obj({ board: boardProp, kind: { type: "string", description: "a built-in kind, or one of the project's own" }, props: { type: "object", description: "the component's fields", additionalProperties: { type: ["string", "number"] } }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" } }, ["kind"]),
   },
   update_component: { name: "update_component", description: "Change a component's fields by its id (on a design, or in a video's layer); fields left out stay as they are. It's re-rendered where it is.", input_schema: obj({ board: boardProp, id: { type: "string" }, props: { type: "object", additionalProperties: { type: ["string", "number"] } } }, ["id", "props"]) },
+  save_component: {
+    name: "save_component",
+    description: "Save something you made by hand (HTML no built-in component covers, which the creator will want again: a style of title, a recurring layout) as a component of this project, with fields, so it's reused with add_component instead of written again. template is the HTML inside the component, inline styles only, with {{key}} where each field's value goes and {{brand.heading}}, {{brand.body}}, {{brand.background}}, {{brand.text}}, {{brand.accent}} for the brand's. box: true for a piece in a box (else the whole frame).",
+    input_schema: obj({ name: { type: "string" }, label: { type: "string" }, about: { type: "string", description: "what it's for, for you later" }, template: { type: "string" }, fields: { type: "array", items: obj({ key: { type: "string" }, label: { type: "string" }, type: { type: "string", enum: ["text", "longtext", "color", "image", "number", "choice"] }, default: { type: ["string", "number"] }, choices: { type: "array", items: { type: "string" } } }, ["key", "label", "type"]) }, box: { type: "boolean" } }, ["name", "label", "about", "template", "fields"]),
+  },
   save_recipe: { name: "save_recipe", description: "Save a recipe: a task the creator asks for again and again, run later as /name in the ask box. prompt is the task, written as you'd want to be asked it, with $ARGUMENTS where what they type after the name goes. Only when the creator asks to save one.", input_schema: obj({ name: { type: "string", description: "lowercase, with dashes" }, description: { type: "string", description: "one line, shown in the list" }, prompt: { type: "string" } }, ["name", "description", "prompt"]) },
   write_text_file: { name: "write_text_file", description: "Write a text file into the project folder: titles, a description, chapters, a script, subtitles. Markdown (.md), plain text, .srt, .vtt, .csv or .json only; a path in the folder, made if it's new, replaced if it's there.", input_schema: obj({ path: { type: "string" }, text: { type: "string" } }, ["path", "text"]) },
   set_brand: { name: "set_brand", description: "Set the channel's brand in EYEOH.md, which every component uses: fonts (from the bundled list), colours (background, text, accent as hex) and a logo (a file in the folder). Fields left out stay as they are.", input_schema: obj({ heading_font: { type: "string" }, body_font: { type: "string" }, background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, logo: { type: "string" } }) },
@@ -575,7 +582,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     case "add_component": {
       const a = parse(inputs.add_component, raw)
       const k = componentKind(a.kind)
-      if (!k) throw new Error(`there's no component "${a.kind}"; the kinds are ${COMPONENTS.map((c) => c.kind).join(", ")}`)
+      if (!k) throw new Error(`there's no component "${a.kind}"; the kinds are ${allComponents().map((c) => c.kind).join(", ")}`)
       const b = pick(a.board)
       const props = cleanProps(k, (a.props ?? {}) as Props, st.brand)
       if (b.kind === "design") {
@@ -604,6 +611,13 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       if (!layer) throw new Error(`there's no component "${a.id}" on "${b.name}"`)
       const html = updateComponent(layer.html, a.id, a.props as Props, st.brand, { width: b.output.width, height: b.output.height })
       return put({ ...b, layers: b.layers.map((l) => (l.id === layer.id ? { ...l, html } : l)) }, "changed a component")
+    }
+    case "save_component": {
+      const a = parse(inputs.save_component, raw)
+      if (!st.hooks.saveComponent) throw new Error("components can't be saved here")
+      const c = customComponentFrom({ kind: a.name, label: a.label, about: a.about, template: a.template, fields: a.fields, ...(a.box ? { box: true } : {}) })
+      st.hooks.saveComponent(c)
+      return { action: `saved the component ${c.label}`, content: `Saved as "${c.kind}": add it with add_component, kind "${c.kind}".` }
     }
     case "save_recipe": {
       const a = parse(inputs.save_recipe, raw)
@@ -747,6 +761,8 @@ export function describeProject(boards: Board[], selected: Board | null, recordi
   }
   lines.push(recordings.length === 0 ? "No recordings imported." : "Recordings:")
   for (const r of recordings) lines.push(`- "${recordingName(r.source)}", ${secs(r.source.durationMs)}, ${r.index.transcript === "done" ? `transcript of ${r.index.words.length} words` : "no transcript"}`)
+  const own = allComponents().filter((c) => !COMPONENTS.some((b) => b.kind === c.kind))
+  if (own.length > 0) lines.push(`The project's own components (add them with add_component; reuse them before writing HTML): ${own.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}`)
   lines.push(assets.length === 0 ? "The project folder has no other files." : "Files in the project folder:")
   for (const a of assets.slice(0, 80)) lines.push(`- ${a.path} (${a.kind})`)
   if (assets.length > 80) lines.push(`- and ${assets.length - 80} more`)
