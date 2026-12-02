@@ -1,7 +1,7 @@
 // Recipes: what a creator asks for again and again, as Claude Code's slash
 // commands. Type /name in the ask box (and anything after it, which fills in
 // $ARGUMENTS); the recipe's words go to the agent as the task. Some are built
-// in; a project keeps its own in .io/recipes/<name>.md (a description on
+// in; a project keeps its own in .jovio/recipes/<name>.md (a description on
 // its first line as "description: …", then the task), and the agent saves
 // one when the creator asks it to.
 

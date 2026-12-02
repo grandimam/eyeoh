@@ -1,16 +1,33 @@
-// The tool registry: io's capabilities as tools, each a name, what it does
+// The tool registry: jovio's capabilities as tools, each a name, what it does
 // (for the agent), its input (checked) and what it does to a board. The
 // agent is given them as tools; the window's buttons call the same ones
 // (main's runBoardTool), so anything the creator can do by hand, the agent
 // can do, and the other way round. Tools from MCP servers join them in the
-// agent's list (main/mcp.ts); a capability io doesn't build is a server.
+// agent's list (main/mcp.ts); a capability jovio doesn't build is a server.
 
 import { z } from "zod"
-import { applyEdit } from "./edit"
-import type { Board, Clip, VideoBoard } from "./project"
+import { applyEdit, clipStarts } from "./edit"
+import type { Board, Box, Clip, VideoBoard } from "./project"
+import { insertAt, keepSpan, removeSpan } from "./timeline"
+
+// A recording as the tools know it: by id, with its name, length and shape.
+export interface ToolRecording {
+  id: string
+  name: string
+  durationMs: number
+  width: number
+  height: number
+  still?: boolean // a picture made into a video: it plays as long as it's asked to
+}
 
 export interface ToolEnv {
   sourceMs: (sourceId: string) => number // a recording's length
+  // Finding what a tool names: a recording (by id, name or file), another
+  // video board (by id or name), a sound file's length (by its path in the
+  // project folder). The window passes ids; the agent, names.
+  recording?: (which: string) => ToolRecording | undefined
+  board?: (which: string) => VideoBoard | undefined
+  fileMs?: (file: string) => number | undefined
 }
 
 export interface ToolOutcome {
@@ -153,7 +170,248 @@ const removeZoom: BoardTool<{ id: string }> = {
   run: (board, a, env) => ({ board: applyEdit(video(board, "remove_zoom"), { kind: "remove_zoom", id: a.id }, env.sourceMs), action: "removed a zoom" }),
 }
 
-export const BOARD_TOOLS: Array<BoardTool<never>> = [splitClip, deleteClip, trimClip, moveClip, addZoom, removeZoom] as unknown as Array<BoardTool<never>>
+// lengthOf is how long a board plays.
+const lengthOf = (b: VideoBoard) => clipStarts(b.clips)[b.clips.length] ?? 0
+const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+
+const findRecording = (env: ToolEnv, which: string): ToolRecording => {
+  const r = env.recording?.(which)
+  if (!r) throw new Error(`there's no recording "${which}" (a picture or video in the folder works too)`)
+  return r
+}
+
+const insertClip: BoardTool<{ recording: string; from_ms?: number; to_ms?: number; at_ms?: number }> = {
+  name: "insert_clip",
+  description:
+    "Video: put a recording (or part of it: from_ms–to_ms of the recording) into the cut at a moment (at_ms, ms of the cut; the end if left out), one after another with what's there: another take, an intro, an outro, B-roll in sequence. A picture in the project folder works too (named by its path): it plays as a still, 4 s unless to_ms says. A clip playing at that moment is split; what's timed after it moves along.",
+  on: "video",
+  input: z.object({ recording: z.string().min(1), from_ms: ms.optional(), to_ms: ms.optional(), at_ms: ms.optional() }),
+  properties: { recording: { type: "string", description: "a recording's name, or a picture or video file in the project folder" }, from_ms: { type: "integer", description: "from this ms of the recording (its start if left out)" }, to_ms: { type: "integer", description: "to this ms of the recording (its end if left out)" }, at_ms: { type: "integer", description: "where in the cut, ms (the end if left out)" } },
+  required: ["recording"],
+  run: (board, a, env) => {
+    const b = video(board, "insert_clip")
+    const r = findRecording(env, a.recording)
+    const still = !!r.still
+    const inMs = Math.min(a.from_ms ?? 0, r.durationMs)
+    const outMs = Math.min(a.to_ms ?? (still ? inMs + 4000 : r.durationMs), r.durationMs)
+    if (outMs - inMs < MIN_CLIP) throw new Error(`that's ${Math.max(0, outMs - inMs)} ms of "${r.name}"; too short to be a clip`)
+    const at = a.at_ms ?? lengthOf(b)
+    const next = insertAt(b, at, [{ source: r.id, inMs, outMs }])
+    return { board: next, action: `put ${r.name} in at ${sec(Math.min(at, lengthOf(b)))}`, note: `It plays ${sec(outMs - inMs)}; the video is now ${sec(lengthOf(next))}.` }
+  },
+}
+
+const insertVideo: BoardTool<{ video: string; at_ms?: number }> = {
+  name: "insert_video",
+  description: "Video: put another video board into this one at a moment (at_ms, ms of the cut; the end if left out), with everything on it (its cut, titles, zooms, what's on top, sounds): to join videos, add an intro or an outro made as its own board.",
+  on: "video",
+  input: z.object({ video: z.string().min(1), at_ms: ms.optional() }),
+  properties: { video: { type: "string", description: "the other video board's name" }, at_ms: { type: "integer", description: "where in this cut, ms (the end if left out)" } },
+  required: ["video"],
+  run: (board, a, env) => {
+    const b = video(board, "insert_video")
+    const other = env.board?.(a.video)
+    if (!other) throw new Error(`there's no video board "${a.video}"`)
+    if (other.id === b.id) throw new Error("a video can't go into itself")
+    if (other.clips.length === 0) throw new Error(`"${other.name}" has nothing in it`)
+    const at = a.at_ms ?? lengthOf(b)
+    const next = insertAt(b, at, other.clips, other)
+    return { board: next, action: `put ${other.name} in at ${sec(Math.min(at, lengthOf(b)))}`, note: `The video is now ${sec(lengthOf(next))}.` }
+  },
+}
+
+const cutRange: BoardTool<{ from_ms: number; to_ms: number }> = {
+  name: "cut_range",
+  description: "Video: take a stretch of the cut out (from_ms–to_ms, ms of the cut), whatever plays there; what's after closes up, and titles, zooms, what's on top and sounds move with it.",
+  on: "video",
+  input: z.object({ from_ms: ms, to_ms: ms }),
+  properties: { from_ms: { type: "integer", description: "ms of the cut" }, to_ms: { type: "integer", description: "ms of the cut" } },
+  required: ["from_ms", "to_ms"],
+  run: (board, a) => {
+    const b = video(board, "cut_range")
+    if (a.to_ms <= a.from_ms) throw new Error("the stretch must end after it starts")
+    const next = removeSpan(b, a.from_ms, Math.min(a.to_ms, lengthOf(b)))
+    return { board: next, action: `cut ${sec(a.from_ms)}–${sec(Math.min(a.to_ms, lengthOf(b)))}`, note: `The video is now ${sec(lengthOf(next))}.` }
+  },
+}
+
+const keepRange: BoardTool<{ from_ms: number; to_ms: number }> = {
+  name: "keep_range",
+  description: "Video: keep only a stretch of the cut (from_ms–to_ms, ms of the cut) and take out the rest, with what's timed in it.",
+  on: "video",
+  input: z.object({ from_ms: ms, to_ms: ms }),
+  properties: { from_ms: { type: "integer", description: "ms of the cut" }, to_ms: { type: "integer", description: "ms of the cut" } },
+  required: ["from_ms", "to_ms"],
+  run: (board, a) => {
+    const b = video(board, "keep_range")
+    if (a.to_ms <= a.from_ms) throw new Error("the stretch must end after it starts")
+    const next = keepSpan(b, a.from_ms, a.to_ms)
+    return { board: next, action: `kept ${sec(a.from_ms)}–${sec(Math.min(a.to_ms, lengthOf(b)))}`, note: `The video is now ${sec(lengthOf(next))}.` }
+  },
+}
+
+// Where something on top goes: the whole frame, a corner (picture in
+// picture, its own shape), or half the frame (a split screen).
+export const PLACES = ["full", "bottom-right", "bottom-left", "top-right", "top-left", "left", "right"] as const
+export type Place = (typeof PLACES)[number]
+
+// placeBox is a place on a board's frame, for something of a shape.
+export function placeBox(place: Place, output: { width: number; height: number }, shape?: { width: number; height: number }): Box {
+  if (place === "full") return { x: 0, y: 0, w: 1, h: 1 }
+  if (place === "left") return { x: 0, y: 0, w: 0.5, h: 1 }
+  if (place === "right") return { x: 0.5, y: 0, w: 0.5, h: 1 }
+  const frame = output.width / output.height
+  const w = frame >= 1 ? 0.3 : 0.44
+  const ratio = shape && shape.width > 0 ? shape.height / shape.width : 9 / 16
+  const h = Math.min(0.6, w * ratio * frame)
+  const mx = 0.03
+  const my = mx * frame
+  const x = place.endsWith("right") ? 1 - w - mx : mx
+  const y = place.startsWith("bottom") ? 1 - h - my : my
+  const r = (n: number) => Math.round(n * 1000) / 1000
+  return { x: r(Math.max(0, x)), y: r(Math.max(0, y)), w: r(w), h: r(h) }
+}
+
+// placeOf is which place a box is, if it's one.
+export function placeOf(box: Box, output: { width: number; height: number }, shape?: { width: number; height: number }): Place | null {
+  return PLACES.find((p) => JSON.stringify(placeBox(p, output, shape)) === JSON.stringify(box)) ?? null
+}
+
+const nextId = (prefix: string, taken: Array<{ id: string }>) => {
+  const ids = new Set(taken.map((x) => x.id))
+  let n = taken.length + 1
+  while (ids.has(`${prefix}${n}`)) n++
+  return `${prefix}${n}`
+}
+
+const placeProp = { type: "string", enum: [...PLACES], description: "full: over the whole frame (B-roll); a corner: picture in picture; left or right: half the frame, a split screen" }
+
+const addOverlay: BoardTool<{ recording: string; at_ms: number; duration_ms?: number; from_ms?: number; place?: Place; volume?: number }> = {
+  name: "add_overlay",
+  description:
+    "Video: put a recording, or a picture in the project folder (named by its path), on top of the video for a while (at_ms, ms of the cut, for duration_ms): B-roll over what's said, a picture in picture, a split screen. It plays from from_ms of the recording. Its sound is off unless volume (per cent) says. The main video keeps playing underneath.",
+  on: "video",
+  input: z.object({ recording: z.string().min(1), at_ms: ms, duration_ms: z.number().int().min(100).optional(), from_ms: ms.optional(), place: z.enum(PLACES).optional(), volume: z.number().min(0).max(200).optional() }),
+  properties: { recording: { type: "string", description: "a recording's name, or a picture or video file in the project folder" }, at_ms: { type: "integer", description: "ms of the cut" }, duration_ms: { type: "integer", description: "how long it's on (to the end of the recording, or 4 s for a picture, if left out)" }, from_ms: { type: "integer", description: "where in the recording it starts" }, place: placeProp, volume: { type: "number", description: "its sound, per cent; 0 (off) if left out" } },
+  required: ["recording", "at_ms"],
+  run: (board, a, env) => {
+    const b = video(board, "add_overlay")
+    const r = findRecording(env, a.recording)
+    const total = lengthOf(b)
+    if (a.at_ms >= total) throw new Error(`${a.at_ms} ms is past the end of "${b.name}" (${total} ms)`)
+    const inMs = Math.min(a.from_ms ?? 0, Math.max(0, r.durationMs - 100))
+    const still = !!r.still
+    const want = a.duration_ms ?? (still ? 4000 : r.durationMs - inMs)
+    const durationMs = Math.round(Math.min(want, r.durationMs - inMs, total - a.at_ms))
+    if (durationMs < 100) throw new Error("that leaves it on for less than a tenth of a second")
+    const id = nextId("o", b.overlays)
+    const box = placeBox(a.place ?? "full", b.output, r)
+    const overlays = [...b.overlays, { id, source: r.id, inMs, atMs: a.at_ms, durationMs, box, volume: a.volume ?? 0 }].sort((x, y) => x.atMs - y.atMs)
+    return { board: { ...b, overlays }, action: `put ${r.name} on top`, note: `Its id is ${id}; it's on ${sec(a.at_ms)}–${sec(a.at_ms + durationMs)}.` }
+  },
+}
+
+const updateOverlay: BoardTool<{ id: string; at_ms?: number; duration_ms?: number; place?: Place; volume?: number }> = {
+  name: "update_overlay",
+  description: "Video: change something on top, by its id: when it's on (at_ms, duration_ms), where it goes (place) or its sound (volume, per cent).",
+  on: "video",
+  input: z.object({ id: z.string().min(1), at_ms: ms.optional(), duration_ms: z.number().int().min(100).optional(), place: z.enum(PLACES).optional(), volume: z.number().min(0).max(200).optional() }),
+  properties: { id: { type: "string" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, place: placeProp, volume: { type: "number" } },
+  required: ["id"],
+  run: (board, a, env) => {
+    const b = video(board, "update_overlay")
+    const o = b.overlays.find((x) => x.id === a.id)
+    if (!o) throw new Error(`there's no overlay "${a.id}"`)
+    const total = lengthOf(b)
+    const r = env.recording?.(o.source)
+    const atMs = Math.min(a.at_ms ?? o.atMs, Math.max(0, total - 100))
+    const most = r ? r.durationMs - o.inMs : Number.MAX_SAFE_INTEGER
+    const durationMs = Math.round(Math.max(100, Math.min(a.duration_ms ?? o.durationMs, most, total - atMs)))
+    const box = a.place ? placeBox(a.place, b.output, r) : o.box
+    const next = { ...o, atMs, durationMs, box, volume: a.volume ?? o.volume }
+    return { board: { ...b, overlays: b.overlays.map((x) => (x.id === a.id ? next : x)).sort((x, y) => x.atMs - y.atMs) }, action: "changed what's on top" }
+  },
+}
+
+const removeOverlay: BoardTool<{ id: string }> = {
+  name: "remove_overlay",
+  description: "Video: take something off the top, by its id.",
+  on: "video",
+  input: z.object({ id: z.string().min(1) }),
+  properties: { id: { type: "string" } },
+  required: ["id"],
+  run: (board, a) => {
+    const b = video(board, "remove_overlay")
+    if (!b.overlays.some((o) => o.id === a.id)) throw new Error(`there's no overlay "${a.id}"`)
+    return { board: { ...b, overlays: b.overlays.filter((o) => o.id !== a.id) }, action: "took it off the top" }
+  },
+}
+
+const addSound: BoardTool<{ file: string; at_ms: number; duration_ms?: number; from_ms?: number; volume?: number }> = {
+  name: "add_sound",
+  description: "Video: play a sound file from the project folder at a moment of the cut (at_ms), over the voice: a voiceover, a sound effect, a sting. It plays from from_ms of the file for duration_ms (to its end, or the video's, if left out), at volume per cent (100 if left out). For music under the whole video, use set_audio's music instead.",
+  on: "video",
+  input: z.object({ file: z.string().min(1), at_ms: ms, duration_ms: z.number().int().min(100).optional(), from_ms: ms.optional(), volume: z.number().min(0).max(200).optional() }),
+  properties: { file: { type: "string", description: "its path in the project folder" }, at_ms: { type: "integer", description: "ms of the cut" }, duration_ms: { type: "integer" }, from_ms: { type: "integer", description: "where in the file it starts" }, volume: { type: "number", description: "per cent" } },
+  required: ["file", "at_ms"],
+  run: (board, a, env) => {
+    const b = video(board, "add_sound")
+    const file = a.file.replace(/^@/, "")
+    const len = env.fileMs?.(file)
+    if (len === undefined) throw new Error(`jovio can't read the sound "${file}"`)
+    const total = lengthOf(b)
+    if (a.at_ms >= total) throw new Error(`${a.at_ms} ms is past the end of "${b.name}" (${total} ms)`)
+    const inMs = Math.min(a.from_ms ?? 0, Math.max(0, len - 100))
+    const durationMs = Math.round(Math.min(a.duration_ms ?? len - inMs, len - inMs, total - a.at_ms))
+    if (durationMs < 100) throw new Error("that leaves less than a tenth of a second of it")
+    const id = nextId("s", b.sounds)
+    const sounds = [...b.sounds, { id, file, inMs, atMs: a.at_ms, durationMs, volume: a.volume ?? 100 }].sort((x, y) => x.atMs - y.atMs)
+    return { board: { ...b, sounds }, action: `added ${file.split("/").pop()}`, note: `Its id is ${id}; it plays ${sec(a.at_ms)}–${sec(a.at_ms + durationMs)}.` }
+  },
+}
+
+const updateSound: BoardTool<{ id: string; at_ms?: number; duration_ms?: number; volume?: number }> = {
+  name: "update_sound",
+  description: "Video: change a sound, by its id: when it plays (at_ms), how long (duration_ms) or how loud (volume, per cent).",
+  on: "video",
+  input: z.object({ id: z.string().min(1), at_ms: ms.optional(), duration_ms: z.number().int().min(100).optional(), volume: z.number().min(0).max(200).optional() }),
+  properties: { id: { type: "string" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, volume: { type: "number" } },
+  required: ["id"],
+  run: (board, a, env) => {
+    const b = video(board, "update_sound")
+    const s = b.sounds.find((x) => x.id === a.id)
+    if (!s) throw new Error(`there's no sound "${a.id}"`)
+    const total = lengthOf(b)
+    const len = env.fileMs?.(s.file)
+    const atMs = Math.min(a.at_ms ?? s.atMs, Math.max(0, total - 100))
+    const most = len !== undefined ? len - s.inMs : Number.MAX_SAFE_INTEGER
+    const durationMs = Math.round(Math.max(100, Math.min(a.duration_ms ?? s.durationMs, most, total - atMs)))
+    const next = { ...s, atMs, durationMs, volume: a.volume ?? s.volume }
+    return { board: { ...b, sounds: b.sounds.map((x) => (x.id === a.id ? next : x)).sort((x, y) => x.atMs - y.atMs) }, action: "changed a sound" }
+  },
+}
+
+const removeSound: BoardTool<{ id: string }> = {
+  name: "remove_sound",
+  description: "Video: take a sound out, by its id.",
+  on: "video",
+  input: z.object({ id: z.string().min(1) }),
+  properties: { id: { type: "string" } },
+  required: ["id"],
+  run: (board, a) => {
+    const b = video(board, "remove_sound")
+    if (!b.sounds.some((x) => x.id === a.id)) throw new Error(`there's no sound "${a.id}"`)
+    return { board: { ...b, sounds: b.sounds.filter((x) => x.id !== a.id) }, action: "took a sound out" }
+  },
+}
+
+export const BOARD_TOOLS: Array<BoardTool<never>> = [splitClip, deleteClip, trimClip, moveClip, addZoom, removeZoom, insertClip, insertVideo, cutRange, keepRange, addOverlay, updateOverlay, removeOverlay, addSound, updateSound, removeSound] as unknown as Array<BoardTool<never>>
+
+// The tools that name a recording, which may be a file in the folder that
+// isn't one yet: the caller makes it one first (a picture becomes a still).
+export const RECORDING_TOOLS = new Set(["insert_clip", "add_overlay"])
+// The tools that name a sound file, whose length the caller reads first.
+export const SOUND_TOOLS = new Set(["add_sound", "update_sound"])
 
 export function boardTool(name: string): BoardTool<Record<string, unknown>> | undefined {
   return BOARD_TOOLS.find((t) => t.name === name) as BoardTool<Record<string, unknown>> | undefined

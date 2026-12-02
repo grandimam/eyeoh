@@ -6,7 +6,7 @@ import type { ProbeResult } from "../shared/ipc"
 
 const run = promisify(execFile)
 
-// The parts of ffprobe's JSON that io reads.
+// The parts of ffprobe's JSON that jovio reads.
 export interface FFprobeOutput {
   format?: { duration?: string; size?: string }
   streams?: Array<{
@@ -27,10 +27,23 @@ export async function probe(file: string): Promise<ProbeResult> {
     ;({ stdout } = await run(ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file], { maxBuffer: 16 << 20 }))
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stderr?: string }
-    if (e.code === "ENOENT") throw new Error("io couldn't find ffprobe. Install ffmpeg (brew install ffmpeg) or put ffprobe in resources/bin.")
+    if (e.code === "ENOENT") throw new Error("jovio couldn't find ffprobe. Install ffmpeg (brew install ffmpeg) or put ffprobe in resources/bin.")
     throw new Error(`ffprobe couldn't read this file: ${(e.stderr || e.message).trim()}`)
   }
   return parseProbe(JSON.parse(stdout) as FFprobeOutput)
+}
+
+// lengthMs is how long any media file plays (a sound too), in ms: 0 when
+// ffprobe can't say.
+export async function lengthMs(file: string): Promise<number> {
+  const ffprobe = binPath("ffprobe", process.env[BIN_DIR_ENV])
+  try {
+    const { stdout } = await run(ffprobe, ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file])
+    const s = Number(stdout.trim())
+    return Number.isFinite(s) && s > 0 ? Math.round(s * 1000) : 0
+  } catch {
+    return 0
+  }
 }
 
 export function parseProbe(out: FFprobeOutput): ProbeResult {

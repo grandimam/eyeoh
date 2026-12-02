@@ -20,6 +20,9 @@ export const Source = z.object({
   height: z.number().int().positive(),
   fps: z.number().positive(),
   hasAudio: z.boolean(),
+  // A picture made into a video so it can be a clip or go on top: the
+  // picture's path (the video is jovio's own, in .jovio/media/stills).
+  still: z.string().optional(),
 })
 export type Source = z.infer<typeof Source>
 
@@ -101,6 +104,45 @@ export const Zoom = z.object({
 })
 export type Zoom = z.infer<typeof Zoom>
 
+// A box on the output frame, as fractions of its width and height from the
+// top left: where something on top goes.
+export const Box = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().min(0.05).max(1),
+  h: z.number().min(0.05).max(1),
+})
+export type Box = z.infer<typeof Box>
+
+// An overlay: a recording (or a picture made into one) on top of the video
+// for a while, in output time: B-roll over the whole frame, a picture in
+// picture in a corner, one side of a split screen. It plays from inMs of its
+// recording, filling its box (cropped to it); its sound is off unless it has
+// a volume.
+export const Overlay = z.object({
+  id: z.string().min(1).max(40),
+  source: z.string().min(1),
+  inMs: ms,
+  atMs: ms,
+  durationMs: z.number().int().min(100),
+  box: Box,
+  volume: z.number().min(0).max(200).default(0), // per cent
+})
+export type Overlay = z.infer<typeof Overlay>
+
+// A sound: an audio file from the project folder played at a moment, in
+// output time, from inMs of the file: a voiceover, a sound effect, a sting.
+// Music that runs under the whole video is audio.music instead.
+export const Sound = z.object({
+  id: z.string().min(1).max(40),
+  file: z.string().min(1), // its path in the project folder
+  inMs: ms.default(0),
+  atMs: ms,
+  durationMs: z.number().int().min(100),
+  volume: z.number().min(0).max(200).default(100), // per cent
+})
+export type Sound = z.infer<typeof Sound>
+
 // A page: one canvas of boards in the project, like Figma's pages. A board
 // names the page it's on; a board on no page (or a page that's gone) shows
 // on the first.
@@ -145,13 +187,15 @@ export const VideoBoard = z
     framing: Framing.default({ mode: "fill", x: 0.5, y: 0.5 }),
     zooms: z.array(Zoom).default([]),
     effects: z.array(AppliedEffect).max(200).default([]),
+    overlays: z.array(Overlay).max(200).default([]),
+    sounds: z.array(Sound).max(200).default([]),
     // From and to black, picture and sound, at the start and the end.
     fade: z.object({ inMs: z.number().int().min(0).max(10_000), outMs: z.number().int().min(0).max(10_000) }).default({ inMs: 0, outMs: 0 }),
     page: z.string().optional(),
     at: At.optional(),
   })
   .superRefine((b, ctx) => {
-    for (const [what, items] of [["layer", b.layers], ["zoom", b.zooms]] as const) {
+    for (const [what, items] of [["layer", b.layers], ["zoom", b.zooms], ["overlay", b.overlays], ["sound", b.sounds]] as const) {
       const seen = new Set<string>()
       items.forEach((l, i) => {
         if (seen.has(l.id)) ctx.addIssue({ code: "custom", path: [`${what}s`, i, "id"], message: `${what} id "${l.id}" is used twice` })
@@ -198,6 +242,11 @@ export const Project = z
         const at = ["boards", bi, "clips", ci]
         if (!s) ctx.addIssue({ code: "custom", path: [...at, "source"], message: `there's no source "${c.source}"` })
         else if (c.outMs > s.durationMs) ctx.addIssue({ code: "custom", path: [...at, "outMs"], message: `ends after its source does (${s.durationMs} ms)` })
+      }),
+    )
+    p.boards.forEach((b, bi) =>
+      (b.kind === "video" ? b.overlays : []).forEach((o, oi) => {
+        if (!sources.has(o.source)) ctx.addIssue({ code: "custom", path: ["boards", bi, "overlays", oi, "source"], message: `there's no source "${o.source}"` })
       }),
     )
   })
@@ -251,6 +300,8 @@ export function videoBoardFor(id: string, name: string, s: Source): VideoBoard {
     framing: { mode: "fill", x: 0.5, y: 0.5 },
     zooms: [],
     effects: [],
+    overlays: [],
+    sounds: [],
     fade: { inMs: 0, outMs: 0 },
   }
 }

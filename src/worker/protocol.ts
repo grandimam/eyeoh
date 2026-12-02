@@ -7,6 +7,7 @@ import type { ExportOptions, ExportProgress, ExportResult } from "./exporter"
 import type { FrameOptions } from "./frame"
 import type { ImportOptions } from "./importer"
 import type { PeaksOptions } from "./peaks"
+import type { StillOptions } from "./still"
 
 export interface Jobs {
   probe: { args: { file: string }; result: ProbeResult; progress: never }
@@ -14,6 +15,8 @@ export interface Jobs {
   export: { args: ExportOptions; result: ExportResult; progress: ExportProgress }
   frame: { args: FrameOptions; result: string; progress: never }
   peaks: { args: PeaksOptions; result: string; progress: never }
+  still: { args: StillOptions; result: string; progress: never }
+  length: { args: { file: string }; result: number; progress: never }
 }
 
 export type JobName = keyof Jobs

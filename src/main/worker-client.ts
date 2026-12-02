@@ -36,7 +36,7 @@ export class WorkerClient {
   private start(): UtilityProcess {
     if (this.proc) return this.proc
     const proc = utilityProcess.fork(this.script, [], {
-      serviceName: "io worker",
+      serviceName: "jovio worker",
       env: { ...process.env, ...this.env } as Record<string, string>,
     })
     proc.on("message", (res: WorkerResponse) => {

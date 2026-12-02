@@ -4,8 +4,8 @@ import { clipStarts, plays } from "../shared/edit"
 import type { VideoIndex, Word } from "../shared/media-index"
 import type { Clip } from "../shared/project"
 import { LayerChips } from "./LayerChips"
-import { Timeline } from "./Timeline"
-import type { LayerOp } from "../shared/ipc"
+import { Timeline, type AddHow, type Span, type TimelineMedia, type Transform } from "./Timeline"
+import type { LayerOp, PointedAt } from "../shared/ipc"
 import { formatBytes, formatTimecode } from "./format"
 import { indexAt, paragraphs } from "./script"
 import { selectedRange, type Board, type Clock, type WordSelection } from "./types"
@@ -27,12 +27,20 @@ interface DockProps {
   onRemoveEffect?: (id: string) => void
   onTool?: (name: string, args: Record<string, unknown>) => void // a registry tool on this board
   names: Record<string, string> // their names
-  // What io did to this recording on its own, until dismissed.
+  // Combining and transforming, on the timeline (see Timeline).
+  range?: Span | null
+  onRange?: (r: Span | null) => void
+  media?: TimelineMedia
+  onAdd?: (how: AddHow, ref: string, atMs: number, durationMs?: number) => Promise<void>
+  onTransform?: (t: Transform) => void
+  onPoint?: (p: PointedAt, at: { x: number; y: number }) => void
+  pointMode?: boolean
+  // What jovio did to this recording on its own, until dismissed.
 }
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onRemoveEffect, onTool, onSeek, onSeekSource, onLayer, images, indexes, names }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onRemoveEffect, onTool, onSeek, onSeekSource, onLayer, images, indexes, names, range, onRange, media, onAdd, onTransform, onPoint, pointMode }: DockProps) {
   const info = board.info
   const index = board.index
   const clips = board.cut?.clips ?? null
@@ -44,7 +52,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFra
   // The recordings the cut plays, with this board's own.
   const all = useMemo(() => (index && source ? { ...indexes, [source]: index } : indexes), [indexes, index, source])
   return (
-    <section aria-label={board.video.name} className="flex h-[300px] flex-none flex-col gap-2.5 border-t border-line bg-panel px-4 pt-2.5 pb-2">
+    <section aria-label={board.video.name} className="flex h-[330px] flex-none flex-col gap-2 border-t border-line bg-panel px-4 pt-2.5 pb-2">
       {index ? (
         <>
           <div className="flex h-6 flex-none items-center gap-3">
@@ -72,9 +80,9 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFra
                 ))}
               </div>
             )}
-            <span className="flex-none text-[11px] text-fg3">space plays{words.length > 0 && ` · ⌫ cuts · ${undoKey} undoes`}</span>
+            <span className="flex-none text-[11px] text-fg3">space plays · right-click the timeline for more{words.length > 0 && ` · ⌫ cuts · ${undoKey} undoes`}</span>
           </div>
-          {cut && <Timeline cut={cut} clock={clock} indexes={all} names={names} onSeek={onSeek} onRemoveZoom={onRemoveZoom} onRemoveEffect={onRemoveEffect} onTool={onTool} layers={onLayer && cut.layers.length > 0 ? <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} durationMs={Math.max(1, clock.durationMs)} /> : undefined} />}
+          {cut && <Timeline cut={cut} clock={clock} indexes={all} names={names} onSeek={onSeek} onRemoveZoom={onRemoveZoom} onRemoveEffect={onRemoveEffect} onTool={onTool} range={range} onRange={onRange} media={media} onAdd={onAdd} onTransform={onTransform} onPoint={onPoint} pointMode={pointMode} layers={onLayer && cut.layers.length > 0 ? <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} durationMs={Math.max(1, clock.durationMs)} /> : undefined} />}
           {cut && new Set(cut.clips.map((c) => c.source)).size > 1 && <p data-several className="flex-none text-[11px] text-fg3">This cut plays {new Set(cut.clips.map((c) => c.source)).size} recordings; the script below is {board.video.name}'s.</p>}
           <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
         </>

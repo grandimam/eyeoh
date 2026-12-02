@@ -21,7 +21,7 @@ describe("ProjectStore", () => {
     fs.rmSync(videos, { recursive: true, force: true })
   })
 
-  const read = (dir: string) => Project.parse(JSON.parse(fs.readFileSync(path.join(dir, ".io", "project.json"), "utf8")))
+  const read = (dir: string) => Project.parse(JSON.parse(fs.readFileSync(path.join(dir, ".jovio", "project.json"), "utf8")))
 
   it("starts a project named after the first video, with a board that plays it", () => {
     const store = new ProjectStore(root)
@@ -33,7 +33,7 @@ describe("ProjectStore", () => {
     expect(p.sources).toEqual([{ id: r.sourceId, file: path.join(videos, "launch demo.mov"), durationMs: 5000, width: 640, height: 360, fps: 30, hasAudio: true }])
     expect(p.boards).toHaveLength(1)
     expect(p.boards[0]).toMatchObject({ id: r.boardId, name: "launch demo", clips: [{ source: r.sourceId, inMs: 0, outMs: 5000 }] })
-    expect(fs.existsSync(path.join(store.dir!, ".io", "media"))).toBe(true)
+    expect(fs.existsSync(path.join(store.dir!, ".jovio", "media"))).toBe(true)
     expect(fs.readdirSync(store.dir!).filter((f) => f.endsWith(".part"))).toEqual([])
   })
 
@@ -223,7 +223,7 @@ describe("ProjectStore", () => {
     expect(dropped.at).toEqual({ x: 5000, y: 300 })
   })
 
-  it("keeps notes (hidden, io's own) and an assets folder in the project", () => {
+  it("keeps notes (hidden, jovio's own) and an assets folder in the project", () => {
     const store = new ProjectStore(root)
     store.addDesign("thumbnail")
     expect(store.readNotes()).toBe(NOTES_TEMPLATE)
@@ -234,16 +234,16 @@ describe("ProjectStore", () => {
     expect(notes.endsWith("## Notes\n- The audience is beginners.\n- Captions always on.\n")).toBe(true)
     expect(notesEmpty(notes)).toBe(false)
     // The folder's files: everything but what's hidden, a few folders
-    // down; nothing outside it, nothing in .io.
+    // down; nothing outside it, nothing in .jovio.
     const dir = store.dir!
     fs.mkdirSync(path.join(dir, "thumbs"))
     fs.writeFileSync(path.join(dir, "logo.png"), "png")
     fs.writeFileSync(path.join(dir, "thumbs", "ep1.jpg"), "jpg")
     fs.writeFileSync(path.join(dir, ".DS_Store"), "")
-    expect(store.listFiles().map((f) => f.path)).toEqual(["logo.png", "thumbs/ep1.jpg"]) // the notes are io's own, hidden
+    expect(store.listFiles().map((f) => f.path)).toEqual(["logo.png", "thumbs/ep1.jpg"]) // the notes are jovio's own, hidden
     expect(store.filePath("@thumbs/ep1.jpg")).toBe(path.join(dir, "thumbs", "ep1.jpg"))
     expect(() => store.filePath("../elsewhere.png")).toThrow(/isn't in the project folder/)
-    expect(() => store.filePath(".io/project.json")).toThrow(/isn't in the project folder/)
+    expect(() => store.filePath(".jovio/project.json")).toThrow(/isn't in the project folder/)
     expect(() => store.filePath("nope.png")).toThrow(/there's no/)
     // A file from outside is copied in, under its own name or a numbered one.
     const outside = path.join(videos, "logo.png")
@@ -259,7 +259,7 @@ describe("ProjectStore", () => {
     const store = new ProjectStore(root)
     store.open(folder)
     expect(store.project!.name).toBe("episode 12")
-    expect(fs.existsSync(path.join(folder, ".io", "notes.md"))).toBe(true)
+    expect(fs.existsSync(path.join(folder, ".jovio", "notes.md"))).toBe(true)
     expect(fs.existsSync(path.join(folder, "EYEOH.md"))).toBe(false)
     const { sourceId: id } = store.addSource(path.join(folder, "teaser.mp4"), info)
     const made = store.addVideoBoard(id).boards[0]!
@@ -301,9 +301,23 @@ describe("ProjectStore", () => {
     const store = new ProjectStore(root)
     store.open(folder)
     expect(fs.existsSync(path.join(folder, ".eyeoh"))).toBe(false)
-    expect(fs.readFileSync(path.join(folder, ".io", "notes.md"), "utf8")).toContain("Beginners.")
+    expect(fs.readFileSync(path.join(folder, ".jovio", "notes.md"), "utf8")).toContain("Beginners.")
     expect(fs.existsSync(path.join(folder, "EYEOH.md"))).toBe(false)
-    expect(fs.readFileSync(path.join(folder, ".io", "chats.json"), "utf8")).toContain(encodeURIComponent(path.join(folder, ".io", "media", "frames", "a.jpg")))
+    expect(fs.readFileSync(path.join(folder, ".jovio", "chats.json"), "utf8")).toContain(encodeURIComponent(path.join(folder, ".jovio", "media", "frames", "a.jpg")))
+  })
+
+  it("brings a project from when jovio was io: .io becomes .jovio, with the paths saved in it", () => {
+    const folder = path.join(root, "io one")
+    fs.mkdirSync(path.join(folder, ".io", "media", "stills"), { recursive: true })
+    const p = { ...emptyProject("io one"), sources: [{ id: "s1", file: ".io/media/stills/abc.mp4", durationMs: 30_000, width: 640, height: 360, fps: 10, hasAudio: false, still: path.join(folder, "pic.png") }] }
+    fs.writeFileSync(path.join(folder, ".io", "media", "stills", "abc.mp4"), "")
+    fs.writeFileSync(path.join(folder, ".io", "project.json"), JSON.stringify(p) + "\n")
+    fs.writeFileSync(path.join(folder, ".io", "chats.json"), JSON.stringify([{ url: `eyeoh-media://file/${encodeURIComponent(path.join(folder, ".io", "media", "x.jpg"))}` }]))
+    const store = new ProjectStore(root)
+    store.open(folder)
+    expect(fs.existsSync(path.join(folder, ".io"))).toBe(false)
+    expect(store.project!.sources[0]!.file).toBe(path.join(folder, ".jovio", "media", "stills", "abc.mp4"))
+    expect(fs.readFileSync(path.join(folder, ".jovio", "chats.json"), "utf8")).toContain(encodeURIComponent(path.join(folder, ".jovio", "media", "x.jpg")))
   })
 
   it("names exports after the board and never overwrites one", () => {
@@ -320,8 +334,8 @@ describe("ProjectStore", () => {
   it("puts working copies and indexes inside the project", () => {
     const store = new ProjectStore(root)
     const { sourceId: id } = store.addVideo(path.join(videos, "teaser.mp4"), info)
-    expect(store.proxyPath(id)).toBe(path.join(store.dir!, ".io", "media", `${id}.mp4`))
-    expect(store.indexDir(id)).toBe(path.join(store.dir!, ".io", "index", id))
+    expect(store.proxyPath(id)).toBe(path.join(store.dir!, ".jovio", "media", `${id}.mp4`))
+    expect(store.indexDir(id)).toBe(path.join(store.dir!, ".jovio", "index", id))
     expect(() => new ProjectStore(root).proxyPath(id)).toThrow("no project is open")
   })
 })

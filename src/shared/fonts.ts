@@ -1,4 +1,4 @@
-// The fonts designs can use, bundled with io (all SIL Open Font License,
+// The fonts designs can use, bundled with jovio (all SIL Open Font License,
 // from Fontsource): the canvas loads them from the app, export inlines the
 // ones a design uses, so a design looks the same in both. The AI is told
 // this list. scripts/fonts.mjs copies the files into the UI.

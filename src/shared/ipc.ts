@@ -62,6 +62,7 @@ export const IPC = {
   newDesign: "eyeoh:design:new",
   // Another version of a video board in a new shape (9:16, 1:1, 4:5).
   newVersion: "eyeoh:board:version",
+  newShort: "eyeoh:board:short",
   // A design changed by hand: its HTML, CSS, size or name.
   updateDesign: "eyeoh:design:update",
   // A copy of a board beside it.
@@ -138,6 +139,7 @@ export interface RecordingState {
   info?: ProbeResult
   index?: VideoIndex // proxy and frames as eyeoh-media: URLs
   error?: string
+  still?: boolean // a picture made into a video, jovio's own: not one of the folder's recordings
 }
 
 // ProjectState is everything the window shows of the open project.
@@ -173,7 +175,7 @@ export interface ProbeResult {
 }
 
 // ImportedVideo is a video once it's in the project: its board, and what
-// io knows about it. index's proxy and shot frames are eyeoh-media: URLs.
+// jovio knows about it. index's proxy and shot frames are eyeoh-media: URLs.
 export interface ImportedVideo {
   project: { name: string; dir: string; displayDir: string }
   sourceId: string
@@ -232,7 +234,23 @@ export interface AiStatus {
 
 // AskContext is what travels with a request: what's selected and where the
 // playhead is.
+// Something the creator pointed at to ask jovio about (Point and ask): on a
+// video, a spot of its frame (or a box) at a moment, or a part of its
+// timeline. "This" and "here" in the request mean it.
+export interface PointedAt {
+  kind: "picture" | "layer" | "overlay" | "captions" | "clip" | "sound" | "stretch"
+  atMs: number // ms of the cut
+  toMs?: number // where it ends: a stretch, a clip, something timed
+  frame?: { x: number; y: number; w?: number; h?: number } // on the output frame, fractions from the top left
+  recording?: { sourceId: string; ms: number; x: number; y: number } // that spot on the recording, when it's on the picture
+  id?: string // the layer's, overlay's or sound's id
+  clip?: number // a clip's number, from 1
+  element?: string // a layer's element there, as HTML
+  label: string // what it is, as the creator sees it
+}
+
 export interface AskContext {
+  point?: PointedAt | null // what the creator pointed at, if they did
   selection: { first: number; last: number } | null // words in the script
   playheadMs: number | null // in the recording
   element?: { path: string; html: string } | null // selected in a design
@@ -258,7 +276,7 @@ export type LayerOp =
   | { op: "remove"; layerId: string }
 
 // A step of the agent's plan, as the creator sees it.
-// What io can do: its own tools, and the connected services (MCP servers).
+// What jovio can do: its own tools, and the connected services (MCP servers).
 export interface ToolsOverview {
   builtIn: Array<{ name: string; description: string }>
   services: Array<{ name: string; state: "connected" | "failed"; error?: string; tools: Array<{ name: string; description: string }> }>
@@ -317,7 +335,7 @@ export interface ImportProgressEvent {
   progress: ImportProgress
 }
 
-// EyeohBridge is window.eyeoh. It exists only on io's own pages.
+// EyeohBridge is window.eyeoh. It exists only on jovio's own pages.
 export interface EyeohBridge {
   version: string
   platform: string
@@ -369,6 +387,9 @@ export interface EyeohBridge {
   exportBoard(boardId: string, preset?: ExportPreset | DesignExport): Promise<Exported>
   // newVersion adds another version of a video board in a new shape.
   newVersion(boardId: string, aspect: Aspect): Promise<EditResult>
+  // newShort makes a new video from a stretch of one (all of it without
+  // one) in a shape, with captions on, beside it.
+  newShort(boardId: string, aspect: Aspect, range?: { fromMs: number; toMs: number }): Promise<EditResult>
   // updateDesign saves a change made by hand to a design board.
   updateDesign(boardId: string, change: DesignChange, label: string): Promise<EditResult>
   duplicateBoard(boardId: string): Promise<EditResult>
@@ -418,7 +439,7 @@ export interface EyeohBridge {
   openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
   showProjectsHome(): Promise<void> // where New project makes them, in Finder
   // Tools: one from the registry on a board (the agent uses the same);
-  // what io can do (its tools, the connected services'); the services'
+  // what jovio can do (its tools, the connected services'); the services'
   // config; connecting to them again.
   runBoardTool(boardId: string, name: string, args: Record<string, unknown>): Promise<EditResult>
   addFiles(): Promise<string[]> // picked, copied into the folder: their paths there

@@ -15,7 +15,7 @@ function arg(name: string): string | undefined {
 
 const origin = arg("eyeoh-origin")
 
-// Only io's own pages get the bridge. The main process checks the sender
+// Only jovio's own pages get the bridge. The main process checks the sender
 // again on every call.
 if (origin && `${window.location.protocol}//${window.location.host}` === origin) {
   const bridge: EyeohBridge = {
@@ -71,6 +71,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     redo: (): Promise<EditResult | null> => ipcRenderer.invoke("eyeoh:project:redo"),
     exportBoard: (boardId: string, preset?: ExportPreset | DesignExport): Promise<Exported> => ipcRenderer.invoke("eyeoh:board:export", String(boardId), preset === undefined ? undefined : String(preset)),
     newVersion: (boardId: string, aspect: Aspect): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:version", String(boardId), String(aspect)),
+    newShort: (boardId: string, aspect: Aspect, range?: { fromMs: number; toMs: number }): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:short", String(boardId), String(aspect), range ? { fromMs: Number(range.fromMs), toMs: Number(range.toMs) } : null),
     updateDesign: (boardId: string, change: DesignChange, label: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:design:update", String(boardId), change, String(label)),
     duplicateBoard: (boardId: string): Promise<EditResult> => ipcRenderer.invoke("eyeoh:board:duplicate", String(boardId)),
     importImage: (file: string): Promise<ImportedImage> => ipcRenderer.invoke("eyeoh:image:import", String(file)),

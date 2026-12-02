@@ -1,4 +1,4 @@
-// The agent: io's AI works on the whole project the way Claude Code works
+// The agent: jovio's AI works on the whole project the way Claude Code works
 // on a repo. It reads the notes (what to know about the channel), sees every
 // board, recording and asset, and carries a task through: it plans (and
 // shows the plan), watches and searches footage, edits any board, makes
@@ -16,10 +16,11 @@ import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/library"
-import { BOARD_TOOLS, boardTool, runBoardTool } from "../shared/tools"
+import { BOARD_TOOLS, boardTool, RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, type ToolEnv } from "../shared/tools"
+import { shortOf } from "../shared/timeline"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
-import type { PlanItem } from "../shared/ipc"
+import type { PlanItem, PointedAt } from "../shared/ipc"
 import type { Asset } from "./projects"
 
 export const OPENROUTER_URL = "https://openrouter.ai/api"
@@ -48,7 +49,7 @@ export interface Index {
   loudnessLufs: number | null
 }
 
-// A recording and what io knows about it.
+// A recording and what jovio knows about it.
 export interface Recording {
   source: Source
   index: Index
@@ -70,6 +71,8 @@ export interface BoardContext {
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
   element?: { path: string; html: string } | null // selected in a design
+  point?: PointedAt | null // what the creator pointed at (Point and ask)
+  pointFrame?: string // that moment of the recording, the spot ringed: a JPEG, base64
   takenIds: string[] // board ids in the project, so new boards get new ones
   takenNames: string[]
   pages: Page[] // the project's pages
@@ -96,8 +99,13 @@ export interface AskHooks {
   // A connected MCP server's tool: run, and what it gave back (files it
   // made already in the project folder).
   callExtra?: (name: string, input: unknown) => Promise<{ content: ToolResult["content"]; action: string }>
+  // A file in the project (a picture, a video not read yet, a design as
+  // "design:<id>") made a recording to use as a clip or on top: a picture
+  // fitted to a frame if fit says. And a sound file's length, in ms.
+  sourceFor?: (which: string, fit?: { width: number; height: number }) => Promise<Recording>
+  soundMs?: (file: string) => Promise<number>
   // The chat's conversation, kept with the project, so it carries on after
-  // io is reopened (as Claude Code resumes a session).
+  // jovio is reopened (as Claude Code resumes a session).
   loadChat?: () => SavedConversation | null
   saveChat?: (c: SavedConversation) => void
   signal: AbortSignal
@@ -165,6 +173,10 @@ export class Assistant {
     const notes = ctx.notes?.trim()
     content.push({ type: "text", text: notes ? `The creator's notes, which come first:\n${notes}` : "There are no notes yet: you don't know the channel or its audience. If that matters for this task, ask, or suggest /init." })
     const about = target ? describe(target, ctx.recording?.source ?? null) : "Nothing is selected on the canvas."
+    if (ctx.pointFrame) {
+      content.push({ type: "text", text: "Where the creator pointed, ringed on that moment of the recording:" })
+      content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: ctx.pointFrame } })
+    }
     content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
 
@@ -225,7 +237,7 @@ export class Assistant {
     try {
       hooks.saveChat?.({ messages: withoutImages(messages), told: [...told] })
     } catch {
-      // kept in memory; it's lost only when io quits
+      // kept in memory; it's lost only when jovio quits
     }
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
@@ -264,7 +276,7 @@ function changedDrafts(drafts: Map<string, Board>, originals: Map<string, Board>
   return [...drafts.values()].filter((b) => originals.get(b.id) !== b)
 }
 
-const SYSTEM = `You are io, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
+const SYSTEM = `You are jovio, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
 
 How to work:
 - Change only what the task asks for. Never edit a board, the notes or the brand on your own initiative; suggest it instead, and let the creator ask.
@@ -290,7 +302,15 @@ Video boards:
 
 Clips by hand: split_clip, trim_clip, move_clip and delete_clip edit a video's clips one at a time (the creator's timeline uses the same tools); clip numbers start at 1, in the board's clip list.
 
-Connected services: tools named mcp__<service>__<tool> come from services the creator connected (stock footage, voiceovers, music, generated pictures…). Use them when the task needs material io doesn't have. What they make lands in the project folder, named in their result: an image is ready for use_asset at once; a recording io reads in the background (a moment), and music works with set_audio.
+Edit, transform, combine, generate:
+- Edit a stretch of the cut by its time: cut_range and keep_range take ms of the cut, whatever plays there, and move everything timed after it (titles, zooms, what's on top, sounds) with the clips.
+- Combine in sequence: insert_clip puts a recording, a part of one, or a picture (named by its path in the folder; it plays as a still, 4 s unless said) into the cut at a moment; insert_video joins another video board (an intro, an outro, another part) with everything on it.
+- Combine on top: add_overlay puts a recording or a picture over the video for a while: full frame for B-roll over what's being said, a corner for picture in picture, left or right for a split screen. The voice keeps playing underneath; turn the overlay's own sound up only when it should be heard. B-roll usually lasts 2 to 5 seconds, over the words it illustrates.
+- Sounds: add_sound plays a sound file at a moment over the voice: a voiceover, a sound effect, a sting. Music under the whole video is set_audio's music.
+- Transform: make_version makes a new board from one, in a shape, the whole video or a stretch of it (from_ms–to_ms of the cut): a Short is usually the strongest 20 to 60 seconds, in 9:16, captions on. Pick the stretch from the transcript: a moment that stands on its own, with a hook in its first seconds. The original stays as it is.
+- Generate: make what a task needs with a connected service (pictures, video, voice, music, sound effects), then use it: insert_clip or add_overlay for pictures and video, add_sound for voice and effects, set_audio for music. Title and end cards, lower thirds and thumbnails, jovio makes itself (components, layers, designs).
+
+Connected services: tools named mcp__<service>__<tool> come from services the creator connected (stock footage, voiceovers, music, generated pictures…). Use them when the task needs material jovio doesn't have. What they make lands in the project folder, named in their result: an image is ready for use_asset at once; a recording jovio reads in the background (a moment), and music works with set_audio.
 
 Looks, effects and transitions come from the library: apply_effect, by name. When the creator wants one it hasn't got, make it with save_effect (it joins their library for every project), then apply it. Never fake one with layers.
 
@@ -339,7 +359,7 @@ const inputs = {
   update_layer: z.object({ board: boardArg, id: z.string(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional(), html: markup.optional(), css: markup.optional() }),
   remove_layer: z.object({ board: boardArg, id: z.string() }),
   create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup, page: z.string().min(1).max(60).optional() }),
-  make_version: z.object({ board: boardArg, aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
+  make_version: z.object({ board: boardArg, aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional(), from_ms: z.number().int().nonnegative().optional(), to_ms: z.number().int().nonnegative().optional(), name: z.string().min(1).max(60).optional() }),
   set_framing: z.object({ board: boardArg, mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
   set_design: z.object({ board: boardArg, name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
@@ -391,7 +411,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   remove_layer: { name: "remove_layer", description: "Video: remove a layer by its id.", input_schema: obj({ board: boardProp, id: { type: "string" } }, ["id"]) },
   create_design: { name: "create_design", description: "Make a new design board: a still image of HTML and CSS. size picks a standard size (thumbnail 1280×720, post 1080×1080, story 1080×1920, card 1920×1080), or give width and height in pixels. page puts it on the page of that name, made if it's new; without it, the board goes on the page the person is looking at.", input_schema: obj({ name: { type: "string" }, size: { type: "string", enum: Object.keys(DESIGN_SIZES) }, width: { type: "integer" }, height: { type: "integer" }, html, css, page: { type: "string", description: "a page name" } }, ["name", "html", "css"]) },
   set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ board: boardProp, name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
-  make_version: { name: "make_version", description: "Video: make another version of this board in a new shape (9:16 for Reels, Shorts and TikTok; 1:1; 4:5; 16:9), with the same cut, captions and sound. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars.", input_schema: obj({ board: boardProp, aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }, ["aspect"]) },
+  make_version: { name: "make_version", description: "Video: make a new video board from this one in a shape (9:16 for Shorts, Reels and TikTok; 1:1; 4:5; 16:9), beside it, with the same cut, sound and what's on top: the whole video, or only a stretch of it (from_ms–to_ms, ms of the cut) for a Short or a clip. A stretch gets captions on. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars. The original isn't changed.", input_schema: obj({ board: boardProp, aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" }, from_ms: { type: "integer", description: "only from this ms of the cut" }, to_ms: { type: "integer", description: "only to this ms of the cut" }, name: { type: "string" } }, ["aspect"]) },
   set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
   add_component: {
     name: "add_component",
@@ -449,7 +469,7 @@ function asAgentTool(t: (typeof BOARD_TOOLS)[number]): Anthropic.Tool {
   return { name: t.name, description: t.description, input_schema: { type: "object", properties: { board: boardProp, ...t.properties }, required: t.required } }
 }
 
-// toolList is every tool io gives the agent, for the window to show.
+// toolList is every tool jovio gives the agent, for the window to show.
 export function toolList(): Array<{ name: string; description: string }> {
   return [...Object.values(TOOL_DEFS), ...BOARD_TOOLS.map(asAgentTool)].map((t) => ({ name: t.name, description: t.description ?? "" }))
 }
@@ -509,9 +529,52 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     const args = (raw && typeof raw === "object" ? raw : {}) as { board?: unknown }
     const t = boardTool(name)!
     const board = t.on === "video" ? needVideo(typeof args.board === "string" ? args.board : undefined) : pick(typeof args.board === "string" ? args.board : undefined)
-    const { board: _b, ...rest } = args
-    const sourceMs = (id: string) => st.recordings.find((r) => r.source.id === id)?.source.durationMs ?? Number.MAX_SAFE_INTEGER
-    const out = runBoardTool(name, board, rest, { sourceMs })
+    const { board: _b, ...rest } = args as Record<string, unknown>
+    // A recording by id, name or file, among those the task knows.
+    const known = (which: string): Recording | undefined => {
+      const k = which.trim().replace(/^@/, "").toLowerCase()
+      return st.recordings.find((x) => {
+        const file = x.source.file.toLowerCase()
+        const n = recordingName(x.source).toLowerCase()
+        return x.source.id === which.trim() || n === k || `${n}${file.slice(file.lastIndexOf("."))}` === k || file.endsWith(`/${k}`) || file === k || (!!x.source.still && x.source.still.toLowerCase().endsWith(`/${k}`) && !x.source.still.includes("/.jovio/"))
+      })
+    }
+    // A file in the folder that isn't a recording yet becomes one first (a
+    // picture for a clip, fitted to the board's recordings).
+    if (RECORDING_TOOLS.has(name) && typeof rest.recording === "string") {
+      const fit = name === "insert_clip" && board.kind === "video" ? fitOf(board, st.recordings) : undefined
+      const have = known(rest.recording)
+      const isPicture = /\.(png|jpe?g|gif|webp)$/i.test(rest.recording)
+      if (have && !isPicture) rest.recording = have.source.id
+      else {
+        if (!st.hooks.sourceFor) throw new Error(`there's no recording "${rest.recording}"`)
+        st.hooks.step(`getting ${String(rest.recording).replace(/^@/, "")} ready`)
+        const r = await st.hooks.sourceFor(rest.recording, fit)
+        if (!st.recordings.some((x) => x.source.id === r.source.id)) st.recordings.push(r)
+        rest.recording = r.source.id
+      }
+    }
+    const lengths = new Map<string, number>()
+    if (SOUND_TOOLS.has(name) && st.hooks.soundMs) {
+      const file = typeof rest.file === "string" ? rest.file : board.kind === "video" ? board.sounds.find((x) => x.id === rest.id)?.file : undefined
+      if (file) {
+        const ms = await st.hooks.soundMs(file.replace(/^@/, "")).catch(() => 0)
+        if (ms > 0) lengths.set(file.replace(/^@/, ""), ms)
+      }
+    }
+    const env: ToolEnv = {
+      sourceMs: (id: string) => st.recordings.find((r) => r.source.id === id)?.source.durationMs ?? Number.MAX_SAFE_INTEGER,
+      recording: (which) => {
+        const r = known(which)
+        return r ? { id: r.source.id, name: recordingName(r.source), durationMs: r.source.durationMs, width: r.source.width, height: r.source.height, ...(r.source.still ? { still: true } : {}) } : undefined
+      },
+      board: (which) => {
+        const k = which.trim().toLowerCase()
+        return [...st.drafts.values()].find((b): b is VideoBoard => b.kind === "video" && (b.id === which.trim() || b.name.toLowerCase() === k))
+      },
+      fileMs: (f) => lengths.get(f.replace(/^@/, "")),
+    }
+    const out = runBoardTool(name, board, rest, env)
     return put(out.board, out.action, out.note)
   }
   // A connected MCP server's tool.
@@ -648,8 +711,9 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const a = parse(inputs.make_version, raw)
       const board = needVideo(a.board)
       const id = newId("b")
-      const vname = newName(`${board.name} ${a.aspect}`)
-      const v = versionOf(board, id, vname, a.aspect)
+      const span = a.from_ms !== undefined || a.to_ms !== undefined ? { fromMs: a.from_ms ?? 0, toMs: a.to_ms ?? boardDurationMs(board) } : undefined
+      const vname = newName(a.name ?? (span ? `${board.name} ${a.aspect === "9:16" ? "Short" : "clip"}` : `${board.name} ${a.aspect}`))
+      const v = span ? shortOf(board, id, vname, a.aspect, span) : versionOf(board, id, vname, a.aspect)
       const page = pageOf(st.pages, board)
       const src = st.sourceOf[board.id] ?? board.clips[0]?.source
       if (src) st.sourceOf[id] = src
@@ -869,12 +933,19 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(2)} s`
 // recordingName is how a recording is called: its file's name, without the
 // extension.
 export function recordingName(s: Source): string {
-  const base = s.file.split(/[\\/]/).pop() ?? s.id
+  const base = (s.still ?? s.file).split(/[\\/]/).pop() ?? s.id
   return base.replace(/\.[^.]+$/, "") || s.id
 }
 
 // describeProject is the whole project in brief, sent with every task: the
 // boards, the recordings and the assets.
+// fitOf is the frame a picture is fitted to for a clip in a board: its
+// recordings' shape.
+function fitOf(b: VideoBoard, recordings: Recording[]): { width: number; height: number } {
+  const first = b.clips.map((c) => recordings.find((r) => r.source.id === c.source)?.source).find((x) => x && !x.still)
+  return first ? { width: first.width, height: first.height } : { width: b.output.width, height: b.output.height }
+}
+
 export function describeProject(boards: Board[], selected: Board | null, recordings: Recording[], sourceOf: Record<string, string>, assets: Asset[], pages: Page[]): string {
   const pageName = (b: Board) => pages.find((p) => p.id === pageOf(pages, b))?.name
   const rec = (b: VideoBoard) => recordings.find((r) => r.source.id === (sourceOf[b.id] ?? b.clips[0]?.source))
@@ -886,7 +957,7 @@ export function describeProject(boards: Board[], selected: Board | null, recordi
     lines.push(`- "${b.name}" (${what})${where ? ` on the page "${where}"` : ""}${selected?.id === b.id ? ", selected" : ""}`)
   }
   lines.push(recordings.length === 0 ? "No recordings imported." : "Recordings:")
-  for (const r of recordings) lines.push(`- "${recordingName(r.source)}", ${secs(r.source.durationMs)}, ${r.index.transcript === "done" ? `transcript of ${r.index.words.length} words` : "no transcript"}`)
+  for (const r of recordings) lines.push(r.source.still ? `- "${recordingName(r.source)}", a picture made into a clip (plays as long as it's asked to)` : `- "${recordingName(r.source)}", ${secs(r.source.durationMs)}, ${r.index.transcript === "done" ? `transcript of ${r.index.words.length} words` : "no transcript"}`)
   const own = allComponents().filter((c) => !COMPONENTS.some((b) => b.kind === c.kind))
   if (own.length > 0) lines.push(`The project's own components (add them with add_component; reuse them before writing HTML): ${own.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}`)
   lines.push(assets.length === 0 ? "The project folder has no other files." : "Files in the project folder:")
@@ -967,7 +1038,10 @@ export function describeBoard(b: VideoBoard, s: Source | null, names: Record<str
   const framing = `Framing: ${b.framing.mode}${b.framing.mode === "fill" ? `, focus (${b.framing.x.toFixed(2)}, ${b.framing.y.toFixed(2)})` : ""}.`
   const zooms = b.zooms.length === 0 ? "No zooms." : `Zooms (ms of the cut): ${b.zooms.map((z) => `${z.id} ${z.atMs}–${z.atMs + z.durationMs} at (${z.x.toFixed(2)}, ${z.y.toFixed(2)}) ×${z.scale}`).join("; ")}.`
   const fx = (b.effects ?? []).length === 0 ? "" : ` Effects (ms of the cut): ${b.effects.map((e) => `${e.id} ${e.name} (${e.kind}) ${e.fromMs}–${e.toMs ?? "end"}`).join("; ")}.`
-  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}`
+  const box = (o: VideoBoard["overlays"][number]) => (o.box.w === 1 && o.box.h === 1 ? "full frame" : `box (${o.box.x}, ${o.box.y}, ${o.box.w}×${o.box.h})`)
+  const onTop = b.overlays.length === 0 ? "" : ` On top (ms of the cut): ${b.overlays.map((o) => `${o.id} "${names[o.source] ?? o.source}" ${o.atMs}–${o.atMs + o.durationMs} from ${o.inMs} ms, ${box(o)}${o.volume > 0 ? `, sound ${o.volume}%` : ""}`).join("; ")}.`
+  const sounds = b.sounds.length === 0 ? "" : ` Sounds (ms of the cut): ${b.sounds.map((x) => `${x.id} ${x.file} ${x.atMs}–${x.atMs + x.durationMs} at ${x.volume}%`).join("; ")}.`
+  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}${onTop}${sounds}`
 }
 
 // describeLibrary lists the looks, effects and transitions there are.
@@ -987,6 +1061,27 @@ function textOf(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
 }
 
+// describePoint says what the creator pointed at, so "this" is clear.
+export function describePoint(p: PointedAt, b: Board): string {
+  const when = p.toMs !== undefined ? `${p.atMs}–${p.toMs} ms of the cut` : `${p.atMs} ms of the cut`
+  const spot = p.frame ? ` at (${p.frame.x.toFixed(2)}, ${p.frame.y.toFixed(2)}) of the frame${p.frame.w && p.frame.h ? `, a box ${p.frame.w.toFixed(2)}×${p.frame.h.toFixed(2)}` : ""}` : ""
+  const what =
+    p.kind === "layer"
+      ? `the layer ${p.id ?? ""}${p.element ? `, at its element ${p.element}` : ""} (change it with update_layer or update_component)`
+      : p.kind === "overlay"
+        ? `what's on top, ${p.id ?? ""} (change it with update_overlay or remove_overlay)`
+        : p.kind === "captions"
+          ? "the captions"
+          : p.kind === "clip"
+            ? `clip ${p.clip ?? "?"} on the timeline`
+            : p.kind === "sound"
+              ? `the sound ${p.id ?? ""} (update_sound, remove_sound)`
+              : p.kind === "stretch"
+                ? "that stretch of the cut"
+                : `the picture${p.recording ? `, at (${p.recording.x.toFixed(2)}, ${p.recording.y.toFixed(2)}) of the recording, ${p.recording.ms} ms into it (fractions from the top left: the same as add_zoom's x and y)` : ""}`
+  return `The creator pointed at ${p.label} on "${b.name}": ${what}, ${when}${spot}. "This", "here" and "it" in the task mean that; change only that, unless the task says more.`
+}
+
 function describeFocus(ctx: BoardContext): string {
   const parts: string[] = []
   if (ctx.selection && ctx.recording) {
@@ -996,6 +1091,7 @@ function describeFocus(ctx: BoardContext): string {
   }
   if (ctx.playheadMs !== null && ctx.board?.kind === "video") parts.push(`The playhead is at ${ctx.playheadMs} ms of the recording.`)
   if (ctx.pages.length > 0) parts.push(`Pages: ${ctx.pages.map((p) => `"${p.name}"${p.id === ctx.page ? " (on the canvas now)" : ""}`).join(", ")}.`)
+  if (ctx.point && ctx.board) parts.push(describePoint(ctx.point, ctx.board))
   if (ctx.element && ctx.board?.kind === "design") parts.push(`Selected in the design: the element at path ${ctx.element.path} (child indexes from <body>): ${ctx.element.html.length > 800 ? `${ctx.element.html.slice(0, 800)}…` : ctx.element.html}`)
   return parts.join(" ")
 }

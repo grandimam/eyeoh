@@ -36,7 +36,7 @@ export function ProjectsPage({ recent, onOpen, onNewProject, onOpenRecent, onSho
   if (!onOpen) {
     return (
       <div className="grid h-full place-items-center">
-        <p className="text-fg2">Open io in its own window to begin.</p>
+        <p className="text-fg2">Open jovio in its own window to begin.</p>
       </div>
     )
   }
@@ -63,7 +63,7 @@ export function ProjectsPage({ recent, onOpen, onNewProject, onOpenRecent, onSho
       <div className="mx-auto flex w-[min(1120px,calc(100%-96px))] flex-col gap-10 pt-16 pb-20">
         <header className="flex items-center gap-2.5">
           <Mark size={22} />
-          <span className="text-[16px] font-semibold tracking-[-0.04em] text-fg">io</span>
+          <span className="text-[16px] font-semibold tracking-[-0.04em] text-fg">jovio</span>
           <div className="ml-auto flex items-center gap-2">
             {recent.length >= 4 && (
               <label className="flex h-8 w-56 items-center gap-2 rounded-md border border-line bg-panel px-2.5 text-fg3 focus-within:border-fg3">
@@ -162,7 +162,7 @@ export function ProjectsPage({ recent, onOpen, onNewProject, onOpenRecent, onSho
           <section className="flex flex-col items-center gap-10 pt-10">
             <div className="flex max-w-[520px] flex-col items-center gap-3 text-center">
               <h1 className="text-[30px] leading-[1.15] font-semibold tracking-[-0.03em] text-fg">Make your next video</h1>
-              <p className="text-[13px] leading-[1.6] text-fg2">A project is a folder of your recordings, pictures and music. io reads it, and does the work you ask for: the cut, captions, thumbnails, Shorts.</p>
+              <p className="text-[13px] leading-[1.6] text-fg2">A project is a folder of your recordings, pictures and music. jovio reads it, and does the work you ask for: the cut, captions, thumbnails, Shorts.</p>
               <div className="mt-2 flex gap-2">
                 {onNewProject && (
                   <button type="button" onClick={onNewProject} className="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-[12.5px] font-medium text-on-primary hover:brightness-110">
@@ -180,7 +180,7 @@ export function ProjectsPage({ recent, onOpen, onNewProject, onOpenRecent, onSho
             <div className="grid w-full gap-4 md:grid-cols-3">
               {[
                 { icon: FolderOpen, title: "A project is a folder", text: "Your recordings, pictures, music and notes, organised however you like. Open one you have, or start a new one." },
-                { icon: Sparkles, title: "io reads it", text: "It transcribes and watches every recording on its own, and learns what your channel is about." },
+                { icon: Sparkles, title: "jovio reads it", text: "It transcribes and watches every recording on its own, and learns what your channel is about." },
                 { icon: MessageSquare, title: "Ask for what you want", text: "“Cut the pauses”, “make three thumbnails”, “a Short from the best part”: it does the work, and you touch it up." },
               ].map((s) => (
                 <div key={s.title} className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-5">

@@ -5,12 +5,12 @@
   </picture>
 </p>
 
-<h1 align="center">io</h1>
+<h1 align="center">jovio</h1>
 
 <p align="center">
   <b>Make your videos by asking for them.</b><br>
   Turn raw recordings into finished videos, Shorts and thumbnails by saying what you want.<br>
-  Then make io yours with looks, effects and sounds from anyone.
+  Then make jovio yours with looks, effects and sounds from anyone.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="#what-its-like">What it's like</a> ·
   <a href="#make-it-yours">Make it yours</a> ·
   <a href="#your-work-stays-yours">Your work stays yours</a> ·
-  <a href="#get-io">Get io</a> ·
+  <a href="#get-jovio">Get jovio</a> ·
   <a href="#the-jove-family">The jove family</a>
 </p>
 
@@ -33,22 +33,34 @@
 
 You recorded the video. Now comes the part that takes all evening: cutting
 the pauses, adding captions, making a Short, designing a thumbnail, writing
-the description. **io does that part for you.** Open your recordings, say
+the description. **jovio does that part for you.** Open your recordings, say
 what you want in plain words, and watch it happen. If something isn't
 right, say so, or fix it yourself with a click.
 
 ## What you can do
 
 **Clean up a recording.**
-*"Cut the long pauses and the ums."* io trims the dead air and filler words
+*"Cut the long pauses and the ums."* jovio trims the dead air and filler words
 and keeps you sounding natural.
 
 **Add captions.** *"Turn on captions."* Word by word, in time with your
 voice, burned into the export.
 
 **Turn one video into Shorts.** *"Find the two best moments and make them
-vertical Shorts."* io picks the strongest parts, reframes them to 9:16 and
-captions them.
+vertical Shorts."* jovio picks the strongest parts, reframes them to 9:16 and
+captions them. Or drag across the timeline to pick a moment yourself and
+press *Make a Short*. Your original video stays as it is.
+
+**Join videos, add B-roll.** *"Put my intro at the start and the outro at
+the end, and cover the part about pricing with the screen recording."*
+Add other takes, pictures and whole videos one after another, or lay
+B-roll, a picture in the corner or a split screen on top. Voiceovers and
+sound effects go where you want them.
+
+**Make what you don't have.** *"Generate a picture of a sunrise over the
+city and put it over the opening."* Connect a service for pictures, video,
+voice, music or sound effects, and make them from a description, straight
+onto your video or into your project to use later.
 
 **Make thumbnails.** *"Three thumbnails in my style."* Three different ideas
 appear side by side, built from frames of your video. Keep the one you like.
@@ -56,7 +68,7 @@ appear side by side, built from frames of your video. Keep the one you like.
 **Write the YouTube package.** *"/package"* gives you five title ideas, a
 description and chapters with timestamps, ready to paste.
 
-**Use your best takes.** *"Use the best take of each part."* io builds one
+**Use your best takes.** *"Use the best take of each part."* jovio builds one
 cut from several recordings.
 
 **Add titles and cards.** *"Add a title card, a lower third with my name,
@@ -65,66 +77,71 @@ and an end screen."* All in your fonts and colours.
 **Give it a look.** Warm, cool, cinematic, black and white, vintage. Add a
 blur, film grain or a flash between scenes. One click, or just ask.
 
-**Add music.** Drop in a track and io puts it under your video, quieter
+**Add music.** Drop in a track and jovio puts it under your video, quieter
 whenever you're talking.
 
+**Point at it.** Click the title, your face or a bit of B-roll in your
+video and say what to change: *"bigger"*, *"zoom in here for two seconds"*,
+*"something calmer"*. jovio changes exactly that.
+
 **Make it by hand when you want to.** Delete words from the transcript to
-cut them from the video. Trim and reorder clips on the timeline. Drag a
-title, retype it, change its colour. Undo anything.
+cut them from the video. Split, trim and reorder clips on the timeline, or
+drag across it to pick a stretch, and right-click for the rest. Drop
+clips, pictures and sounds onto it from your media. Drag a title, retype it, change its colour. Undo anything.
 
 ## What it's like
 
 > **You:** Make this week's video from these two takes. Cut the pauses, add
 > captions, and give me three thumbnails.
 >
-> **io:** *reads both recordings, plans the steps, keeps the best take of
+> **jovio:** *reads both recordings, plans the steps, keeps the best take of
 > each part, cuts the pauses, turns on captions, makes three thumbnails from
 > your best frames, checks they read at a small size, and tells you what it
 > did.*
 >
 > **You:** The second thumbnail, but with a bigger headline.
 >
-> **io:** *does exactly that.*
+> **jovio:** *does exactly that.*
 
-Everything io does appears on the canvas as it works: your videos and
-designs side by side, each video with its own player and timeline. When io
-isn't needed, it's a small *Ask io* button out of your way.
+Everything jovio does appears on the canvas as it works: your videos and
+designs side by side, each video with its own player and timeline. When jovio
+isn't needed, it's a small *Ask jovio* button out of your way.
 
 ## Make it yours
 
-io comes with a good set of looks, transitions, title cards and shortcuts.
+jovio comes with a good set of looks, transitions, title cards and shortcuts.
 The rest can come from anyone, and once something is in your library, every
 project can use it.
 
 - **New looks and effects.** Get one from someone else, or just ask: *"make
-  me a VHS look"*. io creates it, adds it to your library and puts it on
+  me a VHS look"*. jovio creates it, adds it to your library and puts it on
   your video. You see each one on your own footage before you use it.
-- **Your brand, everywhere.** Tell io your fonts, colours and logo once.
+- **Your brand, everywhere.** Tell jovio your fonts, colours and logo once.
   Every title, thumbnail and card follows them.
 - **Your own shortcuts.** Do something often? Save it as a command, like
   `/weekly`, and run it with one line.
-- **Your own templates.** A quote card, a recurring intro: ask io to make it
+- **Your own templates.** A quote card, a recurring intro: ask jovio to make it
   reusable, and it's there next time.
 - **Outside services.** Connect services for stock footage, AI voiceovers,
-  music or background removal. io uses them for you, and what they make
+  music or background removal. jovio uses them for you, and what they make
   lands in your project, ready to use.
 
 ## Your work stays yours
 
 - **Your project is just a folder.** Your files stay where you put them,
   organised your way.
-- **Nothing changes behind your back.** io only edits when you ask, and
+- **Nothing changes behind your back.** jovio only edits when you ask, and
   shows every change as it makes it.
-- **Undo anything, or go back to any step** of what io did.
+- **Undo anything, or go back to any step** of what jovio did.
 - **It runs on your Mac.** Your recordings are imported, transcribed and
   exported on your computer. Only the transcript and a few small frames are
   sent to the AI.
-- **It remembers your channel.** Who it's for, how it looks and sounds: io
+- **It remembers your channel.** Who it's for, how it looks and sounds: jovio
   keeps notes and follows them, and changes them only when you say so.
 
-## Get io
+## Get jovio
 
-io is early, and there's no download yet. If you're comfortable with a
+jovio is early, and there's no download yet. If you're comfortable with a
 terminal, you can build it yourself:
 
 ```sh
@@ -135,25 +152,25 @@ npm run dev
 ```
 
 The AI runs through [OpenRouter](https://openrouter.ai) with your own key:
-paste it into io the first time it asks. A task on a short recording costs
+paste it into jovio the first time it asks. A task on a short recording costs
 a few cents.
 
 ## The jove family
 
-io belongs to the **jove** family: small, local-first apps for getting real
+jovio belongs to the **jove** family: small, local-first apps for getting real
 work done with AI, sharing one look and one way of working.
 
 | | |
 |---|---|
 | [**jove**](https://jove.grandimam.dev) | Your coding agents, on your machine. A shared board for Claude Code, Codex and opencode. |
-| **io** | Your videos, made by asking. Recordings in, finished videos, Shorts and thumbnails out. |
+| **jovio** | Your videos, made by asking. Recordings in, finished videos, Shorts and thumbnails out. |
 
-io is named for Io, the moon of Jupiter that keeps reshaping its own
+jovio is jove and Io: Io is the moon of Jupiter that keeps reshaping its own
 surface.
 
 ## Who built it
 
-io is built and maintained by **Fauzan**, who works on autonomous software
+jovio is built and maintained by **Fauzan**, who works on autonomous software
 systems. It started from the same idea as jove: AI is now good enough to do
 real work, and what's missing is a place where you stay in charge of it.
 
@@ -166,8 +183,8 @@ real work, and what's missing is a place where you stay in charge of it.
 <details>
 <summary><b>For makers: create a look, effect or transition</b></summary>
 
-A look is one small text file. Save it in `~/.io/effects/` (every project)
-or a project's `.io/effects/` folder, and it appears in io's Looks tab:
+A look is one small text file. Save it in `~/.jovio/effects/` (every project)
+or a project's `.jovio/effects/` folder, and it appears in jovio's Looks tab:
 
 ```md
 ---
@@ -180,7 +197,7 @@ ffmpeg: colortemperature=temperature=4500,eq=saturation=1.3
 For golden-hour talking heads.
 ```
 
-`css` is how it previews in io; `ffmpeg` is how it's exported. Only filters
+`css` is how it previews in jovio; `ffmpeg` is how it's exported. Only filters
 that change pixels are allowed, so a shared look can't touch your files.
 More in [docs/design.md](docs/design.md).
 
@@ -189,8 +206,8 @@ More in [docs/design.md](docs/design.md).
 <details>
 <summary><b>For makers: connect a service</b></summary>
 
-io connects to MCP servers, the same way Claude Code does. List them in
-`~/.io/mcp.json`:
+jovio connects to MCP servers, the same way Claude Code does. List them in
+`~/.jovio/mcp.json`:
 
 ```json
 {
@@ -200,8 +217,8 @@ io connects to MCP servers, the same way Claude Code does. List them in
 }
 ```
 
-Their tools become things io can do, and what they return lands in your
-project. The Tools panel in io's top bar shows what's connected. A service
+Their tools become things jovio can do, and what they return lands in your
+project. The Tools panel in jovio's top bar shows what's connected. A service
 runs on your Mac with access to your files, so add only ones you trust.
 
 </details>
@@ -214,10 +231,10 @@ developing, you can put your key in `.env` (ignored by git):
 `OPENROUTER_API_KEY=sk-or-…`.
 
 ```sh
-npm run dev                    # io in a dev window
+npm run dev                    # jovio in a dev window
 npm run dev -- ~/Movies/demo   # the same, opening a folder as the project
 npm run check                  # typecheck and tests
-npm run smoke                  # open io hidden and work through a real project end to end
+npm run smoke                  # open jovio hidden and work through a real project end to end
 EYEOH_SMOKE_AI=1 npm run smoke # the same, plus real AI tasks (uses credits)
 npm run dist                   # package for macOS (a DMG per CPU) into dist/release
 ```
@@ -231,7 +248,7 @@ src/main/      the app's main process: the window, projects, the AI, services, e
 src/preload/   the bridge between the window and the rest of the app
 src/worker/    heavy work in its own process: import, export, waveforms
 src/shared/    the project format, the tools, the library, components
-src/ui/        the interface: canvas, top bar, timeline, Ask io
+src/ui/        the interface: canvas, top bar, timeline, Ask jovio
 docs/          the brief, the design and the brand
 ```
 

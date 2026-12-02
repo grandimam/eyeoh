@@ -10,7 +10,7 @@ const words = [
   { text: "um", startMs: 400, endMs: 600 },
   { text: "this", startMs: 700, endMs: 900 },
   { text: "is", startMs: 950, endMs: 1050 },
-  { text: "io.", startMs: 1100, endMs: 1600 },
+  { text: "jovio.", startMs: 1100, endMs: 1600 },
 ]
 const index = { transcript: "done" as const, words, shots: [{ startMs: 0, endMs: 6000 }], silences: [{ startMs: 1700, endMs: 6000 }], loudnessLufs: -19.2 }
 const ctx = (over: Partial<BoardContext> = {}): BoardContext => ({
@@ -122,7 +122,7 @@ describe("Assistant", () => {
     expect(JSON.stringify(kept)).not.toContain('"type":"image"')
     expect(JSON.stringify(kept)).toContain("not kept")
     expect(kept!.told).toEqual(["s"])
-    // io reopened: a new assistant, the same chat.
+    // jovio reopened: a new assistant, the same chat.
     await new Assistant(call, "m").ask("and now?", ctx(), hooks({ loadChat: () => JSON.parse(JSON.stringify(kept)) }).h, "c1")
     const msgs = requests[2]!.messages
     expect(msgs).toHaveLength(5)
@@ -147,7 +147,7 @@ describe("Assistant", () => {
     expect(second).toHaveLength(3)
     const latest = second[2]!.content as Anthropic.TextBlockParam[]
     expect(latest).toHaveLength(2) // the notes, and the task; not the index again
-    expect(latest[1]!.text).toContain('Selected in the script: words 2–4 ("this is io.")')
+    expect(latest[1]!.text).toContain('Selected in the script: words 2–4 ("this is jovio.")')
     expect(latest[1]!.text).toContain("The playhead is at 900 ms")
     a.forget("b1")
   })
@@ -180,12 +180,12 @@ describe("Assistant", () => {
 describe("layers and designs", () => {
   it("adds a title card to a video, then changes and removes layers by id", async () => {
     const { call } = scripted([
-      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>io</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
+      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>jovio</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
       { content: [tool("t3", "update_layer", { id: "l1", duration_ms: 3000 }), tool("t4", "remove_layer", { id: "l2" }), tool("t5", "remove_layer", { id: "l9" })], stop: "tool_use" },
       { content: [text("Added a title card.")], stop: "end_turn" },
     ])
     const r = await new Assistant(call, "m").ask("add a title", ctx(), hooks().h)
-    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>io</h1>", css: "h1{color:#fff}" }])
+    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>jovio</h1>", css: "h1{color:#fff}" }])
     expect(r.actions).toEqual(["added a layer", "added a layer", "changed a layer", "removed a layer"])
   })
 
@@ -237,6 +237,45 @@ describe("versions and zooms", () => {
 })
 
 describe("chats and pages", () => {
+  it("puts a picture from the folder on top, a sound at a moment, and makes a Short of a stretch", async () => {
+    const pic: Source = { id: "p", file: "/tmp/.jovio/media/stills/abc.mp4", durationMs: 30_000, width: 640, height: 360, fps: 10, hasAudio: false, still: "/tmp/sunrise.png" }
+    const asked: Array<[string, unknown]> = []
+    const { call } = scripted([
+      { content: [tool("t1", "add_overlay", { recording: "@sunrise.png", at_ms: 500, duration_ms: 2000, place: "bottom-right" }), tool("t2", "add_sound", { file: "whoosh.wav", at_ms: 400 })], stop: "tool_use" },
+      { content: [tool("t3", "make_version", { aspect: "9:16", from_ms: 1000, to_ms: 3000 })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const { h, steps } = hooks({
+      sourceFor: async (which, fit) => {
+        asked.push([which, fit])
+        return { source: pic, index: { ...index, transcript: "no-audio" as const, words: [] } }
+      },
+      soundMs: async () => 900,
+    })
+    const r = await new Assistant(call, "m").ask("Put the sunrise in the corner, a whoosh, and a Short of the middle", ctx(), h)
+    const b = r.boards.find((x): x is VideoBoard => x.kind === "video" && x.id === "b1")!
+    expect(asked).toEqual([["@sunrise.png", undefined]]) // on top, a picture keeps its own shape
+    expect(b.overlays).toEqual([expect.objectContaining({ source: "p", atMs: 500, durationMs: 2000, volume: 0 })])
+    expect(b.overlays[0]!.box.x).toBeGreaterThan(0.5)
+    expect(b.sounds).toEqual([{ id: "s1", file: "whoosh.wav", inMs: 0, atMs: 400, durationMs: 900, volume: 100 }])
+    const short = r.boards.find((x): x is VideoBoard => x.kind === "video" && x.id !== "b1")!
+    expect(short).toMatchObject({ name: "demo Short", output: { width: 1080, height: 1920 }, captions: { enabled: true } })
+    expect(ranges(short)).toEqual([[1000, 3000]])
+    expect(steps).toContain("getting sunrise.png ready")
+    expect(describeBoard(b, source, { p: "sunrise" })).toMatch(/On top \(ms of the cut\): o1 "sunrise" 500–2500/)
+  })
+
+  it("tells the model what the creator pointed at, and shows it the spot", async () => {
+    const { call, requests } = scripted([{ content: [text("Zoomed in there.")], stop: "end_turn" }])
+    const point = { kind: "picture" as const, atMs: 1200, frame: { x: 0.7, y: 0.3 }, recording: { sourceId: "s", ms: 1200, x: 0.7, y: 0.3 }, label: "here in the picture at 00:01" }
+    await new Assistant(call, "m").ask("zoom in here", ctx({ point, pointFrame: "UE9JTlQ=" }), hooks().h)
+    const first = requests[0]!.messages.at(-1)!.content as Array<{ type: string; text?: string; source?: { data: string } }>
+    expect(first.some((b) => b.type === "image" && b.source?.data === "UE9JTlQ=")).toBe(true)
+    const said = first.filter((b) => b.type === "text").map((b) => b.text).join("\n")
+    expect(said).toMatch(/The creator pointed at here in the picture at 00:01 on "demo": the picture, at \(0\.70, 0\.30\) of the recording, 1200 ms into it/)
+    expect(said).toMatch(/"This", "here" and "it" in the task mean that/)
+  })
+
   it("keeps each chat's conversation apart, and tells each about the recording once", async () => {
     const { call, requests } = scripted([
       { content: [text("one")], stop: "end_turn" },
@@ -334,7 +373,7 @@ describe("the agent", () => {
 
   it("finds where something is said, as said or close", () => {
     const rec = { source, index: { ...index, words: [...words, { text: "It", startMs: 2000, endMs: 2100 }, { text: "really", startMs: 2100, endMs: 2300 }, { text: "helps", startMs: 2300, endMs: 2500 }, { text: "beginners.", startMs: 2500, endMs: 2900 }] } }
-    expect(searchFootage([rec], "this is")).toEqual(['"demo" words 2–3 (700–1050 ms): …So um [this] [is] io. It really helps beginners.…'])
+    expect(searchFootage([rec], "this is")).toEqual(['"demo" words 2–3 (700–1050 ms): …So um [this] [is] jovio. It really helps beginners.…'])
     expect(searchFootage([rec], "helps a beginner")[0]).toContain("words 7–8")
     expect(searchFootage([rec], "nothing here")).toEqual([])
   })
@@ -460,7 +499,7 @@ describe("what the AI is told", () => {
     const d = describeRecording({ source, index })
     expect(d).toContain('The recording "demo": 6.00 s (6000 ms), 1920×1080, 30 fps, loudness -19.2 LUFS.')
     expect(d).toContain("Pauses of half a second or more (start–end ms): 1700–6000")
-    expect(d).toContain("4 1100–1600 io.")
+    expect(d).toContain("4 1100–1600 jovio.")
     expect(describeRecording({ source, index: { transcript: "no-audio", words: [], shots: [], silences: [], loudnessLufs: null } })).toContain("No transcript: the recording has no sound.")
   })
 

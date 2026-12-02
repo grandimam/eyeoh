@@ -1,27 +1,27 @@
-# io design
+# jovio design
 
 This is the target design. Milestones 0 to 5 are built (import, the stage,
 cutting from the script, export, the AI, captions, title and end cards,
 design boards, versions in other shapes, zoom on click and export presets);
 the roadmap at the end says what's next.
 
-## What io is
+## What jovio is
 
 **Claude Code for YouTube videos and their assets.** A creator's project is a
 folder: their recordings, the boards on the canvas (cuts, thumbnails, title
 and end cards, Shorts), an assets folder (logos, fonts, music, past
-thumbnails, notes) and the notes, what io should know about the channel.
-io's agent works in it the way Claude Code works in a repo: it reads the
+thumbnails, notes) and the notes, what jovio should know about the channel.
+jovio's agent works in it the way Claude Code works in a repo: it reads the
 notes, explores what it needs, plans, does the work with its tools, checks
 what it made, asks when a decision is the creator's, and remembers what it's
 told. The canvas is where the results appear and where the creator touches
 them up. See [brief.md](brief.md) for who it's for and why.
 
-**What io isn't:**
+**What jovio isn't:**
 
 - **Not a pro editor.** No multi-track timeline, keyframe graphs or color
   wheels, at least at first.
-- **Not a video generator.** io edits footage you bring. Generated footage
+- **Not a video generator.** jovio edits footage you bring. Generated footage
   (B-roll, extended shots) may come later as an optional add-on from other
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
@@ -31,27 +31,27 @@ them up. See [brief.md](brief.md) for who it's for and why.
 The canvas has one bar, docked along its top (it holds the traffic lights
 and moves the window); only the ask bar floats. On its left: all projects
 (the logo), the pages, the selected design's layers, the tools (select,
-hand, new board, text, comment), Insert, the canvas zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
+hand, new board, text, point and ask), the canvas zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
 transitions, tools and services, the library folder. Menus and panels open
 below it. Export, for the selected board, is the bar's last button, its sizes
-opening below. The ask bar folds to a small "Ask io" pill when it isn't in use, so it hides little of the canvas; a click, ⌘K or
+opening below. The ask bar folds to a small "Ask jovio" pill when it isn't in use, so it hides little of the canvas; a click, ⌘K or
 / opens it, and it folds again on a click away with nothing typed (it stays
 open while the agent works or a chat shows). Without a key, a dot on the pill
 says so, and a click opens the key form. Opened, it has the
 project (its menu opens another or makes a new one) and the chats.
 
-io never edits on its own. It reads (transcribes, finds shots, makes
+jovio never edits on its own. It reads (transcribes, finds shots, makes
 working copies) but changes a board, the notes or the brand only when the
 creator does or asks: a new recording plays as recorded until the creator
 asks (/tidy does what the old first pass did: pauses, fillers,
 captions, loudness).
 
 Media is the project's files as CapCut keeps them, in a panel below the
-bar: recordings as their first frame and length (or how far io is with
+bar: recordings as their first frame and length (or how far jovio is with
 reading them), pictures, music and other files as thumbnails, with a search
 and All/Video/Pictures/Audio/Other. A click puts a recording or a picture on
 the canvas, or music under the selected video; anything drags onto the
-canvas, or into the ask box to mention it. Add files copies files in; io's
+canvas, or into the ask box to mention it. Add files copies files in; jovio's
 exports aren't listed.
 
 An open project with nothing on any page shows its home on the canvas: the
@@ -69,7 +69,7 @@ dragged off. Deleting a part deletes its component. The inspector docks
 under the canvas with its sections side by side, as the timeline does for
 a video.
 
-## Tools: io's capabilities, and services plugged in
+## Tools: jovio's capabilities, and services plugged in
 
 Every capability is a tool the agent knows. The registry (shared/tools.ts)
 holds a tool as a name, what it does (for the agent), its checked input and
@@ -83,16 +83,16 @@ left or right, and Delete (⌫) act on it, each one step to undo. The tools
 from before the registry (cut, captions, zooms, designs, the library) are
 still given to the agent alongside, and move into it over time.
 
-What io doesn't build is a service: an MCP server, as Claude Code uses
-them. The creator lists servers in ~/.io/mcp.json (Claude Code's shape: a
-command to run, or a URL with headers); io connects when a task starts
+What jovio doesn't build is a service: an MCP server, as Claude Code uses
+them. The creator lists servers in ~/.jovio/mcp.json (Claude Code's shape: a
+command to run, or a URL with headers); jovio connects when a task starts
 (again when the file changes) and their tools join the agent's list as
 mcp__<service>__<tool>. What a tool gives back comes into the project:
 text to the agent; pictures, sound and files saved in a folder named after
-the service (pictures shown to the agent too), where io reads recordings
-on its own. The library rail's Tools panel shows what io can do: the
+the service (pictures shown to the agent too), where jovio reads recordings
+on its own. The library rail's Tools panel shows what jovio can do: the
 connected services, each with its state and tools (Reconnect, Add a
-service, which opens the config with a README), and io's own tools.
+service, which opens the config with a README), and jovio's own tools.
 
 ## The library: looks, effects and transitions, added like skills
 
@@ -102,12 +102,12 @@ frontmatter gives its name, kind (look, effect or transition), description,
 the CSS that previews it in the window, an optional overlay (a colour or
 gradient over the picture), the ffmpeg filter chain that exports it, and
 its shape (steady, or a pulse that rises to its middle and falls); the body
-says when to use it, for the agent. io ships a set (warm, cool, teal &
+says when to use it, for the agent. jovio ships a set (warm, cool, teal &
 orange, punchy, faded film, noir, vintage, vignette; blur, black & white,
 invert, film grain, glow, mirror; dip to black, dip to white, flash). The
-creator's own live in ~/.io/effects/, for every project (the folder
+creator's own live in ~/.jovio/effects/, for every project (the folder
 button on the library rail opens it, with a README); a project can keep its
-own in .io/effects/. The agent sees the whole library each task, applies
+own in .jovio/effects/. The agent sees the whole library each task, applies
 from it (apply_effect, remove_effect) and, asked for one it hasn't got,
 writes the file (save_effect) into the creator's library, then applies it.
 
@@ -140,7 +140,7 @@ and Recent/Name sorting once there are a few. New project and Open a folder
 are in the header once, and a folder dropped anywhere on the page opens as
 the project. A line says where projects live: any folder, and New project
 makes them in ~/Movies/io (projects made before the rename stay where they
-are). With none yet, the page says how io works and offers the same two
+are). With none yet, the page says how jovio works and offers the same two
 ways to start.
 
 ## Moving and editing inside
@@ -159,19 +159,94 @@ back out.
 The selected video carries its own player bar, attached under it: the
 shots either side, play, the time and a progress line to click or drag,
 captions and sound. The dock is
-the cut's timeline, full width: a ruler, the video track (each clip, with
-its shots' frames, the recording named when a cut plays several, fades
-shaded), the audio track (the waveform of what plays, at the board's
-volume; the worker reads a recording's peaks once from its working copy and
-keeps them beside its index), music under it, then layers and zooms laid out
-in time. A playhead runs through them all; click or drag anywhere to move
-it (arrow keys too). The script stays below, for cutting by words.
+the cut's timeline, full width, and nothing else: no row of buttons. A
+ruler (click to move the playhead, drag to pick a stretch), the video track
+(each clip a strip of retro film: its shots' frames between sprocket holes,
+the recording named when a cut plays several, fades shaded), what's on top,
+the audio track (the waveform of what plays as rounded bars that light up
+as they play; the worker reads a recording's peaks once from its working
+copy and keeps them beside its index), the sounds, music under it, then
+effects, layers and zooms laid out in time. What's on top and the sounds
+show only when there are some, or while media is dragged over the
+timeline. What has played is lit, what's ahead muted, and the playhead
+glows; grab it (its knob on the ruler, or its line on any track) or drag
+along the video or audio track to scrub. Everything else is in context:
+right-click for what's under the pointer (a clip: split here, delete, move;
+a picked stretch: cut it, keep only it, make a Short of it; something on
+top: its place, its sound, remove; a sound: louder, quieter, remove;
+anywhere: add here, put on top here, add a sound here, make a new video
+from it), S splits at the playhead, ⌫ deletes a picked clip, I and O mark
+a stretch, and a clip's edges drag to trim. The script stays below, for
+cutting by words.
+
+## Point and ask
+
+As Claude Design does for designs: with Point and ask (C, the speech bubble
+in the top bar), click something in a video, or drag a box, and a small box
+opens right there to say what should change. The board pauses at that
+moment. What's under the pointer is found on the stage, topmost first:
+what's on top, a layer's element (found inside its frame, not just its
+empty full-frame box), the captions, or the picture. On the timeline, the
+same tool's click on a clip, something on top or a sound asks about it.
+The request goes to the agent with what was pointed at (`point`: its kind,
+moment, spot on the frame and on the recording, id, the layer element's
+HTML) and, for the picture, that moment of the recording with the spot
+ringed, so "make this bigger", "blur this" or "zoom in here" mean exactly
+that. The pin pulses while it works; the reply is in the chat.
+
+## Edit, transform, combine, generate
+
+Four things a creator does with videos, each a set of tools that the
+timeline and the agent share (shared/tools.ts), so anything done by hand
+can be asked for, and the other way round. Everything on the
+canvas is a board, and boards relate in three ways: edited, made into a new
+board, or put into another one, in sequence or on top.
+
+- **Edit** (one video): split, trim, move and delete clips; cut or keep a
+  stretch picked on the ruler (drag on it; I and O mark it at the
+  playhead). `cut_range` and `keep_range` work in the cut's time, whatever
+  plays there, and everything timed on the board (layers, zooms, effects,
+  what's on top, sounds) moves with the clips (shared/timeline.ts).
+- **Transform** (a new video from one, beside it, never changing it):
+  The timeline's menu makes a stretch a Short (9:16, captions on) or a
+  clip, the whole in another shape, or asks jovio for the best Short, a
+  teaser or a 60-second cut. `shortOf` makes the board; the agent's
+  `make_version` takes from_ms and to_ms for a stretch.
+- **Combine**, two ways. *In sequence* (`insert_clip`, `insert_video`): a
+  recording, part of one, a picture, another video board (with everything
+  on it) or a design goes in at a moment, splitting the clip there.
+  *On top* (`add_overlay`): a recording or a picture over the video for a
+  while, in a box: full frame (B-roll), a corner (picture in picture, in
+  its own shape) or half (a split screen), cropped to fill it, its sound
+  off unless turned up. *Sounds* (`add_sound`): an audio file at a moment
+  over the voice, a voiceover or a sound effect. The timeline's menu offers
+  the project's media to add at the pointer; a drag from Media onto a
+  track does the same; on-top and sound chips move by dragging and change
+  length by their right edge.
+- **Generate**, in the chat: jovio makes what a task needs with the
+  services the creator connected (pictures, video, voice, music, sound
+  effects; what they make lands in the project folder) and then puts it on
+  with the same tools. There's no separate panel for it: the chat is the
+  place to ask.
+
+Pictures and designs play as clips and on top by being made into video:
+the worker holds the picture for 30 s at 10 fps (`still`, cached in
+.jovio/media/stills by the picture, its date and the frame it's fitted to),
+and jovio reads it like any recording, so the player, the filmstrip, cuts and
+export need nothing new. In sequence a picture is fitted to the board's
+recordings' shape over a blurred copy of itself; on top it keeps its own.
+Its source keeps the picture's path (`still`), so it goes by the picture's
+name and isn't listed among the recordings. A design is drawn as export
+draws it, then made into one. Export lays what's on top after the looks
+and before titles and captions (each overlay a trimmed input, delayed to
+its moment, scaled to cover its box), and mixes its sound and the sounds
+into the voice before the loudness.
 
 ## Checkpoints
 
 As in Claude Code, each task the agent does keeps a checkpoint after every
 action: the boards it had changed or made by then, and the pages
-(.io/checkpoints/<task>.json, the latest 40 tasks). In the chat, a task's
+(.jovio/checkpoints/<task>.json, the latest 40 tasks). In the chat, a task's
 actions each offer "Back to here", and "before this task" heads the list.
 Going back is an edit like any other, so ⌘Z takes it back, and it can go
 forward again to a later step. Boards keep where they are on the canvas;
@@ -182,11 +257,11 @@ not files the agent wrote (the notes, package.md).
 ## Chats kept with the project
 
 As Claude Code keeps sessions, a project keeps its chats: the list the
-creator sees in .io/chats.json, and each chat's conversation with the
-agent in .io/chats/<id>.json, without the pictures it looked at (they're
+creator sees in .jovio/chats.json, and each chat's conversation with the
+agent in .jovio/chats/<id>.json, without the pictures it looked at (they're
 large, and it can look again). Opening a project starts a new chat; the
 earlier ones are in History, and picking one carries on where it left off,
-so "now make it shorter" still works after io was closed. Deleting a chat
+so "now make it shorter" still works after jovio was closed. Deleting a chat
 deletes its conversation.
 
 ## Several recordings in one cut
@@ -227,18 +302,20 @@ plain HTML for the canvas and export, and a component is found and
 re-rendered by its id without a parser (the tag never nests in itself). On
 the canvas a component is one piece: a click selects it whole, its insides
 aren't layers, the layers list names it ("Thumbnail: Ship faster"), and the
-inspector shows its fields (pictures chosen from the folder). Insert (the
-tool rail) adds one to the selected design, or over the selected video at
-the playhead as a layer; a video's dock lists its layers, and a click opens
-one: its fields, when it shows and for how long, or remove it; an image dropped on a design
-becomes an image component. The AI adds them with `add_component` (on a
+inspector shows its fields (pictures chosen from the folder). Making them
+is jovio's: there's no Insert. The creator asks (in the chat, or by
+pointing at the spot), and jovio places the component; the creator then
+controls it by hand. A video's Layers panel and its timeline list its
+layers, and a click opens one: its fields, when it shows and for how
+long, or remove it; an image dropped on a design becomes an image
+component. The AI adds them with `add_component` (on a
 design, or over a video as a layer) and changes them with
 `update_component`; it writes HTML itself only for what no component
 covers, and when that's something the creator will want again (a style of
 title, a recurring layout) it saves it with `save_component` as one of the
 project's own: a template with {{field}} and {{brand.*}} placeholders, filled
-safely (text escaped, colours checked, io's pictures only), kept in
-.io/components/<kind>.json, offered in Insert and reused from then on.
+safely (text escaped, colours checked, jovio's pictures only), kept in
+.jovio/components/<kind>.json, and reused from then on.
 Every component uses the brand: the notes's Brand section (heading
 and body fonts, background, text and accent colours, a logo file), set by
 hand or by the AI's `set_brand`.
@@ -248,7 +325,7 @@ hand or by the AI's `set_brand`.
 The AI runs on the creator's OpenRouter key. Without one, the ask box asks
 for it (with a link to get one); it's checked with OpenRouter, then kept
 encrypted by the system (the Keychain on a Mac, via Electron's safeStorage)
-in io's own folder, and used from then on. A key in the environment
+in jovio's own folder, and used from then on. A key in the environment
 (.env while developing) comes first.
 
 ## The agent
@@ -293,7 +370,7 @@ fills its $ARGUMENTS. Built in: /init (set up the notes), /tidy (pauses,
 fillers, captions, loudness), /thumbnail (three options on the thumbnail
 component, checked small), /shorts (the best moments as 9:16 versions),
 /package (titles, a description and chapters, written to package.md). A
-project keeps its own in .io/recipes/<name>.md ("description: …" then the
+project keeps its own in .jovio/recipes/<name>.md ("description: …" then the
 task); the agent saves one with `save_recipe` when asked, and writes text
 files into the folder (Markdown, text, subtitles, CSV, JSON) with
 `write_text_file`.
@@ -311,7 +388,7 @@ The AI changes that file through a fixed set of actions (cut this range, add
 this title, set these captions). The stage plays the result at once, from
 low-resolution copies. Only export renders full-quality video.
 
-Most of io's good properties follow from this:
+Most of jovio's good properties follow from this:
 
 - **Undo and history.** Every change, the AI's or yours, is a small, readable
   edit with a one-line summary.
@@ -327,9 +404,9 @@ Most of io's good properties follow from this:
 
 | Word | Meaning |
 |---|---|
-| **source** | A recording you opened. io never modifies it. |
+| **source** | A recording you opened. jovio never modifies it. |
 | **proxy** | A low-resolution, constant-frame-rate copy of a source, for smooth playback and exact cuts. |
-| **index** | What io knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
+| **index** | What jovio knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
 | **project** | A folder holding the edit (`project.json`), the proxies and the indexes. |
 | **board** | Something on the canvas. A **video board** is one cut, with its own timeline: the 16:9 launch cut, a 9:16 teaser. A **design board** is a still image: a thumbnail, a post, an end card. |
 | **clip** | A range of a source placed on a board's timeline. |
@@ -398,7 +475,7 @@ Most of io's good properties follow from this:
 
 Claude reads text, images and PDFs. It doesn't take video or audio, and it
 can't generate or edit images (Claude API docs, December 2026). So when you
-open a recording, io turns it into text plus a few frames:
+open a recording, jovio turns it into text plus a few frames:
 
 | Step | Tool | Result |
 |---|---|---|
@@ -427,7 +504,7 @@ needs to see something.
 **Cost.** A 640×360 frame is about 300 tokens. A 10-minute recording with about
 100 shots costs about 30K tokens to index, around $0.12 on Claude Opus 5.5.
 A 1080p frame every second would be about 1.6M tokens and wouldn't fit in one
-request, so io indexes once and never streams frames to the model.
+request, so jovio indexes once and never streams frames to the model.
 
 **Limit.** One frame per shot misses motion. That's fine for talking heads,
 demos and screen recordings, and weak for sports, action, or cutting to music.
@@ -486,7 +563,7 @@ and $0.044; the zoom started at 4.7 s, a moment before the words at 4.8 s.
 
 Rules:
 
-- io checks every action (Zod schemas) before applying it. A bad action
+- jovio checks every action (Zod schemas) before applying it. A bad action
   returns an error to the AI, never a broken project.
 - Each action changes a draft of the board, which the stage shows at once.
   When the AI is done, all its actions from one request become one change to
@@ -500,7 +577,7 @@ Rules:
   parallel, each from the same starting version.
 - The model is Claude Opus 5.5, reached through OpenRouter
   (`anthropic/claude-opus-5.5`, `EYEOH_MODEL` to change it). OpenRouter speaks
-  Anthropic's Messages API, so io uses Anthropic's TypeScript SDK pointed at
+  Anthropic's Messages API, so jovio uses Anthropic's TypeScript SDK pointed at
   it, in a plain tool loop of at most 16 calls. The actions are local edits
   and the waiting is network, so the loop runs in the main process; frames
   for `look_at` come from the worker. Requests aren't streamed: replies are
@@ -517,7 +594,7 @@ Rules:
 │              │ ▣   [launch cut 16:9] [teaser 9:16]      │
 │ you          │ ▣   [thumbnail] [end card]               │
 │ tighten it   │                                          │
-│ io        ├──────────┬───────────────────────────────┤
+│ jovio        ├──────────┬───────────────────────────────┤
 │ −1:36 pauses │ 00:31.4  │ ▢▢▢▢▢▢▢▢ shots                │
 │ +cc captions │  ⏮ ▶ ⏭  │ the script: the transcript,   │
 │ [ask…]       │          │ cut words struck in lava      │
@@ -547,7 +624,7 @@ Rules:
   in the script, struck through in lava, so you can select them and restore
   them; long cut runs will collapse to a line. Caption breaks will show between
   words. A filmstrip and waveform zoom in for frame-exact trims.
-- **The chat is a log.** What you asked, and what io changed as short
+- **The chat is a log.** What you asked, and what jovio changed as short
   deltas (`−1:36` pauses and filler, `+cc` captions), each change one version
   you can undo. What you've selected travels with every message.
 - **Comments pinned to a moment** ("at 0:42 this drags"), which the AI acts on.
@@ -566,7 +643,7 @@ next shot, captions on and off, the filmstrip, and the script: click a word to p
 across words, shift-click or double-click to select them; ⌫ cuts them, or
 restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open from
 the dialog, from the command line (`npm run dev -- demo.mov`,
-`io demo.mov`), or with Open With on macOS.
+`jovio demo.mov`), or with Open With on macOS.
 
 Design boards come from the tool rail's New board (thumbnail 1280×720, post
 1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
@@ -593,16 +670,16 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
-The project is a folder. As a repo is for Claude Code: io opens a
-folder (Open, New project, or a recent one; `io <folder or file>` opens
+The project is a folder. As a repo is for Claude Code: jovio opens a
+folder (Open, New project, or a recent one; `jovio <folder or file>` opens
 that folder; with nothing given, the last project), and the creator's files
 stay in it, organised however they like. the notes is at the top, exports/
-holds what io renders, and io's own files are hidden in .io/ (the
+holds what jovio renders, and jovio's own files are hidden in .jovio/ (the
 edit, working copies, what it knows about each recording), so reopening a
 project picks up where it left off. There's no import: files go in with
-Finder, or by dropping them on the window (copied in). io watches the
+Finder, or by dropping them on the window (copied in). jovio watches the
 folder and reads every video in it in the background (transcript, shots,
-pauses), cached in .io/index. Nothing lands on the canvas by itself.
+pauses), cached in .jovio/index. Nothing lands on the canvas by itself.
 Files (⌘B, or the top bar), hidden until wanted, shows the folder as it is,
 with how far each video has been read: drag a file onto the canvas (or
 double-click it) to make a board of it, a recording as a video board at its
@@ -610,7 +687,7 @@ own shape from the start, an image as a design; drag it into the ask box to
 mention it. In the ask box, @ mentions a file with autocomplete, and the
 project's name sits there as an identifier. The agent sees the folder's
 files, and makes a video board from a recording with new_video_board when a
-task needs one. Without a project, io offers to open or make one.
+task needs one. Without a project, jovio offers to open or make one.
 
 The AI, in one place. There's no chat column: the ask bar sits at the
 bottom of the canvas and never moves. It knows what's selected and offers
@@ -626,12 +703,12 @@ and the AI works, and folds away on esc or a click elsewhere; its history
 lists the chats. What happened (imports, exports with Show in Finder, undo,
 problems) shows as toasts at the top right. The hand tools are for nudges.
 
-The first pass. io does the obvious work itself, so you start from a
+The first pass. jovio does the obvious work itself, so you start from a
 draft rather than a raw recording. Once a recording is imported, it
 tightens pauses longer than 0.7 s (keeping a breath beside each word), cuts
 filler words (um, uh), turns captions on and evens the loudness to −14 LUFS:
 free, sure, and one step to undo. The top of the video's dock says what it
-did ("io tidied this"), each item a switch to take it back or do it
+did ("jovio tidied this"), each item a switch to take it back or do it
 again, read off the board so undo shows there too. It runs once, and only
 on a board still as it was imported. What costs a request (thumbnails, a
 short) the ask bar offers rather than does.
@@ -673,7 +750,7 @@ cuts is dropped. Every edit is saved to `project.json` at once.
 
 ## Architecture
 
-io is an Electron app, written in TypeScript throughout. It follows jove's
+jovio is an Electron app, written in TypeScript throughout. It follows jove's
 desktop app for packaging, signing and the preload bridge, but unlike jove's
 app it isn't a thin shell over a server: the app is the product.
 
@@ -696,7 +773,7 @@ eyeoh.app
   there would freeze the app, so the worker does it.
 - **Footage reaches the player through `eyeoh-media:`**, a custom protocol
   that answers range requests (so seeking works) and serves only files you
-  opened and what io made from them in the project folder.
+  opened and what jovio made from them in the project folder.
 - **Preview and export, for cuts.** The stage plays a board's cut from the
   working copy with two video elements that take turns: while one plays a
   clip, the other waits, paused, at the start of the next, so each cut is a
@@ -708,13 +785,13 @@ eyeoh.app
   loudness apply to the whole. A one-minute 1080p60 recording with 30 cuts
   exports in about 14 seconds on an M-series Mac. Exports go to the project's
   `exports/` folder and never overwrite one another.
-- **What goes over the video: drawn by io's own Chromium.** Captions are
+- **What goes over the video: drawn by jovio's own Chromium.** Captions are
   drawn on a canvas by one function (`src/ui/caption-draw.ts`): over the video
   on the stage, and for export in a hidden window (`render.html`), which draws
   every state of every line (each line once per word, with that word lit) as
   a transparent PNG strip. ffmpeg lays the strips over the bottom of the
   frame from an ffconcat list of how long each shows. The same drawing code on
-  both sides means what plays in io is what's in the file, and it needs
+  both sides means what plays in jovio is what's in the file, and it needs
   nothing from ffmpeg but `overlay` (Homebrew's ffmpeg has no `drawtext` or
   `subtitles`). For a 10-minute recording that's about 1,500 strips, roughly
   10 to 15 seconds before the encode starts.
@@ -743,9 +820,9 @@ eyeoh.app
   (transparent where the page is, for a layer). Each layer becomes one still,
   which ffmpeg shows for its time range under the captions; a design board
   exports as the PNG itself. Remotion isn't needed. It's Chromium on both
-  sides, which is why io is Electron and not Tauri (WebKit on macOS).
+  sides, which is why jovio is Electron and not Tauri (WebKit on macOS).
   On the canvas, a design's frame is sandboxed with scripts off but same
-  origin, so io can reach its elements to edit them and it can load the
+  origin, so jovio can reach its elements to edit them and it can load the
   bundled fonts; it's written once and patched in place as the design
   changes, so nothing flashes. Export writes the page to a file for the
   hidden window (a data: URL is capped at about 2 MB).
@@ -772,10 +849,10 @@ eyeoh.app
 - **The key** is the user's own OpenRouter key, in `OPENROUTER_API_KEY`.
   While developing it can sit in the repository's `.env` (ignored by git); a
   packaged app reads only its environment, until there's a screen to paste a
-  key and keep it in the Keychain (`safeStorage`). io can't ship a key
+  key and keep it in the Keychain (`safeStorage`). jovio can't ship a key
   inside the app. A backend that holds a key and bills users can come later,
   for people who aren't developers.
-- **Signing.** Like jove's app, io is ad-hoc signed until there's an Apple
+- **Signing.** Like jove's app, jovio is ad-hoc signed until there's an Apple
   Developer ID; one certificate covers both apps.
 
 ## Hard parts
@@ -792,7 +869,7 @@ eyeoh.app
   steered by a recording's own words (a transcript saying "add a script
   that…"). So they're only ever drawn (`src/shared/layer-doc.ts`): tags that
   could run, navigate or load are removed, the document's own policy allows
-  nothing but inline styles and images from io or `data:` URLs, the canvas
+  nothing but inline styles and images from jovio or `data:` URLs, the canvas
   shows them in an iframe sandboxed with no permissions, and export draws them
   in a hidden window with JavaScript off that can't navigate or open windows.
   None of them can reach `window.eyeoh`.

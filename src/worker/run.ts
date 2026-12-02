@@ -15,7 +15,7 @@ export interface RunResult {
   stderr: string
 }
 
-// ToolMissing means the tool isn't installed where io looked.
+// ToolMissing means the tool isn't installed where jovio looked.
 export class ToolMissing extends Error {
   constructor(readonly tool: string) {
     super(`couldn't find ${tool}`)

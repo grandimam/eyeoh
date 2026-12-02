@@ -1,8 +1,8 @@
 // The app: the chat on the left, the canvas of boards on the right, and the
 // dock for whichever board is selected. See docs/design.md, "The interface".
-import { useCallback, useEffect, useRef, useState } from "react"
-import { plays, wordsRange } from "../shared/edit"
-import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, SavedChat, RecentProject } from "../shared/ipc"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { atBoardTime, plays, wordsRange } from "../shared/edit"
+import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, PointedAt, SavedChat, RecentProject } from "../shared/ipc"
 
 // AgentRun: the agent's task as it goes.
 interface AgentRun {
@@ -13,13 +13,14 @@ interface AgentRun {
 import type { VideoIndex } from "../shared/media-index"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
-import { CanvasView, type Tool } from "./CanvasView"
+import { CanvasView, type StagePoint, type Tool } from "./CanvasView"
+import { PointAsk } from "./PointAsk"
 import { byPath, kindOf, parseBody } from "./design-dom"
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import type { DraggedAsset } from "./drag"
-import { allComponents, DEFAULT_BRAND, registerComponents, type Brand } from "../shared/components"
+import { DEFAULT_BRAND, registerComponents, type Brand } from "../shared/components"
 import type { EffectDef } from "../shared/library"
 import type { Edit } from "../shared/edit"
 import type { SoundChange } from "./SoundPanel"
@@ -27,7 +28,9 @@ import { BUILT_IN_RECIPES, expandRecipe, type Recipe } from "../shared/recipes"
 import { DesignInspector } from "./DesignInspector"
 import { placeholderFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
+import { VideoLayersPanel } from "./VideoLayersPanel"
 import { Dock } from "./Dock"
+import type { AddHow, Span, TimelineMedia, Transform } from "./Timeline"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
 import { indexAt, quote } from "./script"
@@ -44,6 +47,12 @@ export function App() {
   const [boards, setBoards] = useState<Board[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [selection, setSelection] = useState<WordSelection | null>(null)
+  // A stretch of the selected video picked on its timeline.
+  const [range, setRange] = useState<Span | null>(null)
+  useEffect(() => setRange(null), [selected])
+  // Point and ask: what the creator pointed at, where on screen, and
+  // whether jovio is working on it.
+  const [pointing, setPointing] = useState<{ boardId: string; point: PointedAt; at: { x: number; y: number }; busy: boolean } | null>(null)
   // Chats, as in Claude: each its own conversation with the AI and its own
   // log of what happened while it was open.
   const [chats, setChats] = useState<ChatSession[]>(() => [freshChat()])
@@ -85,30 +94,28 @@ export function App() {
   // The brand every component uses, from the notes.
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
   const [recipes, setRecipes] = useState<Recipe[]>(BUILT_IN_RECIPES)
-  // The library: looks, effects and transitions (io's, the creator's, the
+  // The library: looks, effects and transitions (jovio's, the creator's, the
   // project's).
   const [effectDefs, setEffectDefs] = useState<EffectDef[]>([])
   const refreshEffects = useCallback(() => {
     void bridge?.effects().then(setEffectDefs, () => {})
   }, [bridge])
-  // The components Insert offers: the built-ins and the project's own.
-  const [kinds, setKinds] = useState(() => allComponents().map((c) => ({ kind: c.kind, label: c.label })))
+  // The project's own components, known to the design surface (jovio places
+  // components; the creator edits them).
   const refreshComponents = useCallback(async () => {
     if (!bridge) return
     try {
       registerComponents(await bridge.components())
-      setKinds(allComponents().map((c) => ({ kind: c.kind, label: c.label })))
     } catch {
       // none
     }
   }, [bridge])
   // Options: designs one task made side by side, to keep one of.
   const [optionGroups, setOptionGroups] = useState<string[][]>([])
-  const pendingInsert = useRef<string | null>(null)
   const [mediaToggle, setMediaToggle] = useState(0) // ⌘B: the media, open or closed
   const [recent, setRecent] = useState<RecentProject[]>([])
   const [home, setHome] = useState("")
-  // What io did on its own to each recording it imported, by board, until
+  // What jovio did on its own to each recording it imported, by board, until
   // dismissed.
   const players = useRef(new Map<string, CutPlayer>())
   const nextLogId = useRef(1)
@@ -197,7 +204,7 @@ export function App() {
     chatsFor.current = saved?.dir ?? null
     setChats([...past, fresh])
     setChat(fresh.id)
-    const recs: Board[] = st.recordings.map((r) => ({ id: r.path, video: { path: r.path, name: r.name, url: r.url }, info: r.info, index: r.index, sourceId: r.sourceId, importError: r.error, importing: r.index || r.error ? undefined : { step: "proxy", overall: 0 } }))
+    const recs: Board[] = st.recordings.map((r) => ({ id: r.path, video: { path: r.path, name: r.name, url: r.url }, info: r.info, index: r.index, sourceId: r.sourceId, importError: r.error, importing: r.index || r.error ? undefined : { step: "proxy", overall: 0 }, ...(r.still ? { still: true } : {}) }))
     const videos: Board[] = st.boards
       .filter((b): b is VideoBoard => b.kind === "video")
       .map((v) => {
@@ -235,7 +242,7 @@ export function App() {
       }),
       // A recording read: it, and every board that plays it.
       bridge.onRecordingReady((r) => {
-        const rec: Board = { id: r.path, video: { path: r.path, name: r.name, url: r.url }, info: r.info, index: r.index, sourceId: r.sourceId }
+        const rec: Board = { id: r.path, video: { path: r.path, name: r.name, url: r.url }, info: r.info, index: r.index, sourceId: r.sourceId, ...(r.still ? { still: true } : {}) }
         setRecordings((rs) => (rs.some((x) => x.id === r.path) ? rs.map((x) => (x.id === r.path ? rec : x)) : [...rs, rec]))
         setBoards((bs) => bs.map((b) => (b.sourceId && b.sourceId === r.sourceId ? { ...b, video: rec.video, info: r.info, index: r.index, importing: undefined } : b)))
       }),
@@ -402,7 +409,7 @@ export function App() {
   )
 
   // Back to the window: the folder (or the library) may have changed while
-  // io was away.
+  // jovio was away.
   useEffect(() => {
     const focus = () => {
       void refreshFiles()
@@ -427,23 +434,6 @@ export function App() {
 
   // Insert: a component into the selected design (going inside it first,
   // so its editor is there), or over the selected video at the playhead.
-  const insertComponent = useCallback(
-    (kind: string) => {
-      if (sel?.cut && !selDesign) return void editLayer({ op: "add", kind, atMs: clock.ms })
-      if (!selDesign) return
-      if (inside && designEditor.current) return designEditor.current.insertComponent(kind)
-      pendingInsert.current = kind
-      setInside(true)
-    },
-    [selDesign, inside, sel, editLayer, clock.ms],
-  )
-  useEffect(() => {
-    if (editor && pendingInsert.current) {
-      editor.insertComponent(pendingInsert.current)
-      pendingInsert.current = null
-    }
-  }, [editor])
-
   // keepOption keeps one option of a task and removes the others.
   const keepOption = useCallback(
     async (id: string) => {
@@ -501,7 +491,7 @@ export function App() {
       for (const f of dropped) {
         try {
           const rel = await bridge.copyIn(bridge.pathForFile(f))
-          note({ who: "eyeoh", text: `Added ${rel} to the project.`, detail: isVideo(rel) ? "a recording: io is reading it" : undefined })
+          note({ who: "eyeoh", text: `Added ${rel} to the project.`, detail: isVideo(rel) ? "a recording: jovio is reading it" : undefined })
         } catch (e) {
           note({ who: "eyeoh", text: `Couldn't add ${f.name}.`, detail: cleanError(e), problem: true })
         }
@@ -588,7 +578,7 @@ export function App() {
   // selected words and the playhead. The board changes as the AI works; if
   // it fails or is stopped, the board goes back to how it was.
   const ask = useCallback(
-    async (request: string, about?: ProjectBoard) => {
+    async (request: string, about?: ProjectBoard, point?: PointedAt) => {
       // About a board named, or what's selected; with nothing selected, the
       // AI makes new boards.
       const target: ProjectBoard | null = about ?? sel?.cut ?? selDesign ?? null
@@ -602,7 +592,7 @@ export function App() {
       setWorking({ boardId: target?.id ?? "", step: target ? "reading the board" : "thinking" })
       try {
         const el = !about && selDesign && designElement ? byPath(parseBody(selDesign.html), designElement) : null
-        const r = await bridge.ask(target?.id ?? "", task, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel && !about ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage })
+        const r = await bridge.ask(target?.id ?? "", task, { selection: range ? { first: range[0], last: range[1] } : null, playheadMs: sel && !about ? clock.sourceMs : null, element: el && designElement ? { path: designElement, html: el.outerHTML } : null, chat, page: currentPage, ...(point ? { point } : {}) })
         applied(r.result)
         // Boards it made on another page: go there to see them.
         const made = r.result.boards.find((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id))
@@ -662,7 +652,7 @@ export function App() {
   // boardTool runs a registry tool on the selected video, from a button: the
   // same tool the agent uses.
   const boardTool = useCallback(
-    async (name: string, args: Record<string, unknown>) => {
+    async (name: string, args: Record<string, unknown>): Promise<void> => {
       if (!bridge || !sel?.cut || working) return
       try {
         applied(await bridge.runBoardTool(sel.cut.id, name, args))
@@ -671,6 +661,109 @@ export function App() {
       }
     },
     [bridge, sel, working, applied, note],
+  )
+
+  // What can go into the selected video, from the project: its recordings
+  // (not pictures jovio made into clips), pictures, sounds, other videos and
+  // designs.
+  const timelineMedia = useMemo<TimelineMedia>(() => {
+    const inFolder = files.filter((f) => !f.path.startsWith("exports/"))
+    return {
+      recordings: recordings.filter((r) => r.sourceId && r.index && !r.still).map((r) => ({ ref: r.sourceId!, name: stem(r.video.name), frame: r.index!.shots[0]?.frame, durationMs: r.index!.durationMs })),
+      pictures: inFolder.filter((f) => f.kind === "image" && f.url).map((f) => ({ ref: f.path, name: f.path.split("/").pop() ?? f.path, url: f.url! })),
+      sounds: inFolder.filter((f) => f.kind === "audio").map((f) => ({ ref: f.path, name: f.path.split("/").pop() ?? f.path })),
+      videos: boards.filter((b) => b.cut && b.cut.id !== sel?.cut?.id).map((b) => ({ ref: `board:${b.cut!.id}`, name: b.cut!.name })),
+      designs: designs.map((d) => ({ ref: `design:${d.id}`, name: d.name })),
+    }
+  }, [files, recordings, boards, designs, sel?.cut?.id])
+
+  // addToVideo puts something into the selected video at a moment: in
+  // sequence, on top (over the stretch, if one is picked and the moment is
+  // in it), or as a sound.
+  const addToVideo = useCallback(
+    async (how: AddHow, ref: string, atMs: number, durationMs?: number) => {
+      if (how === "clip") {
+        if (ref.startsWith("board:")) await boardTool("insert_video", { video: ref.slice("board:".length), at_ms: atMs })
+        else await boardTool("insert_clip", { recording: ref, at_ms: atMs })
+      } else if (how === "top") {
+        const over = range && atMs >= range.fromMs && atMs < range.toMs ? range : null
+        await boardTool("add_overlay", { recording: ref, at_ms: over ? over.fromMs : atMs, place: "full", ...(over ? { duration_ms: over.toMs - over.fromMs } : durationMs ? { duration_ms: durationMs } : {}) })
+      } else {
+        await boardTool("add_sound", { file: ref, at_ms: atMs })
+      }
+    },
+    [boardTool, range],
+  )
+
+  // transform makes a new video from the selected one: a shape (of a
+  // stretch, or all of it) by hand, or something jovio works out.
+  const transform = useCallback(
+    async (t: Transform) => {
+      const base = sel?.cut
+      if (!bridge || !base || working) return
+      if (t.kind === "ask") return void ask(t.request, base)
+      try {
+        const r = await bridge.newShort(base.id, t.aspect, t.range)
+        applied(r)
+        const made = r.boards[0]
+        if (made) {
+          setSelected(made.id)
+          setSelection(null)
+          note({ who: "you", text: `Made ${made.name}.`, detail: t.range ? `${((t.range.toMs - t.range.fromMs) / 1000).toFixed(1)} s of ${base.name}, ${t.aspect}` : `${base.name} in ${t.aspect}` })
+        }
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't make that.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note, ask],
+  )
+
+  // pointAt: something pointed at on a video's frame (Point and ask): the
+  // board selected and paused there, and the box opened at the spot, with
+  // what's under it named.
+  const pointAt = useCallback(
+    (boardId: string, sp: StagePoint) => {
+      const b = boards.find((x) => x.cut?.id === boardId)
+      if (!b?.cut || working) return
+      setSelected(b.id)
+      const player = players.current.get(b.id)
+      player?.pause()
+      const st = player?.state()
+      const atMs = Math.round(st?.boardMs ?? 0)
+      const name = (id: string) => stem(recordings.find((r) => r.sourceId === id)?.video.name ?? "")
+      let point: PointedAt
+      if (sp.hit.kind === "overlay") {
+        const o = b.cut.overlays.find((x) => x.id === sp.hit.id)
+        point = { kind: "overlay", id: sp.hit.id, atMs, ...(o ? { toMs: o.atMs + o.durationMs } : {}), frame: sp.frame, label: `${o ? name(o.source) || "what's on top" : "what's on top"}, on top at ${formatTimecode(atMs)[0]}` }
+      } else if (sp.hit.kind === "layer") {
+        const l = b.cut.layers.find((x) => x.id === sp.hit.id)
+        point = { kind: "layer", id: sp.hit.id, atMs, ...(l ? { toMs: l.atMs + l.durationMs } : {}), frame: sp.frame, ...(sp.hit.element ? { element: sp.hit.element } : {}), label: sp.hit.text ? `“${sp.hit.text}” at ${formatTimecode(atMs)[0]}` : `the layer at ${formatTimecode(atMs)[0]}` }
+      } else if (sp.hit.kind === "captions") {
+        point = { kind: "captions", atMs, frame: sp.frame, label: `the captions at ${formatTimecode(atMs)[0]}` }
+      } else {
+        const playing = b.cut.clips.length > 0 ? atBoardTime(b.cut.clips, atMs) : null
+        const clip = playing ? b.cut.clips[playing.clip] : undefined
+        point = { kind: "picture", atMs, frame: sp.frame, ...(clip && playing && sp.recording ? { recording: { sourceId: clip.source, ms: Math.round(playing.sourceMs), x: sp.recording.x, y: sp.recording.y } } : {}), label: `${sp.frame.w ? "this part of the picture" : "here in the picture"} at ${formatTimecode(atMs)[0]}` }
+      }
+      setPointing({ boardId, point, at: sp.client, busy: false })
+    },
+    [boards, working, recordings],
+  )
+
+  // askPointed sends what the creator said about what they pointed at.
+  const askPointed = useCallback(
+    async (text: string) => {
+      const p = pointing
+      const board = p ? boards.find((x) => x.cut?.id === p.boardId)?.cut : undefined
+      if (!p || !board) return
+      setPointing({ ...p, busy: true })
+      try {
+        await ask(text, board, p.point)
+      } finally {
+        setPointing(null)
+      }
+    },
+    [pointing, boards, ask],
   )
 
   // rewind goes back to a step of a task the agent did (-1: before it).
@@ -1056,7 +1149,7 @@ export function App() {
                             void bridge
                               ?.addFiles()
                               .then((added) => {
-                                if (added.length > 0) note({ who: "you", text: added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length} files.`, detail: "io reads recordings on its own" })
+                                if (added.length > 0) note({ who: "you", text: added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length} files.`, detail: "jovio reads recordings on its own" })
                                 return refreshFiles()
                               })
                               .catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't add those.", detail: cleanError(e), problem: true })),
@@ -1084,6 +1177,15 @@ export function App() {
                     setDesignElement(path)
                   }}
                 />
+              ) : sel?.cut ? (
+                <VideoLayersPanel
+                  cut={sel.cut}
+                  names={Object.fromEntries(recordings.flatMap((r) => (r.sourceId ? [[r.sourceId, stem(r.video.name)]] : [])))}
+                  atMs={clock.ms}
+                  onSeek={seek}
+                  onClose={() => setLayersOpen(false)}
+                  onRemove={(ref) => void (ref.kind === "layer" ? editLayer({ op: "remove", layerId: ref.id }) : boardTool(ref.kind === "overlay" ? "remove_overlay" : "remove_sound", { id: ref.id }))}
+                />
               ) : null,
             }}
             theme={theme}
@@ -1099,7 +1201,7 @@ export function App() {
                     displayDir: project.displayDir,
                     dir: project.dir,
                     files,
-                    recordings,
+                    recordings: recordings.filter((r) => !r.still),
                     onUse: (asset) => void useAsset(asset),
                     onHome: () => void bridge?.closeProject().catch(() => {}),
                     onShowFolder: bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the folder.", detail: cleanError(e), problem: true })) : undefined,
@@ -1156,8 +1258,6 @@ export function App() {
             onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}
             onDropAsset={(asset, at) => void useAsset(asset, at)}
             brand={brand}
-            onInsert={selDesign || sel?.cut ? insertComponent : undefined}
-            kinds={kinds}
             options={Object.fromEntries(
               optionGroups
                 .map((g) => g.filter((id) => designs.some((d) => d.id === id)))
@@ -1169,6 +1269,7 @@ export function App() {
             recordingsBySource={Object.fromEntries(recordings.flatMap((r) => (r.sourceId && r.index ? [[r.sourceId, { proxy: r.index.proxy, words: r.index.words }]] : [])))}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
+            onPoint={pointAt}
           />
           {project?.dir && (
           <AskBar
@@ -1234,7 +1335,17 @@ export function App() {
             onTool={(name, args) => void boardTool(name, args)}
             onSeek={seek}
             onSeekSource={seekSource}
+            range={range}
+            onRange={setRange}
+            media={timelineMedia}
+            onAdd={addToVideo}
+            onTransform={(t) => void transform(t)}
+            onPoint={(point, at) => sel?.cut && !working && setPointing({ boardId: sel.cut.id, point, at, busy: false })}
+            pointMode={tool === "point"}
           />
+        )}
+        {pointing && (
+          <PointAsk key={`${pointing.at.x},${pointing.at.y}`} at={pointing.at} label={pointing.point.label} busy={pointing.busy} onSend={(text) => void askPointed(text)} onClose={() => setPointing((p) => (p?.busy ? p : null))} />
         )}
       </main>
       </div>

@@ -3,7 +3,7 @@
 // trimmed to whole frames of the output, scaled to fit it, and given a short
 // fade in and out of its audio so cuts don't pop; then the clips play back to
 // back, with the board's audio settings applied to the whole, and captions
-// (drawn by io, see src/main/render.ts) laid over the picture.
+// (drawn by jovio, see src/main/render.ts) laid over the picture.
 // See docs/design.md, "Architecture".
 import fs from "node:fs"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
@@ -25,7 +25,7 @@ export interface ExportOptions {
   clips: Clip[]
   output: Output
   audio: Audio
-  // What goes over the video, drawn by io. Captions: an ffconcat list of
+  // What goes over the video, drawn by jovio. Captions: an ffconcat list of
   // transparent PNG strips, laid over the bottom of the frame. Stills: whole
   // transparent frames (title and end cards), each shown for a while, in the
   // board's time. Captions go on top.
@@ -36,6 +36,12 @@ export interface ExportOptions {
   fade?: { inMs: number; outMs: number } // from and to black, picture and sound
   effects?: string[] // the library's looks, effects and transitions, as filter chains, times in (library.ts exportChain)
   musicFile?: string // the music's file, where it is (audio.music says how loud)
+  // What's on top: recordings (pictures made into them too) over the picture
+  // for a while, in the board's time, each filling its box (fractions of the
+  // frame), under titles and captions; their sound mixed in at its volume.
+  overlays?: Array<{ file: string; hasAudio: boolean; inMs: number; atMs: number; durationMs: number; box: { x: number; y: number; w: number; h: number }; volume: number }>
+  // Sounds played at a moment, over the voice: voiceovers, sound effects.
+  sounds?: Array<{ file: string; inMs: number; atMs: number; durationMs: number; volume: number }>
   // The file's size and quality, scaled at the very end; the board's own
   // size by default.
   encode?: Encode
@@ -80,7 +86,10 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   const fps = o.output.fps
   const width = even(o.output.width)
   const height = even(o.output.height)
-  const withAudio = o.clips.some((c) => o.sources[c.source]?.hasAudio)
+  const overlays = (o.overlays ?? []).filter((x) => x.durationMs > 0)
+  const sounds = (o.sounds ?? []).filter((x) => x.durationMs > 0 && x.volume > 0)
+  const heard = overlays.filter((x) => x.hasAudio && x.volume > 0)
+  const withAudio = o.clips.some((c) => o.sources[c.source]?.hasAudio) || sounds.length > 0 || heard.length > 0
   const fade = Math.max(0, o.audio.crossfadeMs) / 2 / 1000 // each side of a cut
 
   // With a camera that moves or crops, the clips stay at the recording's own
@@ -128,9 +137,18 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
       pads.push(`[v${i}]`)
     }
   })
-  // After the clips: the camera, then the stills, then the captions (each an
-  // input of its own), then the file's size.
+  // After the clips: the camera, then what's on top, then the stills, then
+  // the captions (each an input of its own), then the file's size. The
+  // inputs after the recordings, in order: what's on top, the stills, the
+  // captions, the sounds, the music.
   const stills = (o.stills ?? []).filter((s) => s.durationMs > 0)
+  const music = o.audio.music && o.musicFile ? o.audio.music : null
+  let next = inputs.length
+  const overlayAt = overlays.map(() => next++)
+  const stillAt = stills.map(() => next++)
+  const captionsAt = o.overlay ? next++ : -1
+  const soundAt = withAudio ? sounds.map(() => next++) : []
+  const musicAt = withAudio && music ? next++ : -1
   filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}[vc]${withAudio ? "[cat]" : ""}`)
   let v = "vc"
   if (moving) {
@@ -143,15 +161,27 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
     filters.push(`[${v}]${fx.join(",")}[vfx]`)
     v = "vfx"
   }
-  let next = inputs.length
+  // What's on top: each from its moment, cropped to fill its box.
+  overlays.forEach((ov, i) => {
+    const bw = even(ov.box.w * width)
+    const bh = even(ov.box.h * height)
+    const bx = Math.min(width - bw, Math.max(0, Math.round(ov.box.x * width)))
+    const by = Math.min(height - bh, Math.max(0, Math.round(ov.box.y * height)))
+    const at = ov.atMs / 1000
+    filters.push(
+      `[${overlayAt[i]}:v:0]setpts=PTS-STARTPTS,fps=${fps},scale=${bw}:${bh}:force_original_aspect_ratio=increase:flags=lanczos,crop=${bw}:${bh},setsar=1,format=yuv420p,setpts=PTS+${sec(at)}/TB[ov${i}]`,
+      `[${v}][ov${i}]overlay=x=${bx}:y=${by}:eof_action=pass:format=yuv420:enable='between(t,${sec(at)},${sec(at + ov.durationMs / 1000)})'[vo${i}]`,
+    )
+    v = `vo${i}`
+  })
   stills.forEach((s, i) => {
     const from = sec(s.atMs / 1000)
     const to = sec((s.atMs + s.durationMs) / 1000)
-    filters.push(`[${v}][${next++}:v]overlay=x=0:y=0:eof_action=repeat:format=yuv420:enable='between(t,${from},${to})'[s${i}]`)
+    filters.push(`[${v}][${stillAt[i]}:v]overlay=x=0:y=0:eof_action=repeat:format=yuv420:enable='between(t,${from},${to})'[s${i}]`)
     v = `s${i}`
   })
   if (o.overlay) {
-    filters.push(`[${v}][${next++}:v]overlay=x=0:y=main_h-overlay_h:eof_action=repeat:format=yuv420[cc]`)
+    filters.push(`[${v}][${captionsAt}:v]overlay=x=0:y=main_h-overlay_h:eof_action=repeat:format=yuv420[cc]`)
     v = "cc"
   }
   const enc = o.encode ?? { width, height, crf: 19, audioKbps: 192 }
@@ -162,7 +192,6 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   const fadeOut = Math.min((o.fade?.outMs ?? 0) / 1000, total / 2)
   const fades = [fadeIn > 0 ? `fade=t=in:st=0:d=${sec(fadeIn)}` : "", fadeOut > 0 ? `fade=t=out:st=${sec(total - fadeOut)}:d=${sec(fadeOut)}` : ""].filter(Boolean)
   filters.push(`[${v}]${fades.length ? `${fades.join(",")},` : ""}${resize}format=yuv420p[vout]`)
-  const music = o.audio.music && o.musicFile ? o.audio.music : null
   if (withAudio) {
     // The voice: cleaned, at its volume; then the music under it (looped,
     // at its level, dipping while the voice speaks if ducked); then the
@@ -176,7 +205,7 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
       a = "voice"
     }
     if (music) {
-      const m = next++
+      const m = musicAt
       filters.push(`[${m}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume=${(music.volume / 100).toFixed(3)},atrim=duration=${sec(total)},apad=whole_dur=${sec(total)}[mus]`)
       if (music.duck) {
         filters.push(`[${a}]asplit=2[vmix][vkey]`, `[mus][vkey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[ducked]`, `[vmix][ducked]amix=inputs=2:duration=first:normalize=0[mixed]`)
@@ -184,6 +213,19 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
         filters.push(`[${a}][mus]amix=inputs=2:duration=first:normalize=0[mixed]`)
       }
       a = "mixed"
+    }
+    // What's on top that's heard, and the sounds: each from its moment.
+    const extra: string[] = []
+    const delayed = (input: string, volume: number, atMs: number, label: string) => {
+      const d = Math.round(atMs)
+      filters.push(`[${input}]asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,volume=${(volume / 100).toFixed(3)}${d > 0 ? `,adelay=${d}|${d}` : ""},apad=whole_dur=${sec(total)},atrim=duration=${sec(total)}[${label}]`)
+      extra.push(`[${label}]`)
+    }
+    overlays.forEach((ov, i) => ov.hasAudio && ov.volume > 0 && delayed(`${overlayAt[i]}:a:0`, ov.volume, ov.atMs, `oa${i}`))
+    sounds.forEach((snd, i) => delayed(`${soundAt[i]}:a:0`, snd.volume, snd.atMs, `sa${i}`))
+    if (extra.length > 0) {
+      filters.push(`[${a}]${extra.join("")}amix=inputs=${extra.length + 1}:duration=first:normalize=0[withsounds]`)
+      a = "withsounds"
     }
     const after: string[] = []
     if (fadeIn > 0) after.push(`afade=t=in:st=0:d=${sec(fadeIn)}`)
@@ -194,8 +236,10 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
 
   const args = ["-y", "-v", "error", "-nostats", "-progress", "pipe:1"]
   for (const inp of inputs) args.push("-i", inp.file)
+  for (const ov of overlays) args.push("-ss", sec(ov.inMs / 1000), "-t", sec(ov.durationMs / 1000), "-i", ov.file)
   for (const s of stills) args.push("-i", s.file)
   if (o.overlay) args.push("-f", "concat", "-safe", "0", "-i", o.overlay.list)
+  if (withAudio) for (const snd of sounds) args.push("-ss", sec(snd.inMs / 1000), "-t", sec(snd.durationMs / 1000), "-i", snd.file)
   if (withAudio && music) args.push("-stream_loop", "-1", "-i", o.musicFile!)
   args.push("-filter_complex", filters.join(";"), "-map", "[vout]")
   args.push("-c:v", "libx264", "-preset", "fast", "-crf", String(enc.crf), "-pix_fmt", "yuv420p")

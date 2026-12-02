@@ -5,8 +5,9 @@ import { exportVideo } from "./exporter"
 import { frame } from "./frame"
 import { importVideo } from "./importer"
 import { peaks } from "./peaks"
-import { probe } from "./probe"
+import { lengthMs, probe } from "./probe"
 import type { Jobs, WorkerRequest, WorkerResponse } from "./protocol"
+import { still } from "./still"
 
 type Handler<K extends keyof Jobs> = (args: Jobs[K]["args"], progress: (p: Jobs[K]["progress"]) => void) => Promise<Jobs[K]["result"]>
 
@@ -16,6 +17,8 @@ const handlers: { [K in keyof Jobs]: Handler<K> } = {
   export: (a, progress) => exportVideo(a, progress),
   frame: (a) => frame(a),
   peaks: (a) => peaks(a),
+  still: (a) => still(a),
+  length: (a) => lengthMs(a.file),
 }
 
 process.parentPort.on("message", (e) => {

@@ -10,7 +10,7 @@ interface Props {
   video: string | null // the selected video's name; null: none selected
   onApply: (slug: string) => void
   onShowLibrary: () => void
-  // What io can do: its tools and the connected services (MCP servers).
+  // What jovio can do: its tools and the connected services (MCP servers).
   tools?: { load: () => Promise<ToolsOverview>; edit: () => void; reconnect: () => Promise<ToolsOverview> }
   media?: MediaProps // the project's media
   toggleMedia?: number // changes when ⌘B asks for the media
@@ -24,7 +24,7 @@ const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: str
 
 // LibraryRail: the library (looks, effects, transitions) on the right of the
 // top bar, as CapCut keeps its effects; the tools are on the left. Each is a
-// file, added like a skill: in the library folder, or by asking io. A
+// file, added like a skill: in the library folder, or by asking jovio. A
 // card previews it on the selected video's picture; a click puts it on.
 export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, tools, media, toggleMedia }: Props) {
   const [open, setOpen] = useState<EffectKind | "tools" | "media" | null>(null)
@@ -77,7 +77,7 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
       ))}
       {tools && (
         <div className="ml-0.5 border-l border-line pl-0.5">
-          <button type="button" data-tools-button aria-label="Tools and services" aria-pressed={open === "tools"} title="What io can do: its tools and the services you've connected" onClick={() => setOpen((o) => (o === "tools" ? null : "tools"))} className={`grid size-8 place-items-center rounded-md ${open === "tools" ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+          <button type="button" data-tools-button aria-label="Tools and services" aria-pressed={open === "tools"} title="What jovio can do: its tools and the services you've connected" onClick={() => setOpen((o) => (o === "tools" ? null : "tools"))} className={`grid size-8 place-items-center rounded-md ${open === "tools" ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
             <Plug size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
@@ -93,7 +93,7 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
       {open === "tools" && tools && (
         <div role="dialog" aria-label="Tools and services" data-tools-panel className="absolute top-[calc(100%+8px)] right-0 z-30 flex max-h-[min(620px,calc(100vh-220px))] w-[320px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
           <div className="flex h-10 flex-none items-center gap-2 border-b border-line pr-1.5 pl-3">
-            <span className="text-[12px] font-medium text-fg">What io can do</span>
+            <span className="text-[12px] font-medium text-fg">What jovio can do</span>
             <button type="button" aria-label="Close" onClick={() => setOpen(null)} className="ml-auto grid size-6 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
               <X size={12} strokeWidth={2} aria-hidden="true" />
             </button>
@@ -107,7 +107,7 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
                   {busy ? "Connecting…" : "Reconnect"}
                 </button>
               </div>
-              {overview && overview.services.length === 0 && <p className="text-[11.5px] leading-[1.5] text-fg3">None yet. A service (an MCP server: stock footage, voiceovers, music…) adds its tools to io's own.</p>}
+              {overview && overview.services.length === 0 && <p className="text-[11.5px] leading-[1.5] text-fg3">None yet. A service (an MCP server: stock footage, voiceovers, music…) adds its tools to jovio's own.</p>}
               {overview?.services.map((sv) => (
                 <div key={sv.name} data-service={sv.name} className="flex flex-col gap-1 rounded-lg bg-raised px-2.5 py-2">
                   <div className="flex items-center gap-2 text-[12px] text-fg">
@@ -175,7 +175,7 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
               </button>
             ))}
           </div>
-          <p className="flex-none border-t border-line px-3 py-2 text-[10.5px] leading-[1.45] text-fg3">Make your own: a file in your library folder, or ask io (“a VHS look”, “a glitch transition”). It's there for every project.</p>
+          <p className="flex-none border-t border-line px-3 py-2 text-[10.5px] leading-[1.45] text-fg3">Make your own: a file in your library folder, or ask jovio (“a VHS look”, “a glitch transition”). It's there for every project.</p>
         </div>
       )}
     </div>

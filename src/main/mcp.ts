@@ -1,14 +1,14 @@
-// MCP: io as a client of MCP servers, as Claude Code is. The creator lists
-// servers in ~/.io/mcp.json, in the same shape as Claude Code's:
+// MCP: jovio as a client of MCP servers, as Claude Code is. The creator lists
+// servers in ~/.jovio/mcp.json, in the same shape as Claude Code's:
 //
 //   { "mcpServers": {
 //       "stock": { "command": "npx", "args": ["-y", "some-stock-mcp"], "env": { "API_KEY": "…" } },
 //       "voice": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer …" } }
 //   } }
 //
-// io connects to each when a task starts (again when the file changes),
-// and their tools join io's own in the agent's list, named
-// mcp__<server>__<tool>. A capability io doesn't build (stock footage, a
+// jovio connects to each when a task starts (again when the file changes),
+// and their tools join jovio's own in the agent's list, named
+// mcp__<server>__<tool>. A capability jovio doesn't build (stock footage, a
 // voiceover, music, removing a background) is a server.
 
 import fs from "node:fs"
@@ -112,7 +112,7 @@ export class McpHub {
 
   private async connect(name: string, cfg: ServerConfig): Promise<void> {
     const key = JSON.stringify(cfg)
-    const client = new Client({ name: "io", version: "1.0.0" })
+    const client = new Client({ name: "jovio", version: "1.0.0" })
     try {
       const transport = cfg.url
         ? new StreamableHTTPClientTransport(new URL(cfg.url), { requestInit: { headers: cfg.headers ?? {} } })

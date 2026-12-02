@@ -1,6 +1,6 @@
 // eyeoh-media: is how footage reaches the player. It answers range requests,
 // so the player can seek without reading the whole file, and it serves only
-// files the person opened this session and what io made from them in the
+// files the person opened this session and what jovio made from them in the
 // project folder. A URL names a file by its absolute path:
 // eyeoh-media://file/<path, percent-encoded as one segment>.
 import fs from "node:fs"

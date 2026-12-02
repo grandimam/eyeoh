@@ -22,7 +22,7 @@ describe("MCP services", () => {
     const status = Object.fromEntries(hub.status().map((s) => [s.name, s]))
     expect(status.demo!.state).toBe("connected")
     expect(status.broken!.state).toBe("failed")
-    expect(hub.tools().map((t) => t.agentName).sort()).toEqual(["mcp__demo__echo", "mcp__demo__fail", "mcp__demo__picture"])
+    expect(hub.tools().map((t) => t.agentName).sort()).toEqual(["mcp__demo__echo", "mcp__demo__fail", "mcp__demo__generate_image", "mcp__demo__picture"])
     expect(hub.tools().find((t) => t.name === "echo")!.inputSchema).toMatchObject({ type: "object", properties: { text: { type: "string" } } })
     expect((await hub.call("mcp__demo__echo", { text: "hi" })).content).toEqual([{ type: "text", text: "echo: hi" }])
     expect((await hub.call("mcp__demo__picture", {})).content[0]).toMatchObject({ type: "image", mimeType: "image/png" })

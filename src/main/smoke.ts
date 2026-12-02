@@ -36,6 +36,9 @@ interface SmokeOptions {
   open: (file: string) => void // opens the file's folder as the project
   binDir: string
   modelPath: string
+  // Puts a component on a board as jovio would (making things is the AI's;
+  // the creator edits what's made), standing in for it here.
+  place: (board: string, kind: string, atMs?: number) => void
 }
 
 interface ImportResult {
@@ -54,7 +57,7 @@ interface ImportResult {
 
 const CUT_WORDS = ["tasks", "on", "a"]
 
-export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): Promise<void> {
+export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOptions): Promise<void> {
   // With the real AI, its tasks take minutes.
   const limit = process.env.EYEOH_SMOKE_AI ? 600 : 180
   const timer = setTimeout(() => finish([`timed out after ${limit}s`]), limit * 1000)
@@ -86,13 +89,13 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     const file = path.join(dir, "smoke test.mp4")
     await makeVideo(binPath("ffmpeg", binDir), dir, file, speaks)
     // A chat the project kept from before, which History should offer.
-    fs.mkdirSync(path.join(dir, ".io"), { recursive: true })
-    fs.writeFileSync(path.join(dir, ".io", "chats.json"), JSON.stringify([{ id: "cearlier", title: "An earlier chat", log: [{ id: 1, who: "you", text: "Tidy it" }, { id: 2, who: "eyeoh", text: "Tidied." }], updatedAt: 1 }]))
+    fs.mkdirSync(path.join(dir, ".jovio"), { recursive: true })
+    fs.writeFileSync(path.join(dir, ".jovio", "chats.json"), JSON.stringify([{ id: "cearlier", title: "An earlier chat", log: [{ id: 1, who: "you", text: "Tidy it" }, { id: 2, who: "eyeoh", text: "Tidied." }], updatedAt: 1 }]))
     open(file)
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
     // 1. Import.
-    // The project is the folder the video is in: io reads the recording
+    // The project is the folder the video is in: jovio reads the recording
     // on its own, with nothing on the canvas; Files (⌘B) shows it, and a
     // double-click makes a board.
     const flow = await page<{ name: string; emptyCanvas: boolean; state: string; project: string; home: boolean }>(FOLDER_CHECK)
@@ -100,7 +103,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
     else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
     else if (!flow.home) problems.push("the empty canvas didn't show the project (its name, and the recording as a card)")
-    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); io read ${flow.name} on its own, and the canvas showed the project with it as a card until it was put on from Media`)
+    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); jovio read ${flow.name} on its own, and the canvas showed the project with it as a card until it was put on from Media`)
 
     // The chat kept from before is in History, and a new one is open.
     const kept = await page<string>(CHATS_CHECK)
@@ -125,15 +128,15 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     let saved = savedProject(dir)
     if (!saved) problems.push("no project.json was saved")
     else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
-    if (!imp.pass.untouched) problems.push("io edited the new recording on its own; it should play as recorded until asked")
-    // The project folder: the notes at the top, io's own files in .io;
+    if (!imp.pass.untouched) problems.push("jovio edited the new recording on its own; it should play as recorded until asked")
+    // The project folder: the notes at the top, jovio's own files in .jovio;
     // no header: Files and Export are in the ask bar, the notes and the theme
     // in its project menu, and the window moves by the Pages pill.
-    if (!fs.existsSync(path.join(dir, ".io", "notes.md")) || !fs.existsSync(path.join(dir, ".io", "index"))) problems.push("the project folder has no notes in .io, or no index")
-    if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're io's own, in .io")
+    if (!fs.existsSync(path.join(dir, ".jovio", "notes.md")) || !fs.existsSync(path.join(dir, ".jovio", "index"))) problems.push("the project folder has no notes in .jovio, or no index")
+    if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're jovio's own, in .jovio")
     const chrome = await page<string>(CHROME_CHECK)
     if (chrome !== "ok") problems.push(chrome)
-    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (io doesn't tidy on its own)`)
+    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (jovio doesn't tidy on its own)`)
 
     // 2. Cut three words, play across the cut, undo and redo.
     if (transcribes && problems.length === 0) {
@@ -309,11 +312,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
           else done.push("went back to before the agent's task (captions off), then to its captions step (on again)")
         }
         // The chat, and the agent's side of it, kept with the project.
-        const chatsNow = fs.readFileSync(path.join(dir, ".io", "chats.json"), "utf8")
-        const convos = fs.existsSync(path.join(dir, ".io", "chats")) ? fs.readdirSync(path.join(dir, ".io", "chats")) : []
+        const chatsNow = fs.readFileSync(path.join(dir, ".jovio", "chats.json"), "utf8")
+        const convos = fs.existsSync(path.join(dir, ".jovio", "chats")) ? fs.readdirSync(path.join(dir, ".jovio", "chats")) : []
         if (!/beginner/i.test(chatsNow) || !chatsNow.includes("cearlier")) problems.push(`the chats weren't kept with the project: ${chatsNow.slice(0, 300)}`)
         else if (convos.length === 0) problems.push("the agent's conversation wasn't kept with the project")
-        else done.push(`the chats were kept in .io/chats.json, and the agent's conversation in .io/chats/ (${convos.length})`)
+        else done.push(`the chats were kept in .jovio/chats.json, and the agent's conversation in .jovio/chats/ (${convos.length})`)
         // Two takes into one cut: a second recording in the folder, read on
         // its own; the agent arranges a board from both; export plays both.
         fs.copyFileSync(file, path.join(dir, "take 2.mp4"))
@@ -351,7 +354,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else done.push(`/package wrote package.md (${text.split("\n").length} lines, chapters from 0:00)`)
         // Asked about a picked layer: pick a title, ask for it bigger.
         const g = await page<{ before: number; after: number; said: string; toast: string; picked: string }>(AI_CHIP_CHECK)
-        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; io said "${g.said}"; last note "${g.toast}"`)
+        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; jovio said "${g.said}"; last note "${g.toast}"`)
         else done.push(`picked a title and asked for it bigger: ${g.before}px → ${g.after}px`)
       }
     }
@@ -401,7 +404,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!d.outline) problems.push("clicking the title didn't outline it")
       if (!d.layer) problems.push("the layers list didn't follow the selection")
       if (!/translate:\s*40px 20px/.test(html)) problems.push(`dragging the title didn't move it 40 by 20: ${html.slice(0, 200)}`)
-      if (!html.includes("Hello io")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
+      if (!html.includes("Hello jovio")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
       if (!html.includes("Fraunces")) problems.push(`choosing Fraunces didn't save: ${html.slice(0, 200)}`)
       if (html.includes("A line about it")) problems.push("deleting the subtitle from the layers list didn't save")
       if (html.includes("contenteditable") || html.includes("data-eyeoh")) problems.push("the editor's own marks were saved in the design")
@@ -425,7 +428,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // 10. Tools and layout: text and shape tools, resizing, snapping, aligning,
     // ordering, duplicating, copy and paste, and the board's own settings.
     if (problems.length === 0) {
-      const t = await page<{ snapped: number; guide: boolean; right: number; shapeIndex: [number, number]; shapes: number; name: string; widthShown: string }>(TOOLS_CHECK)
+      const snap = await page<{ snapped: number; guide: boolean }>(TOOLS_CHECK)
+      await new Promise((r) => setTimeout(r, 400))
+      const hello = savedProject(dir)?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.html.includes("Hello jovio"))
+      if (hello) place(hello.id, "callout")
+      await new Promise((r) => setTimeout(r, 600))
+      const t = { ...snap, ...(await page<{ right: number; shapeIndex: [number, number]; shapes: number; name: string; widthShown: string }>(TOOLS_BOX_CHECK)) }
       if (t.widthShown !== "1080") problems.push(`after picking the post size, the board panel shows width ${t.widthShown}`)
       saved = savedProject(dir)
       const design = saved?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.name === "cover")
@@ -460,27 +468,34 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; the ask bar stayed clean and put, and its project name opens the projects")
     }
 
-    // Components: Insert puts one on the selected design; its fields are in
-    // the inspector, and changing one re-renders it.
+    // Components: jovio places them; picked, their fields are in the
+    // inspector, and changing one re-renders it.
     if (problems.length === 0) {
+      const first = savedProject(dir)?.project.boards.find((b): b is DesignBoard => b.kind === "design")
+      if (first) place(first.id, "thumbnail")
+      await new Promise((r) => setTimeout(r, 600))
       const k = await page<{ inserted: boolean; fields: string[]; changed: boolean; layer: string }>(COMPONENT_CHECK)
       saved = savedProject(dir)
       const html = saved?.project.boards.filter((b): b is DesignBoard => b.kind === "design").map((b) => b.html).join("") ?? ""
-      if (!k.inserted) problems.push("Insert → Thumbnail didn't put a thumbnail component on the design")
+      if (!k.inserted) problems.push("the thumbnail jovio placed isn't on the design")
       else if (!k.fields.includes("headline")) problems.push(`the inspector doesn't show the thumbnail's fields (${k.fields.join(", ")})`)
       else if (!k.changed || !html.includes("Hand made")) problems.push("changing the thumbnail's headline in the inspector didn't re-render and save it")
       else if (!/^Thumbnail/.test(k.layer)) problems.push(`the layers list calls the component "${k.layer}"`)
-      else done.push("inserted a thumbnail component, changed its headline in the inspector, saw it named in the layers")
+      else done.push("a thumbnail component placed on a design (as jovio does) was picked from the layers, and its headline changed in the inspector")
     }
 
-    // Layers over a video, by hand: Insert a lower third at the playhead,
-    // change its name and length in the layer editor, remove it, undo.
+    // Layers over a video: one jovio placed, in the Layers panel; its name
+    // and length changed by hand in the layer editor, removed, undone.
     if (problems.length === 0) {
-      const before = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")?.layers.length ?? 0
-      const lc = await page<{ chip: boolean; editor: boolean }>(LAYER_CHECK)
+      const vb = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
+      const before = vb?.layers.length ?? 0
+      if (vb) place(vb.id, "lower-third", 0)
+      await new Promise((r) => setTimeout(r, 600))
+      const lc = await page<{ chip: boolean; editor: boolean; panel?: string }>(LAYER_CHECK)
       const v = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
       const added = v?.layers.length === before + 1 ? v.layers[v.layers.length - 1] : undefined
-      if (!lc.chip) problems.push("Insert → Lower third on the video didn't add a layer chip")
+      if (!lc.chip) problems.push("the lower third jovio placed on the video has no chip on the timeline")
+      else if (lc.panel !== "ok") problems.push(lc.panel ?? "the video's Layers panel wasn't checked")
       else if (!lc.editor) problems.push("clicking the layer chip didn't open its editor")
       else if (!added || !added.html.includes("Grace") || added.durationMs !== 2000) problems.push(`the lower third saved as ${JSON.stringify(added && { len: added.durationMs, grace: added.html.includes("Grace") })}`)
       else {
@@ -489,7 +504,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         const back = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")?.layers.length ?? -1
         if (!gone) problems.push("removing the layer didn't")
         else if (back !== before) problems.push(`undoing left ${back} layers, not ${before}`)
-        else done.push("inserted a lower third over the video, renamed it and set its length in the layer editor, removed it, undid")
+        else done.push("a lower third placed over the video (as jovio does) showed in its Layers panel; renamed it and set its length in the layer editor, removed it, undid")
       }
     }
 
@@ -519,12 +534,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // Recipes: / lists them, Tab completes one, and a project's own recipe
     // file is one of them.
     if (problems.length === 0) {
-      fs.mkdirSync(path.join(dir, ".io", "recipes"), { recursive: true })
-      fs.writeFileSync(path.join(dir, ".io", "recipes", "intro.md"), "description: Add the weekly intro\n\nAdd my intro to $ARGUMENTS.\n")
+      fs.mkdirSync(path.join(dir, ".jovio", "recipes"), { recursive: true })
+      fs.writeFileSync(path.join(dir, ".jovio", "recipes", "intro.md"), "description: Add the weekly intro\n\nAdd my intro to $ARGUMENTS.\n")
       const rc = await page<{ listed: string[]; completed: string; own: boolean }>(RECIPES_CHECK)
       if (!["init", "tidy", "thumbnail", "shorts", "package"].every((n) => rc.listed.includes(n))) problems.push(`typing / listed ${rc.listed.join(", ")}`)
       else if (rc.completed !== "/thumbnail ") problems.push(`Tab after /thu left "${rc.completed}"`)
-      else if (!rc.own) problems.push("the project's own recipe (.io/recipes/intro.md) isn't one of them")
+      else if (!rc.own) problems.push("the project's own recipe (.jovio/recipes/intro.md) isn't one of them")
       else done.push(`typed / for the recipes (${rc.listed.length}), completed /thumbnail with Tab, and found the project's own /intro`)
     }
 
@@ -587,6 +602,38 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       }
     }
 
+    // Edit, combine, transform: a picture into the video as a clip and on
+    // top, a sound, a stretch picked on the ruler and cut, another made a
+    // Short beside it; it exports; undone, it's as it was.
+    if (problems.length === 0) {
+      const combined = await page<string>(COMBINE_CHECK)
+      const saved = savedProject(dir)?.project
+      const b = saved?.boards.find((x): x is VideoBoard => x.kind === "video" && x.name === "smoke test")
+      const short = saved?.boards.find((x): x is VideoBoard => x.kind === "video" && /^smoke test Short/.test(x.name))
+      const still = saved?.sources.find((x) => x.still)
+      if (combined !== "ok") problems.push(combined)
+      else if (!b || !still || !b.clips.some((c) => c.source === still.id)) problems.push(`the picture isn't a clip in the saved board: ${JSON.stringify(b?.clips)}`)
+      else if (b.overlays.length !== 1 || b.sounds.length !== 1) problems.push(`the board was saved with ${b.overlays.length} things on top and ${b.sounds.length} sounds, not 1 and 1`)
+      else if (!short || short.output.width !== 1080 || short.output.height !== 1920 || !short.captions.enabled) problems.push(`the Short wasn't saved as a 9:16 board with captions: ${JSON.stringify(short?.output)}`)
+      else {
+        const out = await page<string>(`document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(200); return await exportSelected("full");`)
+        for (let i = 0; i < 5; i++) await page(`key("z", { metaKey: true }); await sleep(300); return true;`)
+        const after = savedProject(dir)?.project
+        const back = after?.boards.find((x): x is VideoBoard => x.kind === "video" && x.name === "smoke test")
+        if (!/^Exported/.test(out)) problems.push(`exporting with a picture clip, something on top and a sound: ${out}`)
+        else if (!back || back.overlays.length !== 0 || back.sounds.length !== 0 || back.clips.some((c) => c.source === still.id) || after?.boards.some((x) => /^smoke test Short/.test(x.name))) problems.push(`undoing the five steps left ${back?.overlays.length} on top, ${back?.sounds.length} sounds, ${back?.clips.length} clips`)
+        else done.push(`combined and transformed by hand: logo.png went in as a clip and on top, music.m4a as a sound, a stretch picked on the ruler was cut and another made a 9:16 Short with captions; it exported (${out.replace(/^Exported /, "")}) and five undos put it back`)
+      }
+    }
+
+    // Point and ask: with the tool (C), a click on the video opens a box
+    // there about the picture; on the timeline, a picked clip offers Ask jovio.
+    if (problems.length === 0) {
+      const pointed = await page<string>(POINT_CHECK)
+      if (pointed.startsWith("ok")) done.push(pointed.slice(3))
+      else problems.push(pointed)
+    }
+
     // Elements move freely: with nothing selected, a press on a design's text
     // picks it and drags it, not the board.
     if (problems.length === 0) {
@@ -633,7 +680,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       // video with its dock; then the same two in the other theme.
       const views = [
         ["design", `const d = [...document.querySelectorAll("[data-design] [role=button]")].find((b) => b.getAttribute("aria-pressed") !== "true"); if (d) d.click(); await sleep(400); const l = document.querySelectorAll("[data-layer-path]")[1]; if (l) l.click(); await sleep(500); return true;`],
-        ["video", `const v = document.querySelector("[data-board] [aria-label^=Select]"); if (v) v.click(); await sleep(800); return true;`],
+        ["video", `const v = document.querySelector("[data-board] [aria-label^=Select]"); if (v) v.click(); await sleep(500); const pv = document.querySelector("[data-board] video[data-active]"); if (pv) pv.currentTime = Math.min(1.4, pv.duration / 2); await sleep(500); return true;`],
       ] as const
       for (const theme of ["", "-other"]) {
         if (theme) await page(`const t = document.querySelector("[data-theme-toggle]"); if (t) t.click(); await sleep(300); return true;`)
@@ -727,10 +774,10 @@ function videoOf(saved: { project: Project } | null | undefined): VideoBoard | u
   return saved?.project.boards.find((b): b is VideoBoard => b.kind === "video")
 }
 
-// savedProject reads the project saved in a folder: .io/project.json.
+// savedProject reads the project saved in a folder: .jovio/project.json.
 function savedProject(dir: string): { dir: string; project: Project } | null {
   try {
-    const file = path.join(dir, ".io", "project.json")
+    const file = path.join(dir, ".jovio", "project.json")
     if (fs.existsSync(file)) return { dir, project: Project.parse(JSON.parse(fs.readFileSync(file, "utf8"))) }
   } catch {
     // fall through
@@ -832,26 +879,133 @@ const CLIP_TOOLS_CHECK = (what: "split" | "delete") => `
   document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(300);
   const tl = document.querySelector("[data-timeline]");
   if (!tl) return "the video has no timeline";
-  if (${JSON.stringify(what)} === "split") {
-    const slider = tl.querySelector("[role=slider][aria-label=Timeline]");
-    const r = slider.getBoundingClientRect();
-    slider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 4, clientX: r.left + r.width * 0.5, clientY: r.top + 4 }));
-    slider.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 4, clientX: r.left + r.width * 0.5, clientY: r.top + 4 }));
-    await sleep(300);
-    const n = tl.querySelectorAll("[data-clip]").length;
-    const split = tl.querySelector("[data-split]");
-    if (!split) return "the timeline has no Split";
-    split.click();
-    await until(() => document.querySelectorAll("[data-timeline] [data-clip]").length === n + 1, 4000, "Split didn't add a clip on the timeline (" + ([...document.querySelectorAll("[data-toast] p")].pop()?.textContent ?? "") + ")");
+  const menuAt = async (f, laneSel = "[data-video-lane]") => {
+    document.querySelector("[data-timeline-menu]") && window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await sleep(60);
+    const lane = document.querySelector("[data-timeline] " + laneSel);
+    const r = lane.getBoundingClientRect();
+    const x = r.left + r.width * f, y = r.top + r.height / 2;
+    const el = document.elementFromPoint(x, y) || lane;
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+    return await until(() => document.querySelector("[data-timeline-menu]"), 2000, "right-clicking the timeline didn't open its menu");
+  };
+  const clips = () => document.querySelectorAll("[data-timeline] [data-clip]").length;
+  const told = () => [...document.querySelectorAll("[data-toast] p")].pop()?.textContent ?? "";
+  const n = clips();
+  const menu = await menuAt(${what === "split" ? "0.5" : "0.1"});
+  const item = menu.querySelector(${JSON.stringify(what === "split" ? "[data-split]" : "[data-delete-clip]")});
+  if (!item) return "the timeline's menu doesn't offer " + ${JSON.stringify(what === "split" ? "Split here" : "Delete the clip")} + " (" + menu.textContent + ")";
+  item.click();
+  await until(() => clips() === n + ${what === "split" ? 1 : -1}, 4000, ${JSON.stringify(what === "split" ? "Split here didn't add a clip" : "Delete didn't take the clip off")} + " on the timeline (" + told() + ")");
+  return "ok";
+`
+
+// Point and ask, without asking (that needs the AI): the box opens where
+// the creator points, naming what's there, and Esc puts it away.
+const POINT_CHECK = `
+  key("Escape"); await sleep(80); key("Escape"); await sleep(80);
+  const sel = document.querySelector("[data-board] [aria-label='Select smoke test.mp4']");
+  if (!sel) return "no video to point at";
+  sel.click(); await sleep(250);
+  key("c"); await sleep(150);
+  const tool = document.querySelector("[role=toolbar] button[aria-label='Point and ask']");
+  if (!tool || tool.getAttribute("aria-pressed") !== "true") return "C didn't pick Point and ask";
+  const stage = sel.querySelector("[data-stage]");
+  const r = stage.getBoundingClientRect();
+  const at = { clientX: r.left + r.width * 0.3, clientY: r.top + r.height * 0.3 };
+  stage.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 9, ...at }));
+  stage.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 9, ...at }));
+  const box = await until(() => document.querySelector("[data-point-ask]"), 2000, "").catch(() => null);
+  if (!box) return "pointing at the video didn't open a box there";
+  const label = box.querySelector("[data-point-label]").textContent;
+  if (!/picture/.test(label)) return "the box didn't say it's about the picture: " + label;
+  if (document.activeElement !== box.querySelector("[data-point-input]")) return "the box isn't ready to type in";
+  box.querySelector("[data-point-input]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !document.querySelector("[data-point-ask]"), 2000, "Esc didn't put the box away");
+  const clip = document.querySelector("[data-timeline] [data-clip='0']");
+  clip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 10, clientX: clip.getBoundingClientRect().left + 10, clientY: clip.getBoundingClientRect().top + 10 }));
+  const box2 = await until(() => document.querySelector("[data-point-ask]"), 2000, "").catch(() => null);
+  if (!box2 || !/clip 1/.test(box2.textContent)) return "pointing at a clip on the timeline didn't open a box about it";
+  box2.querySelector("[data-point-input]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(150);
+  key("v"); await sleep(150);
+  // The playhead drags: grabbed on the video track, it follows the pointer.
+  const lane = document.querySelector("[data-timeline] [data-video-lane]");
+  const grabber = lane.querySelector("[data-playhead-grab]");
+  if (!grabber) return "the playhead can't be grabbed on the video track";
+  const lr = lane.getBoundingClientRect();
+  const g = grabber.getBoundingClientRect();
+  grabber.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 11, button: 0, clientX: g.left + g.width / 2, clientY: lr.top + 10 }));
+  window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 11, clientX: lr.left + lr.width * 0.6, clientY: lr.top + 10 }));
+  window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 11, clientX: lr.left + lr.width * 0.6, clientY: lr.top + 10 }));
+  await sleep(250);
+  const ph = lane.querySelector("[data-playhead]").getBoundingClientRect();
+  if (Math.abs(ph.left + ph.width / 2 - (lr.left + lr.width * 0.6)) > 8) return "dragging the playhead didn't move it (it's at " + Math.round(ph.left - lr.left) + " of " + Math.round(lr.width) + ")";
+  return "ok:pointed and asked: with the tool (C) a click on the video opened a box there (" + label + "), ready to type, and a click on a clip one about clip 1; the playhead dragged along the video track";
+`
+
+// Combining and transforming by hand, on the timeline.
+const COMBINE_CHECK = `
+  key("Escape"); await sleep(80); key("Escape"); await sleep(80);
+  const sel = document.querySelector("[data-board] [aria-label='Select smoke test.mp4']");
+  if (!sel) return "no video board to combine into";
+  sel.click(); await sleep(300);
+  const tl = document.querySelector("[data-timeline]");
+  if (!tl) return "the video has no timeline";
+  const menuAt = async (f, laneSel = "[data-video-lane]") => {
+    document.querySelector("[data-timeline-menu]") && window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await sleep(60);
+    const lane = document.querySelector("[data-timeline] " + laneSel);
+    const r = lane.getBoundingClientRect();
+    const x = r.left + r.width * f, y = r.top + r.height / 2;
+    const el = document.elementFromPoint(x, y) || lane;
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+    return await until(() => document.querySelector("[data-timeline-menu]"), 2000, "right-clicking the timeline didn't open its menu");
+  };
+  const clips = () => document.querySelectorAll("[data-timeline] [data-clip]").length;
+  const told = () => [...document.querySelectorAll("[data-toast] p")].pop()?.textContent ?? "";
+  const pickFrom = async (f, how, item) => {
+    const menu = await menuAt(f);
+    const open = menu.querySelector("[data-menu-add=" + how + "]");
+    if (!open) return "the timeline's menu doesn't offer to add " + how;
+    open.click();
+    const it = await until(() => document.querySelector("[data-timeline-menu] [data-add=" + how + "] [data-add-item='" + item + "']"), 2000, "").catch(() => null);
+    if (!it) return "adding " + how + " didn't offer " + item + " (" + [...document.querySelectorAll("[data-timeline-menu] [data-add-item]")].map((x) => x.dataset.addItem).join(", ") + ")";
+    it.click();
     return "ok";
-  }
-  const clip = tl.querySelector("[data-clip='0']");
-  clip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 5 }));
-  const del = await until(() => document.querySelector("[data-timeline] [data-delete-clip]"), 2000, "").catch(() => null);
-  if (!del) return "picking a clip didn't offer Delete";
-  const n = document.querySelectorAll("[data-timeline] [data-clip]").length;
-  del.click();
-  await until(() => document.querySelectorAll("[data-timeline] [data-clip]").length === n - 1, 4000, "Delete didn't take the clip off the timeline");
+  };
+  if (document.querySelector("[data-timeline] [data-top-lane]") || document.querySelector("[data-timeline] [data-sound-lane]")) return "the timeline shows empty rows for what's on top and sounds";
+  const n = clips();
+  let r = await pickFrom(0.5, "clip", "logo.png"); if (r !== "ok") return r;
+  // In the middle of a clip, it splits it: one or two more clips.
+  await until(() => clips() > n, 45000, "the picture didn't go in as a clip (" + told() + ")");
+  r = await pickFrom(0.3, "top", "logo.png"); if (r !== "ok") return r;
+  await until(() => document.querySelector("[data-timeline] [data-overlay-chip]"), 45000, "the picture didn't go on top (" + told() + ")");
+  if (!(await until(() => document.querySelector("[data-board] video[data-overlay]"), 3000, "").catch(() => null))) return "the stage doesn't show what's on top";
+  r = await pickFrom(0.3, "sound", "music.m4a"); if (r !== "ok") return r;
+  await until(() => document.querySelector("[data-timeline] [data-sound-chip]"), 15000, "the sound didn't go in (" + told() + ")");
+  const ruler = tl.querySelector("[role=slider][aria-label=Timeline]");
+  const pick = (a, b) => {
+    const rr = ruler.getBoundingClientRect();
+    const at = (f) => rr.left + rr.width * f;
+    const ev = (type, f) => ruler.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, clientX: at(f), clientY: rr.top + 4 }));
+    ev("pointerdown", a); ev("pointermove", (a + b) / 2); ev("pointermove", b); ev("pointerup", b);
+  };
+  const boardEl = () => document.querySelector("[aria-label='Select smoke test.mp4']").closest("[data-board]");
+  const d0 = Number(boardEl().dataset.duration);
+  pick(0.7, 0.85);
+  let menu = await menuAt(0.77);
+  const cut = menu.querySelector("[data-range-cut]");
+  if (!cut) return "right-clicking a picked stretch didn't offer Cut it (" + menu.textContent + ")";
+  cut.click();
+  await until(() => Number(boardEl().dataset.duration) < d0 - 300, 4000, "Cut it didn't take the stretch out (" + told() + ")");
+  const boards = document.querySelectorAll("[data-board]").length;
+  pick(0.1, 0.5);
+  menu = await menuAt(0.3);
+  const short = menu.querySelector("[data-range-short]");
+  if (!short) return "a picked stretch's menu didn't offer Make a Short of it";
+  short.click();
+  await until(() => document.querySelectorAll("[data-board]").length === boards + 1, 5000, "Make a Short didn't make a board (" + told() + ")");
   return "ok";
 `
 
@@ -967,7 +1121,7 @@ const FOLDER_CHECK = `
 const IMPORT_CHECK = `
   const b = await until(board, 10000, "no board appeared");
   await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish");
-  // io doesn't edit a new recording on its own: it plays as recorded (the
+  // jovio doesn't edit a new recording on its own: it plays as recorded (the
   // creator asks for /tidy when they want it).
   await sleep(1500);
   const pass = { untouched: !document.querySelector("[data-first-pass]") && Number(b.dataset.duration) >= 4900 };
@@ -981,9 +1135,10 @@ const IMPORT_CHECK = `
     video.addEventListener("error", () => { clearTimeout(t); reject(new Error("the working copy failed to load (media error " + (video.error && video.error.code) + ")")); }, { once: true });
     if (video.readyState >= 1 && video.currentSrc.includes("%2Fmedia%2F")) seek(); else video.addEventListener("loadedmetadata", seek, { once: true });
   });
+  // The timeline's filmstrip: each shot's frame, repeated across it.
   const shotButtons = [...document.querySelectorAll("[data-shot]")];
-  await until(() => shotButtons.every((s) => s.querySelector("img").complete), 10000, "the shot frames didn't load");
-  const frames = shotButtons.filter((s) => s.querySelector("img").naturalWidth > 0).length;
+  await until(() => shotButtons.every((s) => s.querySelector("img")?.complete), 10000, "the shot frames didn't load");
+  const frames = new Set(shotButtons.filter((s) => s.querySelector("img").naturalWidth > 0).map((s) => s.dataset.shot)).size;
   const details = document.querySelector("section[aria-label='smoke test.mp4']")?.textContent ?? "";
   const tEl = await until(() => document.querySelector("[data-transcript]"), 5000, "the dock showed no transcript state");
   const transcript = tEl.dataset.transcript;
@@ -1108,7 +1263,7 @@ const AI_DESIGN_CHECK = `
   const box = document.querySelector("#ask");
   await until(() => !box.disabled, 5000, "the chat box stayed off");
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-  set.call(box, "Add a title card that says “io” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
+  set.call(box, "Add a title card that says “jovio” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
   box.dispatchEvent(new Event("input", { bubbles: true }));
   const before = document.querySelectorAll("[data-entry=eyeoh]").length;
   await sleep(50);
@@ -1209,7 +1364,7 @@ const HAND_DESIGN_CHECK = `
   h1 = doc.querySelector("h1");
   h1.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await until(() => h1.getAttribute("contenteditable") === "true", 2000, "double-clicking didn't start editing");
-  h1.textContent = "Hello io";
+  h1.textContent = "Hello jovio";
   h1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(300);
   // Restyle it from the properties panel.
@@ -1225,7 +1380,7 @@ const HAND_DESIGN_CHECK = `
   // Place an image, through the same path a drop takes.
   const img = await window.eyeoh.importImage(__IMAGE__);
   const imageResult = img.url + " " + img.width + "×" + img.height;
-  // io's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
+  // jovio's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
   const el = doc.createElement("img"); el.setAttribute("src", img.url); el.setAttribute("style", "position:absolute;left:40px;top:40px;width:200px;height:100px");
   doc.body.appendChild(el);
   pointer("pointerdown", el); pointer("pointermove", el, 3, 3); pointer("pointerup", el, 3, 3);
@@ -1246,7 +1401,7 @@ const HAND_DESIGN_CHECK = `
 
 // The tools and layout controls, by hand, on the thumbnail from step 9.
 const TOOLS_CHECK = `
-  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello io/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello jovio/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
   card.querySelector("[role=button]").click();
   await sleep(200);
   const frame = card.querySelector("iframe");
@@ -1270,12 +1425,26 @@ const TOOLS_CHECK = `
   await sleep(300);
   const nr = text.getBoundingClientRect();
   const snapped = nr.left + nr.width / 2;
-  // A box to work on: Insert → Callout (a box shape).
-  document.querySelector("button[aria-label=Insert]").click();
-  (await until(() => document.querySelector("[role=menu][aria-label=Insert] [data-insert-kind=callout]"), 2000, "Insert has no callout")).click();
-  await sleep(400);
+  return { snapped, guide };
+`
+
+// Then a box to work on, placed by jovio between the two parts (so it
+// doesn't give the text something else to snap to).
+const TOOLS_BOX_CHECK = `
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello jovio/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
+  card.querySelector("[role=button]").click();
+  await sleep(200);
+  const frame = card.querySelector("iframe");
+  const doc = frame.contentDocument;
+  const at = (type, el, x, y, mods = {}) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y, ...mods }));
+  // A box to work on: the callout jovio placed. Picked from the layers.
   const shapeEl = () => frame.contentDocument.querySelector("eyeoh-component[data-component=callout]");
-  const shape = await until(shapeEl, 2000, "Insert added no callout");
+  const shape = await until(shapeEl, 3000, "the placed callout isn't on the design");
+  if (!document.querySelector("[data-layers]")) document.querySelector("[data-layers-button]").click();
+  const row = await until(() => [...document.querySelectorAll("[data-layer-path]")].find((r) => /callout/i.test(r.textContent)), 2000, "the layers don't list the callout");
+  row.click();
+  await sleep(300);
+  if (document.querySelector("[data-layers]")) document.querySelector("[data-layers-button]").click();
   // Resize it from its bottom-right handle: 100 design pixels wider.
   const handle = await until(() => card.querySelector("[data-handle=se]"), 2000, "no resize handles");
   const scale = card.querySelector("[role=button]").clientWidth / 1280;
@@ -1312,7 +1481,7 @@ const TOOLS_CHECK = `
   set(document.querySelector("[data-board-panel] select[aria-label='Board size']"), "post", HTMLSelectElement);
   await sleep(400);
   const widthShown = document.querySelector("[data-board-panel] input[aria-label='Board width']").value;
-  return { snapped, guide, right, shapeIndex: [before, after], shapes, name: card.querySelector("span").textContent, widthShown };
+  return { right, shapeIndex: [before, after], shapes, name: card.querySelector("span").textContent, widthShown };
 `
 
 // Pages from the pill at the top left; chats from the chat panel's menu.
@@ -1606,15 +1775,19 @@ const AI_CHIP_CHECK = `
 const LAYER_CHECK = `
   key("Escape"); key("Escape"); key("Escape"); await sleep(150);
   board().querySelector("[aria-label^=Select]").click(); await sleep(300);
-  const count = document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]").length;
-  document.querySelector("button[aria-label=Insert]").click();
-  (await until(() => document.querySelector("[role=menu][aria-label=Insert] [data-insert-kind=lower-third]"), 3000, "the Insert menu didn't open for the video")).click();
-  const chip = !!(await until(() => document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]").length === count + 1 && "yes", 4000, "").catch(() => null));
+  const chip = !!(await until(() => document.querySelector("[data-timeline] [role=list][aria-label=Layers] [data-layer]") && "yes", 4000, "").catch(() => null));
   if (!chip) return { chip, editor: false };
+  // The Layers panel lists what's on the video.
+  const lb = document.querySelector("[data-layers-button]");
+  if (!document.querySelector("[data-video-layers]")) lb.click();
+  const vpanel = await until(() => document.querySelector("[data-video-layers]"), 2000, "").catch(() => null);
+  const panel = !vpanel ? "the Layers panel didn't open for the video" : /Lower third/.test(vpanel.textContent) ? "ok" : "the video's Layers panel doesn't list the lower third: " + vpanel.textContent.slice(0, 120);
+  if (vpanel) lb.click();
+  await sleep(100);
   const last = [...document.querySelectorAll("[role=list][aria-label=Layers] [data-layer]")].pop();
   last.click();
   const editor = !!(await until(() => document.querySelector("[data-layer-editor]"), 2000, "").catch(() => null));
-  if (!editor) return { chip, editor };
+  if (!editor) return { chip, editor, panel };
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   const name = document.querySelector("[data-layer-editor] [data-field=name]");
   set.call(name, "Grace"); name.dispatchEvent(new Event("input", { bubbles: true })); name.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
@@ -1622,7 +1795,7 @@ const LAYER_CHECK = `
   const len = await until(() => document.querySelector("[data-layer-editor] [data-time=durationMs]"), 2000, "no length field");
   set.call(len, "2"); len.dispatchEvent(new Event("input", { bubbles: true })); len.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   await sleep(500);
-  return { chip, editor };
+  return { chip, editor, panel };
 `
 
 const KEY_CHECK = `
@@ -1677,11 +1850,12 @@ const COMPONENT_CHECK = `
   key("Escape"); key("Escape"); key("Escape"); await sleep(150);
   const card = document.querySelector("[data-design]");
   card.querySelector("[role=button]").click(); await sleep(150);
-  document.querySelector("button[aria-label=Insert]").click();
-  (await until(() => document.querySelector("[role=menu][aria-label=Insert] [data-insert-kind=thumbnail]"), 3000, "the Insert menu didn't open")).click();
   const frame = card.querySelector("iframe");
-  const comp = await until(() => frame.contentDocument.querySelector("eyeoh-component[data-component=thumbnail]"), 3000, "no thumbnail component appeared");
+  const comp = await until(() => frame.contentDocument.querySelector("eyeoh-component[data-component=thumbnail]"), 3000, "no thumbnail component on the design");
   const inserted = !!comp;
+  if (!document.querySelector("[data-layers]")) document.querySelector("[data-layers-button]").click();
+  (await until(() => [...document.querySelectorAll("[data-layer-path]")].find((r) => /^Thumbnail/.test(r.textContent.trim())), 2000, "the layers don't list the thumbnail")).click();
+  await sleep(200);
   await until(() => document.querySelector("[data-inspector] [data-field=headline]"), 3000, "the inspector didn't show the component's fields");
   const fields = [...document.querySelectorAll("[data-inspector] [data-field]")].map((f) => f.dataset.field);
   const headline = document.querySelector("[data-inspector] [data-field=headline]");

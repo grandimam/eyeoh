@@ -216,7 +216,7 @@ export const COMPONENTS: ComponentKind[] = [
 
 // A project's own components: HTML the AI (or the creator) wrote once for
 // something no built-in covers, saved with its fields so it's reused, never
-// written again. Kept in .io/components/<kind>.json. The template is the
+// written again. Kept in .jovio/components/<kind>.json. The template is the
 // HTML inside the component, with {{field}} where a field's value goes and
 // {{brand.heading}}, {{brand.body}}, {{brand.background}}, {{brand.text}},
 // {{brand.accent}} for the brand's.
@@ -260,7 +260,7 @@ function customKind(c: CustomComponent): ComponentKind {
 
 // fillTemplate puts fields' values and the brand into a template, each
 // made safe for where it goes: text escaped, colours checked, pictures
-// io's own only.
+// jovio's own only.
 export function fillTemplate(template: string, fields: Field[], p: Props, b: Brand): string {
   const brand: Record<string, string> = { heading: font(b.heading), body: font(b.body), background: b.colors.background, text: b.colors.text, accent: b.colors.accent }
   return template
@@ -299,7 +299,7 @@ export function cleanProps(k: ComponentKind, props: Props, brand: Brand, base?: 
     } else if (f.type === "choice") {
       if (f.choices?.includes(String(v))) out[f.key] = String(v)
     } else if (f.type === "image") {
-      // Only io's own pictures: nothing loads from the web.
+      // Only jovio's own pictures: nothing loads from the web.
       out[f.key] = url(v)
     } else out[f.key] = String(v).slice(0, 2000)
   }

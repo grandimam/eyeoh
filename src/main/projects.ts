@@ -1,9 +1,9 @@
 // A project is a folder, as a repo is for Claude Code: the creator's files,
 // organised however they like (recordings, logos, music, notes), the notes
-// at the top (what io should know about the channel, read before every
-// task, as Claude Code reads CLAUDE.md), exports/ for what io renders, and
-// io's own working files hidden in .io/, as git keeps .git: the edit
-// (project.json), working copies (media/) and what io knows about each
+// at the top (what jovio should know about the channel, read before every
+// task, as Claude Code reads CLAUDE.md), exports/ for what jovio renders, and
+// jovio's own working files hidden in .jovio/, as git keeps .git: the edit
+// (project.json), working copies (media/) and what jovio knows about each
 // recording (index/). Recordings inside the folder are saved by their path
 // in it, so the folder can move.
 // Pure Node, so it's tested without Electron.
@@ -14,6 +14,7 @@ import type { CustomComponent } from "../shared/components"
 import { parseEffectFile, type EffectDef } from "../shared/library"
 import { recipeFile, recipeName, recipeText, type Recipe } from "../shared/recipes"
 import { applyEdit, type Edit } from "../shared/edit"
+import { shortOf } from "../shared/timeline"
 import type { EditResult, ProbeResult } from "../shared/ipc"
 import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, Project, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
 
@@ -48,20 +49,22 @@ export function readEffectDir(dir: string, origin: EffectDef["origin"]): EffectD
   }
 }
 
-// migrateFolder brings a project from before the rename (io became io):
-// its hidden folder, with the paths saved in its files (pictures in designs
-// link to its media), and its notes, once a visible EYEOH.md, moved inside.
+// migrateFolder brings a project from before the renames (eyeoh became io,
+// then jovio): its hidden folder, with the paths saved in its files
+// (pictures in designs link to its media, recordings made from pictures live
+// in it), and its notes, once a visible EYEOH.md, moved inside.
 function migrateFolder(abs: string) {
-  const old = path.join(abs, ".eyeoh")
   const now = path.join(abs, EYEOH_DIR)
-  if (fs.existsSync(old) && !fs.existsSync(now)) {
+  const old = [".io", ".eyeoh"].map((d) => path.join(abs, d)).find((d) => fs.existsSync(d))
+  if (old && !fs.existsSync(now)) {
     fs.renameSync(old, now)
     for (const rel of fs.readdirSync(now, { recursive: true }) as string[]) {
       if (!rel.endsWith(".json")) continue
       const f = path.join(now, rel)
       try {
         const text = fs.readFileSync(f, "utf8")
-        const next = text.split("%2F.eyeoh%2F").join("%2F.io%2F").split("/.eyeoh/").join("/.io/")
+        let next = text
+        for (const was of [".io", ".eyeoh"]) next = next.split(`%2F${was}%2F`).join(`%2F${EYEOH_DIR}%2F`).split(`/${was}/`).join(`/${EYEOH_DIR}/`).split(`"${was}/`).join(`"${EYEOH_DIR}/`)
         if (next !== text) fs.writeFileSync(f, next)
       } catch {
         // not a file it can read
@@ -139,7 +142,7 @@ export class ProjectStore {
     this.undone = []
   }
 
-  // The notes: the notes, what io should know about the channel.
+  // The notes: the notes, what jovio should know about the channel.
   get notesPath(): string {
     return path.join(this.need(), NOTES_FILE)
   }
@@ -181,8 +184,8 @@ export class ProjectStore {
   }
 
   // Chats, as Claude Code keeps sessions: the list the creator sees, in
-  // .io/chats.json, and each chat's conversation with the agent, in
-  // .io/chats/<id>.json.
+  // .jovio/chats.json, and each chat's conversation with the agent, in
+  // .jovio/chats/<id>.json.
   readChats(): unknown[] {
     try {
       const list: unknown = JSON.parse(fs.readFileSync(path.join(this.need(), EYEOH_DIR, "chats.json"), "utf8"))
@@ -225,7 +228,7 @@ export class ProjectStore {
     }
   }
 
-  // Each task's checkpoints, in .io/checkpoints/<id>.json: the latest
+  // Each task's checkpoints, in .jovio/checkpoints/<id>.json: the latest
   // ones (older tasks can still be undone, one whole task at a time).
   writeCheckpoints(id: string, checkpoints: unknown) {
     if (!/^[a-z0-9_-]{1,80}$/i.test(id)) throw new Error(`"${id}" isn't a task`)
@@ -249,13 +252,13 @@ export class ProjectStore {
     }
   }
 
-  // The project's own effects, in .io/effects/<slug>.md (the creator's
+  // The project's own effects, in .jovio/effects/<slug>.md (the creator's
   // library, for every project, is read by main).
   listEffects(): EffectDef[] {
     return readEffectDir(path.join(this.need(), EYEOH_DIR, "effects"), "project")
   }
 
-  // The project's own components, in .io/components/<kind>.json.
+  // The project's own components, in .jovio/components/<kind>.json.
   listComponents(): CustomComponent[] {
     const dir = path.join(this.need(), EYEOH_DIR, "components")
     try {
@@ -281,7 +284,7 @@ export class ProjectStore {
     fs.writeFileSync(path.join(dir, `${c.kind}.json`), JSON.stringify(c, null, 2) + "\n")
   }
 
-  // The project's own recipes, in .io/recipes/<name>.md.
+  // The project's own recipes, in .jovio/recipes/<name>.md.
   listRecipes(): Recipe[] {
     const dir = path.join(this.need(), EYEOH_DIR, "recipes")
     try {
@@ -305,20 +308,20 @@ export class ProjectStore {
   }
 
   // writeTextFile writes text (Markdown, plain text, subtitles, CSV, JSON)
-  // to a file in the folder, never in .io, and returns its path there.
+  // to a file in the folder, never in .jovio, and returns its path there.
   writeTextFile(rel: string, text: string): string {
     const root = this.need()
     const clean = rel.replace(/^@/, "").replace(/^\/+/, "")
     const full = path.resolve(root, clean)
     if (!full.startsWith(root + path.sep) || full.startsWith(path.join(root, EYEOH_DIR) + path.sep)) throw new Error(`"${rel}" isn't in the project folder`)
-    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("io writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
+    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("jovio writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
     fs.mkdirSync(path.dirname(full), { recursive: true })
     fs.writeFileSync(full, text.endsWith("\n") ? text : `${text}\n`)
     return path.relative(root, full).split(path.sep).join("/")
   }
 
   // The folder's own files, as the creator sees them: everything but what's
-  // hidden (.io, dotfiles), a few levels down.
+  // hidden (.jovio, dotfiles), a few levels down.
   listFiles(): Asset[] {
     const root = this.need()
     const out: Asset[] = []
@@ -344,7 +347,7 @@ export class ProjectStore {
   }
 
   // filePath is a file in the folder, by its path there, refusing anything
-  // outside it or in io's hidden files.
+  // outside it or in jovio's hidden files.
   filePath(rel: string): string {
     const root = this.need()
     const full = path.resolve(root, rel.replace(/^@/, ""))
@@ -353,7 +356,7 @@ export class ProjectStore {
     return full
   }
 
-  // inside says whether a file is in the folder (not in .io).
+  // inside says whether a file is in the folder (not in .jovio).
   inside(file: string): boolean {
     const root = this.current?.dir
     const full = path.resolve(file)
@@ -402,13 +405,14 @@ export class ProjectStore {
 
   // addSource imports a recording into the project, without a board: it's
   // an asset to make boards from. Importing it again is harmless.
-  addSource(file: string, info: ProbeResult): { sourceId: string; created: boolean } {
+  // still: the picture it was made from, for a picture made into a video.
+  addSource(file: string, info: ProbeResult, still?: string): { sourceId: string; created: boolean } {
     const abs = path.resolve(file)
     this.ensure(path.basename(abs, path.extname(abs)))
     const p = this.current!.project
     const id = sourceId(abs)
     if (p.sources.some((s) => s.id === id)) return { sourceId: id, created: false }
-    const source: Source = { id, file: abs, durationMs: info.durationMs, width: info.width || 1920, height: info.height || 1080, fps: info.fps || 30, hasAudio: info.hasAudio }
+    const source: Source = { id, file: abs, durationMs: info.durationMs, width: info.width || 1920, height: info.height || 1080, fps: info.fps || 30, hasAudio: info.hasAudio, ...(still ? { still } : {}) }
     this.current!.project = Project.parse({ ...p, sources: [...p.sources, source] })
     this.save()
     return { sourceId: id, created: true }
@@ -571,6 +575,16 @@ export class ProjectStore {
     return this.apply([{ id: v.id, after: v }], `new ${aspect} version`)
   }
 
+  // addShort makes a new video board from a stretch of one (all of it
+  // without one), in a shape, with captions on: a Short, a square post, a
+  // clip of it. Beside it, as a change that can be undone.
+  addShort(boardId: string, aspect: Aspect, range?: { fromMs: number; toMs: number }, name?: string): EditResult {
+    const b = this.videoBoard(boardId)
+    const base = name ?? (range ? `${b.name} ${aspect === "9:16" ? "Short" : "clip"}` : `${b.name} ${aspect}`)
+    const v = { ...shortOf(b, this.newBoardId("b"), this.newBoardName(base), aspect, range), page: pageOf(this.pages, b) ?? undefined, at: beside(b) }
+    return this.apply([{ id: v.id, after: v }], range ? `new ${v.name}` : `new ${aspect} version`)
+  }
+
   // edit makes an edit to a video board and saves the project. label says
   // what it was, for undo and the log. An edit that changes nothing isn't
   // kept.
@@ -721,7 +735,7 @@ export class ProjectStore {
     return this.current.dir
   }
 
-  // save writes .io/project.json whole or not at all, with recordings in
+  // save writes .jovio/project.json whole or not at all, with recordings in
   // the folder saved by their path in it.
   private save() {
     const { dir, project } = this.current!
@@ -733,18 +747,18 @@ export class ProjectStore {
   }
 }
 
-export const EYEOH_DIR = ".io" // io's own files in a project folder, hidden
-// The notes (what io knows about the channel): inside the hidden folder,
-// internal to io, never among the creator's files.
+export const EYEOH_DIR = ".jovio" // jovio's own files in a project folder, hidden
+// The notes (what jovio knows about the channel): inside the hidden folder,
+// internal to jovio, never among the creator's files.
 export const NOTES_FILE = path.join(EYEOH_DIR, "notes.md")
 
 // What a new project's notes start as: headings to fill in, by hand or by
 // /init.
 export const NOTES_TEMPLATE = `# Notes
 
-What io should know about this channel. io reads this before every
+What jovio should know about this channel. jovio reads this before every
 task, and adds to it when you tell it to remember something. Write it
-yourself, or type /init and io drafts it with you.
+yourself, or type /init and jovio drafts it with you.
 
 ## The channel
 <!-- What it's about, in a sentence or two. -->
@@ -759,7 +773,7 @@ yourself, or type /init and io drafts it with you.
 <!-- Always or never: "never cut the jokes", "captions always on". -->
 
 ## Brand
-<!-- What every design uses. Fonts from io's list; colours as background, text, accent. -->
+<!-- What every design uses. Fonts from jovio's list; colours as background, text, accent. -->
 - Heading font: Archivo Black
 - Body font: Inter
 - Colours: #111111, #ffffff, #f2b33d (background, text, accent)
@@ -769,7 +783,7 @@ yourself, or type /init and io drafts it with you.
 
 // notesEmpty says whether the notes say anything beyond the template.
 export function notesEmpty(text: string): boolean {
-  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What io should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
+  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What jovio should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
 }
 
 // An asset: a file in the project's assets folder.

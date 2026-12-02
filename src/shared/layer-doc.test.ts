@@ -14,7 +14,7 @@ describe("layer documents", () => {
     expect(cleanHtml("<scr<script>ipt>x</script>")).not.toMatch(/<script/i)
   })
 
-  it("is a whole document with a policy that allows only styles and io's images", () => {
+  it("is a whole document with a policy that allows only styles and jovio's images", () => {
     const doc = layerDocument("<p>x</p>", "p{color:red}</style><script>x()</script>", 1280, 720, true)
     expect(doc).toContain(`content="default-src 'none'; img-src eyeoh-media: data:; style-src 'unsafe-inline'; font-src 'self' data:"`)
     expect(doc).toContain("width:1280px;height:720px")

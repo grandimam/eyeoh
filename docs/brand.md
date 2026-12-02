@@ -1,4 +1,4 @@
-# io brand
+# jovio brand
 
 The mark, the wordmark, color, type and icons, and the rules for using them.
 The files are in `assets/`.
@@ -6,7 +6,7 @@ The files are in `assets/`.
 ## The mark
 
 jove's mark: Jupiter, its cloud bands cut as slits like a synthwave sun.
-io uses it as jove does, in one colour: the text colour (light on dark,
+jovio uses it as jove does, in one colour: the text colour (light on dark,
 dark on light), never in the accent.
 
 | File | Use |
@@ -29,13 +29,13 @@ and don't use the full mark at 24 px or below.
 
 ## The wordmark
 
-`io`, always lowercase, in Space Grotesk 600 with −0.04em letter spacing.
+`jovio`, always lowercase, in Space Grotesk 600 with −0.04em letter spacing.
 In a lockup the mark sits to the left, about 1.3 times the wordmark's font
 size tall, with a quarter of the font size between them.
 
 ## Color: Paper and Io
 
-io has two themes, switched from the top bar and remembered: **Paper**,
+jovio has two themes, switched from the top bar and remembered: **Paper**,
 light (the default), and **Io**, dark, where footage is the brightest thing on
 screen. Both mark where you are in sulfur and what was cut in lava. The colors
 are the `@theme` tokens in `src/ui/index.css`, so Tailwind classes use the
@@ -95,7 +95,7 @@ errors. Nothing else gets color.
 
 ## Type
 
-io is a tool, and its type should read like one (Final Cut, Resolve,
+jovio is a tool, and its type should read like one (Final Cut, Resolve,
 Figma), not like a web page.
 
 - **The system's face** for the interface: SF Pro on a Mac, whose optical
@@ -131,6 +131,6 @@ joins, through `lucide-react`. Lucide is ISC-licensed: ship its license
 notice with the app. The selected tool gets a `sulfur-soft` tile with a
 `sulfur` icon. Never emoji.
 
-io's own icons are in `assets/icons/`, drawn in the same grammar so they
+jovio's own icons are in `assets/icons/`, drawn in the same grammar so they
 sit with Lucide's: `video-board`, `vertical-board`, `design-board`, `version`,
 `playhead`, `split-here`, `reframe`, `ask-about-this`, `levers`, `cut-words`.

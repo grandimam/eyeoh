@@ -1,6 +1,6 @@
 // Draws what goes over the video for export, in a hidden window running the
 // same drawing code as the stage (src/ui/render.ts), so the export matches
-// what played in io. The result is a caption track: transparent PNG strips
+// what played in jovio. The result is a caption track: transparent PNG strips
 // and an ffconcat list saying how long each shows, which ffmpeg lays over the
 // bottom of the video.
 import { BrowserWindow, nativeImage, screen } from "electron"

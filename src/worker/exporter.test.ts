@@ -220,6 +220,27 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
     })
   })
 
+  it("lays what's on top over the picture for its time, in its box, and mixes in a sound", async () => {
+    // Over the rgb recording: the yellow square on the right half from 0.5 s
+    // to 1.5 s, and a tone at 2 s (the recording's own sound is turned off).
+    const tone = path.join(dir, "tone.wav")
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=1000:duration=1", tone])
+    const r = await exportVideo(
+      opts({
+        clips: [{ source: "rgb", inMs: 0, outMs: 3000 }],
+        audio: { ...audio, volume: 0 },
+        overlays: [{ file: square, hasAudio: false, inMs: 0, atMs: 500, durationMs: 1000, box: { x: 0.5, y: 0, w: 0.5, h: 1 }, volume: 0 }],
+        sounds: [{ file: tone, inMs: 0, atMs: 2000, durationMs: 500, volume: 100 }],
+      }),
+    )
+    expect(named(colorAt(r.file, 1.0, 250, 120))).toBe("yellow") // on top, on the right
+    expect(named(colorAt(r.file, 1.0, 60, 120))).toBe("green") // the recording, on the left
+    expect(named(colorAt(r.file, 1.7, 250, 120))).toBe("green") // gone after its time: the recording again
+    const loud = (from: number, to: number) => /max_volume: (-?[\d.]+) dB/.exec(ffmpegLog(["-ss", String(from), "-t", String(to - from), "-i", r.file, "-af", "volumedetect"]))?.[1]
+    expect(Number(loud(0.2, 1.8))).toBeLessThan(-60) // silence before the sound
+    expect(Number(loud(2.05, 2.45))).toBeGreaterThan(-30) // the sound (a test tone is −18 dB), at its moment
+  })
+
   it("refuses a board with nothing left, and a clip without a source", () => {
     expect(() => exportArgs(opts({ clips: [] }))).toThrow(/nothing to export/)
     expect(() => exportArgs(opts({ clips: [{ source: "zz", inMs: 0, outMs: 10 }] }))).toThrow(/isn't in the project/)
