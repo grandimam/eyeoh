@@ -26,6 +26,20 @@ them up. See [brief.md](brief.md) for who it's for and why.
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
+## The window: no header
+
+There's no header. On macOS the traffic lights float at the canvas's top
+left, with the Pages pill beside them (it, and the space around the lights,
+move the window); full screen, or with Files open, the pill moves left. The
+ask bar carries the rest: the project (its menu opens another, makes a new
+one, opens EYEOH.md and switches the theme), Files, and Export for the
+selected board. While the agent works, a flame of light runs back and forth
+along the chat's top edge (a gentle pulse with reduced motion).
+
+An open project with nothing on its page shows its home on the canvas: the
+project's name and folder, its recordings and pictures as cards (a click
+puts one on the canvas), its other files, or how to add some.
+
 ## Chats kept with the project
 
 As Claude Code keeps sessions, a project keeps its chats: the list the

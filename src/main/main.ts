@@ -1091,8 +1091,8 @@ function start() {
 
 function createWindow() {
   win = new BrowserWindow({
-    // On macOS, no title bar: the traffic lights sit in the chat panel's
-    // corner, and the UI leaves room for them.
+    // On macOS, no title bar: the traffic lights sit at the top left, in the
+    // canvas's Pages pill (or the Files drawer), which leave room for them.
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 18, y: 18 } } : {}),
     width: 1280,
     height: 820,

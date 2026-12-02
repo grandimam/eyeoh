@@ -89,11 +89,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // The project is the folder the video is in: eyeoh reads the recording
     // on its own, with nothing on the canvas; Files (⌘B) shows it, and a
     // double-click makes a board.
-    const flow = await page<{ name: string; emptyCanvas: boolean; state: string; project: string }>(FOLDER_CHECK)
+    const flow = await page<{ name: string; emptyCanvas: boolean; state: string; project: string; home: boolean }>(FOLDER_CHECK)
     if (flow.project !== path.basename(dir)) problems.push(`the ask bar names the project "${flow.project}", not the folder "${path.basename(dir)}"`)
     else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
     else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
-    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); eyeoh read ${flow.name} on its own, and nothing was on the canvas until it was double-clicked in Files`)
+    else if (!flow.home) problems.push("the empty canvas didn't show the project (its name, and the recording as a card)")
+    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); eyeoh read ${flow.name} on its own, and the canvas showed the project with it as a card until it was double-clicked in Files`)
 
     // The chat kept from before is in History, and a new one is open.
     const kept = await page<string>(CHATS_CHECK)
@@ -130,9 +131,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
     else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
     // The project folder: EYEOH.md at the top, eyeoh's own files in .eyeoh;
-    // the top bar opens the notes and the Files drawer.
+    // no header: Files and Export are in the ask bar, EYEOH.md and the theme
+    // in its project menu, and the window moves by the Pages pill.
     if (!fs.existsSync(path.join(dir, "EYEOH.md")) || !fs.existsSync(path.join(dir, ".eyeoh", "index"))) problems.push("the project folder has no EYEOH.md, or no .eyeoh with its index")
-    if (!(await page<boolean>(`return ["EYEOH.md", "Files"].every((t) => [...document.querySelectorAll("header button")].some((b) => b.textContent.trim() === t));`))) problems.push("the top bar has no EYEOH.md or Files button")
+    const chrome = await page<string>(CHROME_CHECK)
+    if (chrome !== "ok") problems.push(chrome)
     if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); eyeoh tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
 
     // 2. Cut three words, play across the cut, undo and redo.
@@ -549,7 +552,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         ["video", `const v = document.querySelector("[data-board] [aria-label^=Select]"); if (v) v.click(); await sleep(800); return true;`],
       ] as const
       for (const theme of ["", "-other"]) {
-        if (theme) await page(`const t = document.querySelector("button[aria-label*=theme i], button[title*=theme i]"); if (t) t.click(); await sleep(300); return true;`)
+        if (theme) await page(`const p = document.querySelector("[data-project]"); if (p) { p.click(); await sleep(100); const t = document.querySelector("[data-theme-toggle]"); if (t) t.click(); p.click(); } await sleep(300); return true;`)
         for (const [name, script] of views) {
           await page(script)
           fs.writeFileSync(shot.replace(/\.png$/, `-${name}${theme}.png`), (await win.webContents.capturePage()).toPNG())
@@ -678,7 +681,7 @@ const HELPERS = `
   const newToast = (seen, re, ms, what) => until(() => [...document.querySelectorAll("[data-toast]")].find((t) => !seen.has(t.dataset.toast) && re.test(t.querySelector("p").textContent)), ms, what);
   const exportSelected = async (preset = "full") => {
     const seen = seenToasts();
-    const button = [...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Export"));
+    const button = document.querySelector("[data-askbar] [data-export]");
     if (!button || button.disabled) return "Export is off: " + (button && button.title);
     button.click();
     await sleep(50);
@@ -693,6 +696,23 @@ const HELPERS = `
   const duration = () => Number(board().dataset.duration);
   const words = () => [...document.querySelectorAll("[data-word]")];
   const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+`
+
+// No header: the ask bar has Files (and Export, with a board selected), its
+// project menu EYEOH.md and the theme; the Pages pill moves the window.
+const CHROME_CHECK = `
+  if (document.querySelector("header")) return "the window still has a header";
+  if (!document.querySelector("[data-askbar] button[aria-label=Files]")) return "the ask bar has no Files button";
+  if (!document.querySelector("[data-askbar] [data-export]")) return "the ask bar has no Export, with a board selected";
+  if (!document.querySelector("[data-window-bar].drag")) return "nothing moves the window (no Pages pill)";
+  const project = document.querySelector("[data-project]");
+  project.click();
+  const notes = await until(() => document.querySelector("[role=menu][aria-label=Projects] [data-notes]"), 2000, "").catch(() => null);
+  const theme = document.querySelector("[role=menu][aria-label=Projects] [data-theme-toggle]");
+  project.click();
+  await sleep(50);
+  if (!notes || !theme) return "the project menu has no EYEOH.md or theme";
+  return "ok";
 `
 
 // The project's earlier chat, in the Chats menu; the open one is new.
@@ -718,13 +738,15 @@ const FOLDER_CHECK = `
   const emptyCanvas = !document.querySelector("[data-board]") && !document.querySelector("[data-design]");
   const state = await until(() => { const f = document.querySelector("[data-file='smoke test.mp4']"); return f && (f.dataset.read === "done" || f.dataset.read === "failed") ? f.dataset.read : null; }, 90000, "reading the recording didn't finish");
   const stillEmpty = emptyCanvas && !document.querySelector("[data-board]");
+  // The canvas shows the project: its name, and the recording as a card.
+  const home = state === "done" && !!document.querySelector("[data-project-home] [data-home-file='smoke test.mp4']:not([disabled])") && (document.querySelector("[data-project-name]")?.textContent ?? "") === project;
   if (state === "done") {
     document.querySelector("[data-file='smoke test.mp4']").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await until(() => document.querySelector("[data-board]"), 5000, "double-clicking the recording didn't put a board on the canvas");
   }
   key("b", { metaKey: true }); // Files closed again
   await sleep(100);
-  return { name: file.dataset.file, emptyCanvas: stillEmpty, state, project };
+  return { name: file.dataset.file, emptyCanvas: stillEmpty, state, project, home };
 `
 
 const IMPORT_CHECK = `
@@ -1097,7 +1119,7 @@ const PAGES_CHECK = `
   await sleep(200);
   // An empty page says how to start, with no design sizes on it; a design
   // comes from the New board menu.
-  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-empty]") && !document.querySelector("[data-empty] [data-new-design]");
+  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-project-home]") && !document.querySelector("[data-project-home] [data-new-design]");
   document.querySelector("button[aria-label='New board']").click();
   (await until(() => document.querySelector("[role=menu] [data-size=post]"), 3000, "the New board menu didn't open")).click();
   await until(() => document.querySelector("[data-design]"), 3000, "New board's Post didn't make a design");

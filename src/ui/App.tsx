@@ -32,11 +32,15 @@ import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
 import { quote } from "./script"
 import { applyTheme, savedTheme, type Theme } from "./theme"
-import { TopBar, type ExportState } from "./TopBar"
+import { ExportButton, type ExportState } from "./ExportButton"
 import { selectedRange, stem, type Board, type Clock, type LogEntry, type WordSelection } from "./types"
 
 export function App() {
   const bridge = window.eyeoh
+  // On macOS the window has no title bar: the traffic lights sit at the top
+  // left, in the Pages pill (or the Files drawer, when it's open).
+  const fullScreen = useFullScreen()
+  const mac = bridge?.platform === "darwin" && !fullScreen // full screen hides them
   const [boards, setBoards] = useState<Board[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [selection, setSelection] = useState<WordSelection | null>(null)
@@ -176,7 +180,9 @@ export function App() {
     const st = await bridge.projectState()
     // Its chats: the past ones in History, and a new one open, as Claude
     // Code starts a new session and can resume an old one.
-    const saved = await bridge.chats().catch(() => null)
+    const saved = await Promise.resolve()
+      .then(() => bridge.chats())
+      .catch(() => null)
     const past = (saved?.chats ?? []).flatMap(chatFrom)
     const fresh = freshChat()
     nextLogId.current = Math.max(nextLogId.current, ...past.flatMap((c) => c.log.map((l) => l.id + 1)))
@@ -980,21 +986,6 @@ export function App() {
   }
   return (
     <div className="flex h-full flex-col">
-      <TopBar
-        title={project?.name ?? (sel ? stem(sel.video.name) : "eyeoh")}
-        place={project ? `saved · ${project.displayDir}` : "not saved yet"}
-        onOpen={onOpen}
-        onFiles={project ? () => setFilesOpen((o) => !o) : undefined}
-        filesOpen={filesOpen}
-        onNotes={bridge ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
-        exportState={exportState}
-        onExport={(preset) => void exportBoard(preset)}
-        theme={theme}
-        onTheme={(t) => {
-          applyTheme(t)
-          setTheme(t)
-        }}
-      />
       <div className="flex min-h-0 flex-1">
       {filesOpen && project?.dir && (
         <FilesDrawer
@@ -1004,11 +995,26 @@ export function App() {
           onUse={(asset) => void useAsset(asset)}
           onShowFolder={bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the folder.", detail: cleanError(e), problem: true })) : undefined}
           onClose={() => setFilesOpen(false)}
+          chromeInset={mac}
         />
       )}
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
+            chromeInset={mac && !filesOpen}
+            home={
+              project?.dir
+                ? {
+                    name: project.name,
+                    displayDir: project.displayDir,
+                    dir: project.dir,
+                    files,
+                    recordings,
+                    onUse: (asset) => void useAsset(asset),
+                    onShowFolder: bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the folder.", detail: cleanError(e), problem: true })) : undefined,
+                  }
+                : null
+            }
             boards={boards.filter((b) => !b.cut || !currentPage || pageOf(pages, b.cut) === currentPage)}
             designs={designs.filter((d) => !currentPage || pageOf(pages, d) === currentPage)}
             pages={pages}
@@ -1089,6 +1095,15 @@ export function App() {
             onOpenRecent={bridge ? (dir) => void bridge.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true })) : undefined}
             onOpenFolder={onOpen}
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
+            onNotes={bridge && project?.dir ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
+            theme={theme}
+            onTheme={(t) => {
+              applyTheme(t)
+              setTheme(t)
+            }}
+            onFiles={project?.dir ? () => setFilesOpen((o) => !o) : undefined}
+            filesOpen={filesOpen}
+            exportButton={sel || selDesign ? <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} /> : null}
             files={files.map((f) => f.path)}
             recipes={recipes}
             needsKey={!!ai && !ai.ready}
@@ -1168,6 +1183,19 @@ const NEW_CHAT = "New chat"
 
 function freshChat(): ChatSession {
   return { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title: NEW_CHAT, log: [], updatedAt: Date.now() }
+}
+
+// useFullScreen says whether the window fills the screen (macOS hides the
+// traffic lights then).
+function useFullScreen(): boolean {
+  const check = () => window.innerWidth >= screen.width && window.innerHeight >= screen.height
+  const [full, setFull] = useState(check)
+  useEffect(() => {
+    const onResize = () => setFull(check())
+    window.addEventListener("resize", onResize)
+    return () => window.removeEventListener("resize", onResize)
+  }, [])
+  return full
 }
 
 // chatFrom is a chat the project kept, if it still reads as one.

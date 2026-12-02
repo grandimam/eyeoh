@@ -1,5 +1,5 @@
 import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
@@ -9,6 +9,7 @@ import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
+import { ProjectHome } from "./ProjectHome"
 import { ASSET_MIME, type DraggedAsset } from "./FilesDrawer"
 import { INSPECTOR_WIDTH } from "./DesignInspector"
 import { LAYERS_WIDTH } from "./LayersPanel"
@@ -18,6 +19,8 @@ import { CutPlayer } from "./player"
 import { stem, type Board } from "./types"
 
 interface CanvasProps {
+  chromeInset?: boolean // the traffic lights are at the canvas's top left
+  home: ComponentProps<typeof ProjectHome> | null // what's in the folder, while the page is empty
   boards: Board[] // the ones on the page
   designs: DesignBoard[]
   pages: Page[]
@@ -91,7 +94,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -367,7 +370,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
         {!project ? (
           <Welcome onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
         ) : items.length === 0 ? (
-          <Empty onOpen={onOpen} />
+          home ? <ProjectHome {...home} /> : <Empty onOpen={onOpen} />
         ) : (
           (
             <div data-world className="absolute top-0 left-0" style={{ transform: `translate(${shownView.x}px, ${shownView.y}px)` }}>
@@ -423,8 +426,11 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
           )
         )}
       </div>
+      {/* Where the traffic lights are: it moves the window, and shows nothing. */}
+      {chromeInset && <div data-traffic-lights className="drag absolute top-0 left-0 z-20 h-12 w-[80px]" />}
       {pages.length > 0 && (
         <PagePicker
+          chromeInset={chromeInset}
           pages={pages}
           page={page}
           selected={movable}
@@ -512,7 +518,7 @@ function ToolRail({ onNewDesign, onNewVersion, onInsert, kinds, video, tool, onT
     }
   }, [menu])
   return (
-    <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="absolute top-[58px] left-3.5 z-10 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
+    <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="absolute top-[52px] left-1.5 z-10 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px]">
       {TOOLS.map(([label, Icon], i) =>
         label === "New board" && onNewDesign ? (
           <div key={label} data-new-board className="relative">

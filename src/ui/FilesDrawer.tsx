@@ -17,6 +17,7 @@ interface Props {
   onUse: (asset: DraggedAsset) => void // a double-click: put it on the canvas
   onShowFolder?: () => void
   onClose: () => void
+  chromeInset?: boolean // leave room at the top left for the traffic lights
 }
 
 export const FILES_WIDTH = 260
@@ -34,7 +35,7 @@ interface Node {
 // editor's sidebar; hidden until it's wanted (⌘B). Videos show how far
 // eyeoh has read them. Drag a file onto the canvas to make a board of it,
 // or into the ask box to mention it.
-export function FilesDrawer({ files, recordings, dir, onUse, onShowFolder, onClose }: Props) {
+export function FilesDrawer({ files, recordings, dir, onUse, onShowFolder, onClose, chromeInset }: Props) {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const tree = useMemo(() => buildTree(files), [files])
   const recordingOf = (rel: string) => recordings.find((r) => r.video.path === `${dir}/${rel}`)
@@ -100,15 +101,15 @@ export function FilesDrawer({ files, recordings, dir, onUse, onShowFolder, onClo
 
   return (
     <aside data-files aria-label="Files" className="flex min-h-0 flex-none flex-col border-r border-line bg-panel" style={{ width: FILES_WIDTH }}>
-      <div className="flex h-10 flex-none items-center gap-1 border-b border-line pr-1.5 pl-3">
+      <div className={`drag flex flex-none items-center gap-1 border-b border-line pr-1.5 ${chromeInset ? "h-12 pl-[80px]" : "h-10 pl-3"}`}>
         <span className="text-[12px] font-medium">Files</span>
         <span className="text-[11px] text-fg3">⌘B</span>
         {onShowFolder && (
-          <button type="button" aria-label="Show the folder" title="Show the project folder in Finder" onClick={onShowFolder} className="ml-auto grid size-7 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
+          <button type="button" aria-label="Show the folder" title="Show the project folder in Finder" onClick={onShowFolder} className="no-drag ml-auto grid size-7 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
             <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
-        <button type="button" aria-label="Close the files" title="Close (⌘B)" onClick={onClose} className={`grid size-7 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg ${onShowFolder ? "" : "ml-auto"}`}>
+        <button type="button" aria-label="Close the files" title="Close (⌘B)" onClick={onClose} className={`no-drag grid size-7 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg ${onShowFolder ? "" : "ml-auto"}`}>
           <X size={13} strokeWidth={2} aria-hidden="true" />
         </button>
       </div>

@@ -133,3 +133,65 @@ pre {
 .no-drag {
   -webkit-app-region: no-drag;
 }
+
+/* While the agent works: a flame of light runs back and forth along the top
+   edge of the chat, flickering as it goes, with a soft glow beneath it. */
+.blaze {
+  position: relative;
+}
+.blaze::before,
+.blaze::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 36%;
+  pointer-events: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #ff6a00 25%, #ffb000 45%, #fff1c2 50%, #ffb000 55%, #ff6a00 75%, transparent);
+  animation:
+    blaze-sweep 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate,
+    blaze-flicker 0.7s linear infinite;
+}
+.blaze::before {
+  top: -1px;
+  height: 2px;
+  z-index: 2;
+}
+.blaze::after {
+  top: -9px;
+  height: 18px;
+  z-index: 1;
+  filter: blur(12px);
+  animation:
+    blaze-sweep 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate,
+    blaze-glow 0.9s linear infinite;
+}
+@keyframes blaze-sweep {
+  from {
+    left: 0%;
+  }
+  to {
+    left: 64%;
+  }
+}
+@keyframes blaze-flicker {
+  0%, 100% { opacity: 1; }
+  18% { opacity: 0.72; }
+  33% { opacity: 0.95; }
+  52% { opacity: 0.6; }
+  70% { opacity: 1; }
+  86% { opacity: 0.8; }
+}
+@keyframes blaze-glow {
+  0%, 100% { opacity: 0.55; }
+  25% { opacity: 0.35; }
+  50% { opacity: 0.7; }
+  75% { opacity: 0.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blaze::before,
+  .blaze::after {
+    left: 32%;
+    animation: blaze-glow 2.4s ease-in-out infinite;
+  }
+}

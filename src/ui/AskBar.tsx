@@ -1,6 +1,7 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Minus, Square, SquarePen, Trash2 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, Minus, Moon, Square, SquarePen, Sun, Trash2 } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AgentQuestion, PlanItem } from "../shared/ipc"
+import type { Theme } from "./theme"
 import type { LogEntry } from "./types"
 
 // A chat: one conversation with the AI, as in Claude.
@@ -22,6 +23,12 @@ interface Props {
   onOpenRecent?: (dir: string) => void
   onOpenFolder?: () => void
   onNewProject?: () => void
+  onNotes?: () => void // EYEOH.md, in the creator's editor
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  onFiles?: () => void // the Files drawer, open or closed
+  filesOpen?: boolean
+  exportButton?: ReactNode // Export, for the selected board
   files: string[] // the folder's files, for @mentions
   recipes: Array<{ name: string; description: string }> // for /name
   canAsk: boolean
@@ -43,7 +50,7 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, theme, onTheme, onFiles, filesOpen, exportButton, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
@@ -164,7 +171,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             </div>
           )}
           {open && (
-            <div data-thread className={`flex flex-col overflow-hidden ${working ? "max-h-[min(520px,46vh)]" : "max-h-[min(380px,40vh)]"} ${card}`}>
+            <div data-thread data-blaze={working ? "" : undefined} className={`flex flex-col ${working ? "blaze max-h-[min(520px,46vh)]" : "max-h-[min(380px,40vh)] overflow-hidden"} ${card}`}>
               <div className="flex h-9 flex-none items-center gap-1 border-b border-line px-2">
                 <button type="button" aria-label="Chats" aria-haspopup="menu" aria-expanded={menu} disabled={!!working} onClick={() => setMenu((m) => !m)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg hover:bg-raised disabled:opacity-60">
                   <span data-current-chat className="truncate font-medium">
@@ -275,6 +282,18 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
               </button>
             )}
           </div>
+          <div className="mt-1 border-t border-line pt-1">
+            {onNotes && (
+              <button type="button" role="menuitem" data-notes onClick={() => (setProjects(false), onNotes())} title="What eyeoh knows about the channel, read before every task" className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+                <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
+                EYEOH.md
+              </button>
+            )}
+            <button type="button" role="menuitem" data-theme-toggle onClick={() => onTheme(theme === "paper" ? "io" : "paper")} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+              {theme === "paper" ? <Moon size={13} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={13} strokeWidth={1.75} aria-hidden="true" />}
+              {theme === "paper" ? "Dark theme" : "Light theme"}
+            </button>
+          </div>
         </div>
       )}
       {cmds.length > 0 && (
@@ -345,7 +364,8 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           {keyProblem ? <p className="text-[11.5px] text-lava">{keyProblem}</p> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="w-fit text-[11.5px] text-fg3 underline decoration-fg3/40 hover:text-fg2">Get a key at openrouter.ai/keys</a>}
         </form>
       )}
-      <div className={card}>
+      {/* While it works, the chat blazes: the open chat, or else the bar. */}
+      <div data-blaze={working && !open ? "" : undefined} className={`${card} ${working && !open ? "blaze" : ""}`}>
         <div className="flex items-end gap-1.5 p-1.5">
           <button type="button" aria-label="Chat history" title="Chats" disabled={!!working} onClick={() => setMenu((m) => !m)} className="grid size-8 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
             <History size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -427,6 +447,12 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />
+          {onFiles && (
+            <button type="button" aria-label="Files" aria-pressed={!!filesOpen} title="The project folder's files (⌘B)" onClick={onFiles} className={`grid size-8 flex-none place-items-center rounded-lg hover:bg-raised hover:text-fg ${filesOpen ? "bg-raised text-fg" : "text-fg2"}`}>
+              <FolderTree size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
+          {exportButton}
           {working && !(question && draft.trim()) ? (
             <button type="button" onClick={onStop} aria-label="Stop" className="grid size-8 flex-none place-items-center rounded-lg bg-raised text-fg hover:brightness-125">
               <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />

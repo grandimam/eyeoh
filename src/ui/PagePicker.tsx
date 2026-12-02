@@ -11,12 +11,15 @@ interface Props {
   onRename: (id: string, name: string) => void
   onRemove: (id: string) => void
   onMove: (boardId: string, pageId: string) => void
+  chromeInset?: boolean // the traffic lights sit at its left
 }
 
 // PagePicker: the project's pages, at the top left of the canvas, as in
 // Figma. The pill shows the page you're on; its menu switches pages, makes,
-// renames and removes them, and moves the selected board to another.
-export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onRemove, onMove }: Props) {
+// renames and removes them, and moves the selected board to another. With
+// no title bar, the pill also moves the window; on macOS it sits right of
+// the traffic lights while they show.
+export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onRemove, onMove, chromeInset }: Props) {
   const [open, setOpen] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const root = useRef<HTMLDivElement | null>(null)
@@ -41,14 +44,16 @@ export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onR
   if (!current) return null
   const row = "group flex h-7 items-center gap-2 rounded-md px-2 text-left text-[12px]"
   return (
-    <div ref={root} data-pages className="absolute top-3.5 left-3.5 z-20">
-      <button type="button" aria-label="Pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex h-8 max-w-[220px] items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-[12px] text-fg hover:bg-raised">
+    <div ref={root} data-pages className={`absolute top-1.5 z-20 ${chromeInset ? "left-[84px]" : "left-1.5"}`}>
+      <div data-window-bar className="drag flex h-9 w-fit items-center rounded-xl border border-line bg-panel p-1">
+      <button type="button" aria-label="Pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="no-drag flex h-7 max-w-[220px] items-center gap-1.5 rounded-lg px-2 text-[12px] text-fg hover:bg-raised">
         <Files size={14} strokeWidth={1.75} aria-hidden="true" className="flex-none text-fg2" />
         <span data-current-page className="truncate font-medium">
           {current.name}
         </span>
         <ChevronDown size={13} strokeWidth={2} aria-hidden="true" className="flex-none text-fg3" />
       </button>
+      </div>
       {open && (
         <div role="menu" aria-label="Pages" className="mt-1.5 flex w-[240px] flex-col rounded-lg border border-line bg-panel p-1">
           <div className="t-label px-2 pt-1.5 pb-1">Pages</div>
