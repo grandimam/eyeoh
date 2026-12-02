@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
+import type { Word } from "../shared/media-index"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Page } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
@@ -53,6 +54,7 @@ interface CanvasProps {
   kinds: Array<{ kind: string; label: string }> // what Insert offers
   options: Record<string, { index: number; total: number }> // designs that are one of a task's options
   fileUrls: Record<string, string> // the folder's files, by path
+  recordingsBySource: Record<string, { proxy: string; words: Word[] }>
   onKeep: (id: string) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
@@ -89,7 +91,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -381,6 +383,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
                       board={b}
                       box={box}
                       fileUrls={fileUrls}
+                      recordings={recordingsBySource}
                       selected={b.id === selected}
                       tool={tool}
                       onSelect={() => onSelect(b.id)}
@@ -667,6 +670,7 @@ interface BoardProps {
   board: Board
   box: Box
   fileUrls: Record<string, string> // the folder's files, by path, for music
+  recordings: Record<string, { proxy: string; words: Word[] }> // every read recording, by source id
   selected: boolean
   tool: Tool
   onSelect: () => void
@@ -676,7 +680,7 @@ interface BoardProps {
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, box, fileUrls, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
+function VideoBoard({ board, box, fileUrls, recordings, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
@@ -692,7 +696,15 @@ function VideoBoard({ board, box, fileUrls, selected, tool, onSelect, onReframe,
   if (board.importError) meta += " · not imported"
   const progress = board.importing ? { what: "Importing", at: board.importing.overall } : board.exporting !== undefined ? { what: "Exporting", at: board.exporting } : null
   const words = board.index?.transcript === "done" ? board.index.words : null
-  const captions = useMemo(() => (board.cut?.captions.enabled && words && board.sourceId ? captionLines(words, board.cut.clips, board.sourceId) : null), [board.cut, words, board.sourceId])
+  // Every recording the cut plays: its working copy, and its words for the
+  // captions (a cut of several takes has words from each).
+  const used = useMemo(() => [...new Set((board.cut?.clips ?? []).map((c) => c.source))], [board.cut])
+  const sources = useMemo(() => Object.fromEntries(used.flatMap((id) => (recordings[id]?.proxy ? [[id, recordings[id]!.proxy]] : id === board.sourceId && board.index ? [[id, board.index.proxy]] : []))), [used, recordings, board.sourceId, board.index])
+  const captions = useMemo(() => {
+    if (!board.cut?.captions.enabled) return null
+    const lines = used.flatMap((id) => captionLines(id === board.sourceId && words ? words : (recordings[id]?.words ?? []), board.cut!.clips, id))
+    return lines.length > 0 ? lines.sort((a, b) => a.startMs - b.startMs) : null
+  }, [board.cut, used, words, recordings, board.sourceId])
   const cut = board.cut
   const camera = useMemo<CameraSetup | null>(
     () => (cut && board.info ? { framing: cut.framing, zooms: cut.zooms, source: { width: board.info.width, height: board.info.height }, output: { width: cut.output.width, height: cut.output.height } } : null),
@@ -731,6 +743,7 @@ function VideoBoard({ board, box, fileUrls, selected, tool, onSelect, onReframe,
           onZoomAt={onZoomAt}
           onPlayer={onPlayer}
           onPlaybackError={onPlaybackError}
+          sources={used.length > 1 ? sources : undefined}
           sound={cut ? { volume: cut.audio.volume, fade: cut.fade, ...(cut.audio.music && fileUrls[cut.audio.music.file] ? { music: { url: fileUrls[cut.audio.music.file]!, volume: cut.audio.music.volume } } : {}) } : undefined}
         />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
@@ -755,11 +768,12 @@ interface StageProps {
   onPlayer: (p: CutPlayer | null) => void
   onPlaybackError: () => void
   sound?: { volume: number; fade: { inMs: number; outMs: number }; music?: { url: string; volume: number } }
+  sources?: Record<string, string> // each recording the cut plays, by source id
 }
 
 // Stage plays a board's cut: two video elements of the same file, which the
 // player switches between at each cut, with the captions drawn over them.
-function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError, sound }: StageProps) {
+function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError, sound, sources }: StageProps) {
   const fadeEl = useRef<HTMLDivElement | null>(null)
   const musicEl = useRef<HTMLAudioElement | null>(null)
   const soundRef = useRef(sound)
@@ -854,6 +868,11 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [])
+
+  // A cut of several recordings: where each is.
+  useEffect(() => {
+    if (sources) player.current?.setSources(sources)
+  }, [sources])
 
   // The recording's volume, on both players (at most full: a browser can't
   // go louder; export can).

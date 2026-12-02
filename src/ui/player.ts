@@ -29,6 +29,10 @@ export class CutPlayer {
   private playing = false
   private lastMs = 0 // the recording's position, kept while a file (re)loads
   private frame = 0
+  // A cut can play several recordings: their files by source id, and which
+  // one each element has loaded (null: what its src attribute says).
+  private srcs: Record<string, string> = {}
+  private loadedSource: [string | null, string | null] = [null, null]
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
     this.els = [a, b]
@@ -44,6 +48,31 @@ export class CutPlayer {
     this.stop.abort()
     cancelAnimationFrame(this.frame)
     for (const el of this.els) el.pause()
+  }
+
+  // setSources says where each recording a cut plays is.
+  setSources(srcs: Record<string, string>) {
+    this.srcs = srcs
+    const c = this.clips?.[this.clip]
+    if (c) {
+      this.use(this.active, c.source)
+      this.prepare()
+    }
+  }
+
+  // use makes element i play the given recording, loading it if it hasn't
+  // (and, loaded, it goes to where it should be).
+  private use(i: number, source: string) {
+    const url = this.srcs[source]
+    const el = this.els[i]!
+    if (!url) return
+    if (this.loadedSource[i] === source && el.currentSrc) return
+    if (this.loadedSource[i] === null && el.currentSrc === url) {
+      this.loadedSource[i] = source
+      return
+    }
+    this.loadedSource[i] = source
+    if (el.currentSrc !== url) el.src = url
   }
 
   // setClips changes the cut. The player stays on the same moment of the
@@ -123,18 +152,27 @@ export class CutPlayer {
   private goTo(clip: number, sourceMs: number) {
     this.clip = clip
     this.lastMs = sourceMs
+    const c = this.clips?.[clip]
+    if (c) this.use(this.active, c.source)
     setTime(this.els[this.active], sourceMs)
     this.prepare()
   }
 
-  // prepare sends the waiting element to the start of the next clip.
+  // prepare sends the waiting element to the start of the next clip, with
+  // that clip's recording loaded.
   private prepare() {
     const next = this.clips?.[this.clip + 1]
-    if (next) setTime(this.els[1 - this.active]!, next.inMs)
+    if (!next) return
+    this.use(1 - this.active, next.source)
+    setTime(this.els[1 - this.active]!, next.inMs)
   }
 
   private loaded(i: number) {
-    if (i !== this.active) return this.prepare()
+    if (i !== this.active) {
+      const next = this.clips?.[this.clip + 1]
+      if (next) setTime(this.els[i]!, next.inMs)
+      return
+    }
     setTime(this.els[i]!, this.lastMs)
     if (this.playing) void this.els[i]!.play().catch(() => {})
   }
@@ -165,7 +203,7 @@ export class CutPlayer {
       return
     }
     this.clip++
-    if (n.inMs === cur.outMs) return this.prepare() // the next clip carries straight on
+    if (n.inMs === cur.outMs && n.source === cur.source) return this.prepare() // the next clip carries straight on
     const from = this.els[this.active]
     this.active = this.active === 0 ? 1 : 0
     const to = this.els[this.active]

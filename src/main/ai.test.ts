@@ -366,6 +366,22 @@ describe("a project's own components", () => {
   })
 })
 
+describe("several recordings", () => {
+  it("arranges a cut from ranges of two takes, and names each clip's recording", async () => {
+    const take2: Source = { ...source, id: "s2", file: "/tmp/take 2.mov" }
+    const talk = videoBoardFor("b1", "demo", source)
+    const { call, requests } = scripted([
+      { content: [tool("t1", "arrange", { board: "demo", clips: [{ recording: "demo", from_ms: 0, to_ms: 1500 }, { recording: "take 2", from_ms: 2000, to_ms: 4000 }] }), tool("t2", "cut_words", { board: "demo", recording: "take 2", spans: [{ first: 0, last: 0 }] })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("best takes", ctx({ boards: [talk], recordings: [{ source, index }, { source: take2, index }], sourceOf: { b1: "s" } }), hooks().h)
+    const v = video(r)
+    expect(v.clips.map((c) => [c.source, c.inMs, c.outMs])).toEqual([["s", 0, 1500], ["s2", 2000, 4000]])
+    const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
+    expect(String(results[0]!.content)).toContain('"take 2" 2000–4000')
+  })
+})
+
 describe("what the AI is told", () => {
   it("describes the recording, and says why there's no transcript", () => {
     const d = describeRecording({ source, index })

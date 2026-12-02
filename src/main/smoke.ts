@@ -289,6 +289,19 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
         else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
+        // Two takes into one cut: a second recording in the folder, read on
+        // its own; the agent arranges a board from both; export plays both.
+        fs.copyFileSync(file, path.join(dir, "take 2.mp4"))
+        const tk = await page<{ ready: boolean; made: string }>(AI_TAKES_CHECK)
+        const takes = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video" && b.name === tk.made)
+        const usedTakes = new Set(takes?.clips.map((c) => c.source)).size
+        if (!tk.ready) problems.push("the second take in the folder wasn't read")
+        else if (!takes || usedTakes < 2) problems.push(`the agent's two-takes board plays ${usedTakes} recording(s): ${JSON.stringify(takes?.clips)}`)
+        else {
+          const out = await page<string>(`const b = document.querySelector("[data-board='${takes.id}']"); b.querySelector("[aria-label^=Select]").click(); await sleep(200); return await exportSelected("full");`)
+          if (!/^Exported/.test(out)) problems.push(`exporting the two-takes board: ${out}`)
+          else done.push(`a second take, read on its own; the agent arranged "${tk.made}" from both (${takes.clips.length} clips), and it exported: ${out}`)
+        }
         // /thumbnail: three options side by side; keep one, the others go,
         // and undo brings them back.
         const op = await page<{ options: number; keptLeft: number; back: number }>(AI_OPTIONS_CHECK)
@@ -891,9 +904,11 @@ const VERSION_CHECK = `
   key("Escape");
   const after = await exportSelected("full");
 
+  const boardsBefore = new Set([...document.querySelectorAll("[data-board]")].map((b) => b.dataset.board));
+  window.__boardsBefore = [...document.querySelectorAll("[data-board] [data-label] span:first-child")].map((x) => x.textContent).join(", ");
   document.querySelector("button[aria-label='New board']").click();
   (await until(() => document.querySelector("[role=menu] [data-aspect='9:16']"), 3000, "the menu has no 9:16 version")).click();
-  const vertical = await until(() => [...document.querySelectorAll("[data-board]")].find((b) => b !== original && b.dataset.board), 5000, "no 9:16 board appeared");
+  const vertical = await until(() => [...document.querySelectorAll("[data-board]")].find((b) => b.dataset.board && !boardsBefore.has(b.dataset.board)), 5000, "no 9:16 board appeared");
   await sleep(200);
   const box = vertical.querySelector("[data-stage]");
   const tall = box.clientHeight > box.clientWidth * 1.5 ? true : box.clientWidth + "×" + box.clientHeight + " " + vertical.dataset.board + " " + vertical.querySelector("button[aria-label^='Select']").getAttribute("style");
@@ -1221,6 +1236,26 @@ const AI_AGENT_CHECK = `
   await sleep(400);
   const captions = !!document.querySelector("button[aria-pressed=true][aria-label*=aption]");
   return { question, options, captions };
+`
+
+// A board from two takes: wait for the second to be read, then ask.
+const AI_TAKES_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  if (!document.querySelector("[data-files]")) key("b", { metaKey: true });
+  const ready = !!(await until(() => { const f = document.querySelector("[data-file='take 2.mp4']"); return f && f.dataset.read === "done"; }, 90000, "").catch(() => null));
+  key("b", { metaKey: true });
+  if (!ready) return { ready, made: "" };
+  const before = new Set([...document.querySelectorAll("[data-board]")].map((b) => b.dataset.board));
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "Make a new video board called 'two takes' that plays the first 1.5 seconds of 'smoke test' and then the first 1.5 seconds of 'take 2'."); box.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(80);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 5000, "the AI didn't start");
+  await until(() => !document.querySelector("[data-run]"), 150000, "the AI didn't answer");
+  await sleep(400);
+  const made = [...document.querySelectorAll("[data-board]")].find((b) => !before.has(b.dataset.board));
+  return { ready, made: made ? made.querySelector("[data-label] span").textContent : "" };
 `
 
 // The /thumbnail recipe, with the video selected: options, and Keep.

@@ -138,6 +138,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onCap
               </div>
             )}
             {cut && onLayer && <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} />}
+            {cut && new Set(cut.clips.map((c) => c.source)).size > 1 && <p data-several className="text-[11px] text-fg3">This cut plays {new Set(cut.clips.map((c) => c.source)).size} recordings; the script below is {board.video.name}'s.</p>}
             <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
           </>
         ) : (

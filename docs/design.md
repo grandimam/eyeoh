@@ -26,6 +26,17 @@ them up. See [brief.md](brief.md) for who it's for and why.
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
+## Several recordings in one cut
+
+A board's clips can come from any of the project's recordings, in any
+order: the best take of each part, or parts moved around. The agent builds
+one with `arrange` (ranges of named recordings), and its cutting tools take
+a recording when a board plays several. The player loads each clip's
+recording into whichever of its two video elements plays next, so a cut of
+takes plays through; preview captions come from each recording's words;
+export takes every recording as an input. A board of several recordings
+says so in its dock (its script shows its first recording's words).
+
 ## Sound and fades
 
 Built in, like cuts and captions, so the AI sets them rather than building

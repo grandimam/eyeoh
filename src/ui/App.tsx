@@ -1050,6 +1050,7 @@ export function App() {
             )}
             onKeep={(id) => void keepOption(id)}
             fileUrls={Object.fromEntries(files.filter((f) => f.url).map((f) => [f.path, f.url!]))}
+            recordingsBySource={Object.fromEntries(recordings.flatMap((r) => (r.sourceId && r.index ? [[r.sourceId, { proxy: r.index.proxy, words: r.index.words }]] : [])))}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />

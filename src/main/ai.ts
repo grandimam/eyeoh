@@ -257,11 +257,12 @@ const px = z.number().int().min(16).max(8192)
 const boardArg = z.string().min(1).max(80).optional()
 const recordingArg = z.string().min(1).max(200).optional()
 const inputs = {
-  cut: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
-  restore: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
-  cut_words: z.object({ board: boardArg, spans: z.array(span).min(1) }),
-  restore_words: z.object({ board: boardArg, spans: z.array(span).min(1) }),
-  keep_only: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
+  cut: z.object({ board: boardArg, recording: recordingArg, ranges: z.array(range).min(1) }),
+  restore: z.object({ board: boardArg, recording: recordingArg, ranges: z.array(range).min(1) }),
+  cut_words: z.object({ board: boardArg, recording: recordingArg, spans: z.array(span).min(1) }),
+  restore_words: z.object({ board: boardArg, recording: recordingArg, spans: z.array(span).min(1) }),
+  keep_only: z.object({ board: boardArg, recording: recordingArg, ranges: z.array(range).min(1) }),
+  arrange: z.object({ board: boardArg, clips: z.array(z.object({ recording: z.string().min(1), from_ms: z.number().int().nonnegative(), to_ms: z.number().int().nonnegative() })).min(1).max(500) }),
   set_captions: z.object({ board: boardArg, on: z.boolean() }),
   set_audio: z.object({ board: boardArg, denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional(), volume: z.number().min(0).max(400).optional(), music: z.object({ file: z.string().min(1), volume: z.number().min(0).max(200).optional(), duck: z.boolean().optional() }).nullable().optional() }),
   set_fades: z.object({ board: boardArg, in_ms: z.number().int().min(0).max(10_000).optional(), out_ms: z.number().int().min(0).max(10_000).optional() }),
@@ -303,11 +304,11 @@ const boardProp = { type: "string", description: "the board's name; leave out fo
 const recordingProp = { type: "string", description: "the recording's name; leave out for the selected board's" }
 
 const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
-  cut_words: { name: "cut_words", description: "Video: cut spans of words from the board, with a natural part of the pauses around them. Each span is the indexes of its first and last word, inclusive.", input_schema: obj({ board: boardProp, spans: spansSchema }, ["spans"]) },
-  cut: { name: "cut", description: "Video: cut ranges of the recording from the board, in milliseconds of the recording: pauses, dead air, a shot.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
-  restore_words: { name: "restore_words", description: "Video: bring back spans of words that were cut.", input_schema: obj({ board: boardProp, spans: spansSchema }, ["spans"]) },
-  restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
-  keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
+  cut_words: { name: "cut_words", description: "Video: cut spans of words from the board, with a natural part of the pauses around them. Each span is the indexes of its first and last word, inclusive.", input_schema: obj({ board: boardProp, recording: recordingProp, spans: spansSchema }, ["spans"]) },
+  cut: { name: "cut", description: "Video: cut ranges of the recording from the board, in milliseconds of the recording: pauses, dead air, a shot.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
+  restore_words: { name: "restore_words", description: "Video: bring back spans of words that were cut.", input_schema: obj({ board: boardProp, recording: recordingProp, spans: spansSchema }, ["spans"]) },
+  restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
+  keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
   set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit.", input_schema: obj({ board: boardProp, on: { type: "boolean" } }, ["on"]) },
   set_audio: {
     name: "set_audio",
@@ -341,6 +342,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   write_text_file: { name: "write_text_file", description: "Write a text file into the project folder: titles, a description, chapters, a script, subtitles. Markdown (.md), plain text, .srt, .vtt, .csv or .json only; a path in the folder, made if it's new, replaced if it's there.", input_schema: obj({ path: { type: "string" }, text: { type: "string" } }, ["path", "text"]) },
   set_brand: { name: "set_brand", description: "Set the channel's brand in EYEOH.md, which every component uses: fonts (from the bundled list), colours (background, text, accent as hex) and a logo (a file in the folder). Fields left out stay as they are.", input_schema: obj({ heading_font: { type: "string" }, body_font: { type: "string" }, background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, logo: { type: "string" } }) },
   new_video_board: { name: "new_video_board", description: "Make a video board that plays a recording whole, to cut and work on: recordings are assets until a board is made from one. Only when the task needs a new cut; to change an existing board, name it instead.", input_schema: obj({ recording: recordingProp, name: { type: "string", description: "the board's name; the recording's, if left out" } }) },
+  arrange: { name: "arrange", description: "Video: make the board play these ranges, in this order, each from any recording (by name): a cut of several takes, the best of each part, or parts moved around. Ranges are ms of their recording. Replaces the board's clips.", input_schema: obj({ board: boardProp, clips: { type: "array", minItems: 1, items: obj({ recording: { type: "string" }, from_ms: { type: "integer" }, to_ms: { type: "integer" } }, ["recording", "from_ms", "to_ms"]) } }, ["clips"]) },
   plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
   read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
   search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
@@ -420,7 +422,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     if (before && JSON.stringify(before) === JSON.stringify(b)) return { content: "That changed nothing." }
     st.drafts.set(b.id, b)
     const source = b.kind === "video" ? (st.recordings.find((r) => r.source.id === (st.sourceOf[b.id] ?? b.clips[0]?.source))?.source ?? null) : null
-    return { changed: true, action, content: `Done.${note ? ` ${note}` : ""} ${describe(b, source)}` }
+    return { changed: true, action, content: `Done.${note ? ` ${note}` : ""} ${describe(b, source, Object.fromEntries(st.recordings.map((r) => [r.source.id, recordingName(r.source)])))}` }
   }
   const newId = (prefix: string) => {
     let n = 1
@@ -438,7 +440,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     case "restore": {
       const a = parse(inputs[name], raw)
       const board = needVideo(a.board)
-      const { source } = recOf(board)
+      const { source } = a.recording ? recNamed(a.recording) : recOf(board)
       let next: VideoBoard = board
       for (const r of a.ranges) {
         if (r.to_ms <= r.from_ms) throw new Error(`the range ${r.from_ms}–${r.to_ms} ends before it starts`)
@@ -450,7 +452,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     case "restore_words": {
       const a = parse(inputs[name], raw)
       const board = needVideo(a.board)
-      const { source, index } = recOf(board)
+      const { source, index } = a.recording ? recNamed(a.recording) : recOf(board)
       const kind = name === "cut_words" ? "cut" : "restore"
       let next: VideoBoard = board
       for (const sp of a.spans) {
@@ -463,8 +465,21 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     case "keep_only": {
       const a = parse(inputs.keep_only, raw)
       const board = needVideo(a.board)
-      const { source } = recOf(board)
+      const { source } = a.recording ? recNamed(a.recording) : recOf(board)
       return put(edit(board, { kind: "keep_only", source: source.id, ranges: a.ranges.map((r) => ({ inMs: r.from_ms, outMs: r.to_ms })) }, source), `kept ${count(a.ranges.length, "part")}`)
+    }
+    case "arrange": {
+      const a = parse(inputs.arrange, raw)
+      const board = needVideo(a.board)
+      const clips = a.clips.map((c, i) => {
+        const r = recNamed(c.recording)
+        const inMs = Math.min(c.from_ms, r.source.durationMs)
+        const outMs = Math.min(c.to_ms, r.source.durationMs)
+        if (outMs - inMs < 50) throw new Error(`clip ${i + 1} (${c.from_ms}–${c.to_ms} of "${recordingName(r.source)}") is too short or outside the recording`)
+        return { source: r.source.id, inMs, outMs }
+      })
+      const used = new Set(clips.map((c) => c.source)).size
+      return put({ ...board, clips }, `arranged ${count(clips.length, "clip")}${used > 1 ? ` from ${used} recordings` : ""}`)
     }
     case "set_captions": {
       const a = parse(inputs.set_captions, raw)
@@ -827,12 +842,14 @@ export function describeRecording({ source: s, index }: Recording): string {
 
 // describe is a board as it is now, sent with every request and after every
 // change.
-export function describe(b: Board, s: Source | null): string {
-  return b.kind === "video" ? describeBoard(b, s) : describeDesign(b)
+export function describe(b: Board, s: Source | null, names: Record<string, string> = {}): string {
+  return b.kind === "video" ? describeBoard(b, s, names) : describeDesign(b)
 }
 
-export function describeBoard(b: VideoBoard, s: Source | null): string {
-  const clips = b.clips.map((c) => `${c.inMs}–${c.outMs}`).join(", ")
+export function describeBoard(b: VideoBoard, s: Source | null, names: Record<string, string> = {}): string {
+  // A cut of several recordings names each clip's.
+  const several = new Set(b.clips.map((c) => c.source)).size > 1
+  const clips = b.clips.map((c) => `${several ? `"${names[c.source] ?? c.source}" ` : ""}${c.inMs}–${c.outMs}`).join(", ")
   const audio = `denoise ${b.audio.denoise ? "on" : "off"}, loudness ${b.audio.loudnessLufs === null ? "as recorded" : `${b.audio.loudnessLufs} LUFS`}, volume ${b.audio.volume}%${b.audio.music ? `, music ${b.audio.music.file} at ${b.audio.music.volume}%${b.audio.music.duck ? ", ducked" : ""}` : ", no music"}${b.fade.inMs || b.fade.outMs ? `; fades ${b.fade.inMs} ms in, ${b.fade.outMs} ms out` : ""}`
   const of = s ? ` of the ${secs(s.durationMs)} recording` : ""
   const layers = b.layers.length === 0 ? "No layers." : `Layers (ms of the cut): ${b.layers.map((l) => `${l.id} ${l.atMs}–${l.atMs + l.durationMs} "${textOf(l.html).slice(0, 60)}"`).join("; ")}.`
