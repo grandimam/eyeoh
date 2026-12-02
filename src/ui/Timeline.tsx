@@ -1,4 +1,4 @@
-import { AudioLines, Film, Layers, Music, X, ZoomIn } from "lucide-react"
+import { AudioLines, Film, Layers, Music, Sparkles, X, ZoomIn } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { clipStarts } from "../shared/edit"
 import type { VideoIndex } from "../shared/media-index"
@@ -13,6 +13,7 @@ interface Props {
   names: Record<string, string> // and their names
   onSeek: (boardMs: number) => void
   onRemoveZoom: (id: string) => void
+  onRemoveEffect?: (id: string) => void
   layers?: ReactNode // the layer chips, laid out in time
 }
 
@@ -39,7 +40,7 @@ const STEPS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000
 // Timeline: the cut as a video editor's tracks, in the cut's time: its clips
 // with their shots' frames, the sound of what plays (and music under it),
 // the layers and zooms over it, and a playhead to click or drag.
-export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, layers }: Props) {
+export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onRemoveEffect, layers }: Props) {
   const area = useRef<HTMLDivElement | null>(null)
   const wave = useRef<HTMLCanvasElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -202,6 +203,29 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, lay
               {music.file.split("/").pop()} · {music.volume}%{music.duck ? " · dips under speech" : ""}
             </div>
             <Playhead at={x(clock.ms)} />
+          </div>
+        </div>
+      )}
+
+      {/* The library's looks, effects and transitions on it. */}
+      {cut.effects.length > 0 && (
+        <div className="flex">
+          <span className={label} title="Effects">
+            <Sparkles size={11} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div role="list" aria-label="Effects" className="relative h-6 flex-1">
+            {cut.effects.map((e) => (
+              <div role="listitem" key={e.id} data-applied-effect={e.slug} className={`absolute inset-y-0 flex items-center overflow-hidden rounded-[4px] text-[10.5px] ${e.kind === "look" ? "bg-sulfur-soft text-sulfur-ink" : "bg-raised text-fg2"}`} style={{ left: x(e.fromMs), width: `max(calc(${x((e.toMs ?? total) - e.fromMs)} - 1px), 48px)` }}>
+                <button type="button" onClick={() => onSeek(e.fromMs)} className="h-full min-w-0 flex-1 truncate pl-1.5 text-left hover:text-fg" title={`${e.name} (${e.kind}): play from it`}>
+                  {e.name}
+                </button>
+                {onRemoveEffect && (
+                  <button type="button" aria-label={`Remove ${e.name}`} onClick={() => onRemoveEffect(e.id)} className="grid h-full flex-none place-items-center px-1 opacity-60 hover:text-lava hover:opacity-100">
+                    <X size={11} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

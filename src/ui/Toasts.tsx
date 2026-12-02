@@ -16,7 +16,7 @@ const PROBLEM_MS = 12_000
 // export with Show in Finder, an undo, a problem), fading on their own.
 export function Toasts({ toasts, onDismiss, onShowFile, right = 16 }: Props) {
   return (
-    <div data-toasts aria-live="polite" className="pointer-events-none absolute top-4 z-30 flex w-[300px] flex-col gap-2" style={{ right }}>
+    <div data-toasts aria-live="polite" className="pointer-events-none absolute bottom-4 z-30 flex w-[300px] flex-col justify-end gap-2" style={{ right }}>
       {toasts.slice(-4).map((t) => (
         <Toast key={t.id} toast={t} onDismiss={() => onDismiss(t.id)} onShowFile={onShowFile} />
       ))}

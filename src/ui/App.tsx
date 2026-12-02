@@ -2,7 +2,7 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useRef, useState } from "react"
 import { plays, wordsRange } from "../shared/edit"
-import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, SavedChat } from "../shared/ipc"
+import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, SavedChat, RecentProject } from "../shared/ipc"
 
 // AgentRun: the agent's task as it goes.
 interface AgentRun {
@@ -21,6 +21,7 @@ import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
 import { allComponents, DEFAULT_BRAND, registerComponents, type Brand } from "../shared/components"
+import type { EffectDef } from "../shared/library"
 import type { Edit } from "../shared/edit"
 import type { SoundChange } from "./SoundPanel"
 import { BUILT_IN_RECIPES, expandRecipe, type Recipe } from "../shared/recipes"
@@ -30,7 +31,7 @@ import { LayersPanel } from "./LayersPanel"
 import { Dock } from "./Dock"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
-import { quote } from "./script"
+import { indexAt, quote } from "./script"
 import { applyTheme, savedTheme, type Theme } from "./theme"
 import { ExportButton, type ExportState } from "./ExportButton"
 import { selectedRange, stem, type Board, type Clock, type LogEntry, type WordSelection } from "./types"
@@ -85,6 +86,12 @@ export function App() {
   // The brand every component uses, from EYEOH.md.
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
   const [recipes, setRecipes] = useState<Recipe[]>(BUILT_IN_RECIPES)
+  // The library: looks, effects and transitions (eyeoh's, the creator's, the
+  // project's).
+  const [effectDefs, setEffectDefs] = useState<EffectDef[]>([])
+  const refreshEffects = useCallback(() => {
+    void bridge?.effects().then(setEffectDefs, () => {})
+  }, [bridge])
   // The components Insert offers: the built-ins and the project's own.
   const [kinds, setKinds] = useState(() => allComponents().map((c) => ({ kind: c.kind, label: c.label })))
   const refreshComponents = useCallback(async () => {
@@ -100,7 +107,7 @@ export function App() {
   const [optionGroups, setOptionGroups] = useState<string[][]>([])
   const pendingInsert = useRef<string | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
-  const [recent, setRecent] = useState<Array<{ dir: string; name: string; displayDir: string }>>([])
+  const [recent, setRecent] = useState<RecentProject[]>([])
   // What eyeoh did on its own to each recording it imported, by board, until
   // dismissed.
   const [firstPasses, setFirstPasses] = useState<Record<string, FirstPassItem[]>>({})
@@ -203,6 +210,7 @@ export function App() {
     setBrand(st.brand)
     void bridge.recipes().then(setRecipes, () => {})
     void refreshComponents()
+    refreshEffects()
     setRecordings(recs)
     setFiles(st.files)
     setBoards(videos)
@@ -393,9 +401,13 @@ export function App() {
     [bridge, working, pages, applied, showPage, note],
   )
 
-  // Back to the window: the folder may have changed while eyeoh was away.
+  // Back to the window: the folder (or the library) may have changed while
+  // eyeoh was away.
   useEffect(() => {
-    const focus = () => void refreshFiles()
+    const focus = () => {
+      void refreshFiles()
+      refreshEffects()
+    }
     window.addEventListener("focus", focus)
     return () => window.removeEventListener("focus", focus)
   }, [refreshFiles])
@@ -652,9 +664,37 @@ export function App() {
         void bridge.recipes().then(setRecipes, () => {})
         void bridge.projectBrand().then(setBrand, () => {})
         void refreshComponents()
+        refreshEffects()
       }
     },
     [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say, recipes],
+  )
+
+  // applyEffect puts a look, effect or transition on the selected video, at
+  // the playhead; removeEffect takes one off.
+  const applyEffect = useCallback(
+    async (slug: string) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        applied(await bridge.applyEffect(sel.cut.id, slug, clock.ms))
+        const d = effectDefs.find((x) => x.slug === slug)
+        note({ who: "you", text: `Added ${d?.name ?? slug}.`, detail: d ? (d.kind === "look" ? "on the whole video" : d.kind === "transition" ? "on the nearest cut" : "from the playhead") : undefined })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't add that.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, clock.ms, effectDefs, applied, note],
+  )
+  const removeEffect = useCallback(
+    async (id: string) => {
+      if (!bridge || !sel?.cut) return
+      try {
+        applied(await bridge.removeEffect(sel.cut.id, id))
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't remove that.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, applied, note],
   )
 
   // rewind goes back to a step of a task the agent did (-1: before it).
@@ -1016,6 +1056,17 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
+            library={
+              project?.dir
+                ? {
+                    effects: effectDefs,
+                    frame: sel?.index ? (sel.index.shots[Math.max(0, indexAt(sel.index.shots, clock.sourceMs))]?.frame ?? null) : null,
+                    video: sel?.cut ? sel.cut.name : null,
+                    onApply: (slug) => void applyEffect(slug),
+                    onShowLibrary: () => void bridge?.showLibrary().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the library.", detail: cleanError(e), problem: true })),
+                  }
+                : null
+            }
             onBoard={(id) => {
               if (id !== selected) select(id)
               setDesignElement(null)
@@ -1119,6 +1170,7 @@ export function App() {
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
+          {project?.dir && (
           <AskBar
             chats={chats}
             chat={chat}
@@ -1163,7 +1215,8 @@ export function App() {
             onAsk={(r) => void ask(r)}
             onStop={stop}
           />
-          <Toasts toasts={toasts} right={16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
+          )}
+          <Toasts toasts={toasts} right={project?.dir ? 64 : 16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
         </div>
         {selDesign && <DesignInspector onBoard={() => (setDesignElement(null), setInside(false))} design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />}
         {sel && (
@@ -1189,6 +1242,7 @@ export function App() {
             images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))}
             onFraming={(mode) => void setFraming(mode)}
             onRemoveZoom={(id) => void removeZoom(id)}
+            onRemoveEffect={(id) => void removeEffect(id)}
             onSeek={seek}
             onSeekSource={seekSource}
           />

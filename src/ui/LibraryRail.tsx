@@ -1,0 +1,94 @@
+import { Blend, FolderOpen, Palette, Plus, Sparkles, X, type LucideIcon } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import type { EffectDef, EffectKind } from "../shared/library"
+
+interface Props {
+  effects: EffectDef[]
+  frame: string | null // the selected video's picture at the playhead, to preview on
+  video: string | null // the selected video's name; null: none selected
+  onApply: (slug: string) => void
+  onShowLibrary: () => void
+}
+
+const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: string }> = [
+  { kind: "look", label: "Looks", icon: Palette, how: "on the whole video" },
+  { kind: "effect", label: "Effects", icon: Sparkles, how: "from the playhead" },
+  { kind: "transition", label: "Transitions", icon: Blend, how: "on the nearest cut" },
+]
+
+// LibraryRail: the library (looks, effects, transitions) on the right of the
+// canvas, as CapCut keeps its effects; the tools stay on the left. Each is a
+// file, added like a skill: in the library folder, or by asking eyeoh. A
+// card previews it on the selected video's picture; a click puts it on.
+export function LibraryRail({ effects, frame, video, onApply, onShowLibrary }: Props) {
+  const [open, setOpen] = useState<EffectKind | null>(null)
+  const root = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return
+      if (e instanceof MouseEvent && root.current?.contains(e.target as Node)) return
+      setOpen(null)
+    }
+    window.addEventListener("keydown", close)
+    window.addEventListener("mousedown", close)
+    return () => {
+      window.removeEventListener("keydown", close)
+      window.removeEventListener("mousedown", close)
+    }
+  }, [open])
+  const kind = KINDS.find((k) => k.kind === open)
+  const items = effects.filter((e) => e.kind === open)
+  return (
+    <div ref={root} role="toolbar" aria-label="Library" aria-orientation="vertical" className="absolute top-[52px] right-1.5 z-20 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px] shadow-[0_2px_10px_rgb(0_0_0/0.06)]">
+      {KINDS.map((k) => (
+        <button key={k.kind} type="button" data-library-kind={k.kind} aria-label={k.label} aria-pressed={open === k.kind} title={`${k.label}: ${effects.filter((e) => e.kind === k.kind).length}`} onClick={() => setOpen((o) => (o === k.kind ? null : k.kind))} className={`grid size-8 place-items-center rounded-md ${open === k.kind ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+          <k.icon size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      ))}
+      <div className="mt-0.5 border-t border-line pt-0.5">
+        <button type="button" aria-label="Your library folder" title="Your library: a file for each look, effect and transition, for every project" onClick={onShowLibrary} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
+          <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+
+      {kind && (
+        <div role="dialog" aria-label={kind.label} data-library-panel={kind.kind} className="absolute top-0 right-[calc(100%+8px)] flex max-h-[min(620px,calc(100vh-220px))] w-[304px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
+          <div className="flex h-10 flex-none items-center gap-2 border-b border-line pr-1.5 pl-3">
+            <span className="text-[12px] font-medium text-fg">{kind.label}</span>
+            <span className="text-[11px] text-fg3">{items.length}</span>
+            <button type="button" aria-label={`Add to ${kind.label.toLowerCase()}`} title="Add your own: a file in your library folder" onClick={onShowLibrary} className="ml-auto grid size-6 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
+              <Plus size={13} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="Close the library" onClick={() => setOpen(null)} className="grid size-6 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
+              <X size={12} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="flex-none px-3 pt-2 text-[11px] leading-[1.45] text-fg3">{video ? `A click puts it on “${video}”, ${kind.how}.` : "Select a video to put one on."}</p>
+          <div className="grid min-h-0 grid-cols-2 gap-2 overflow-y-auto p-3">
+            {items.map((e) => (
+              <button
+                key={e.slug}
+                type="button"
+                data-effect={e.slug}
+                disabled={!video}
+                onClick={() => onApply(e.slug)}
+                title={e.description}
+                className="group flex flex-col overflow-hidden rounded-lg border border-line text-left enabled:hover:border-fg3 disabled:cursor-not-allowed"
+              >
+                <span className="relative block aspect-video w-full overflow-hidden bg-raised">
+                  {frame ? <img src={frame} alt="" className="size-full object-cover" style={{ filter: e.css || undefined }} /> : <span className="block size-full bg-gradient-to-br from-[#5b6b8c] via-[#c98b5a] to-[#2d3a4f]" style={{ filter: e.css || undefined }} />}
+                  {e.overlay && <span className="absolute inset-0" style={{ background: e.overlay, opacity: e.shape === "pulse" ? 0.6 : 1 }} />}
+                  {e.origin !== "built-in" && <span className="absolute top-1 left-1 rounded-[3px] bg-black/60 px-1 text-[9px] text-white">{e.origin === "library" ? "yours" : "project"}</span>}
+                </span>
+                <span className="truncate px-2 pt-1.5 text-[11.5px] text-fg">{e.name}</span>
+                <span className="truncate px-2 pb-1.5 text-[10px] text-fg3">{e.description || " "}</span>
+              </button>
+            ))}
+          </div>
+          <p className="flex-none border-t border-line px-3 py-2 text-[10.5px] leading-[1.45] text-fg3">Make your own: a file in your library folder, or ask eyeoh (“a VHS look”, “a glitch transition”). It's there for every project.</p>
+        </div>
+      )}
+    </div>
+  )
+}

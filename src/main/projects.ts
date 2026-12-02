@@ -11,6 +11,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import type { CustomComponent } from "../shared/components"
+import { parseEffectFile, type EffectDef } from "../shared/library"
 import { recipeFile, recipeName, recipeText, type Recipe } from "../shared/recipes"
 import { applyEdit, type Edit } from "../shared/edit"
 import type { EditResult, ProbeResult } from "../shared/ipc"
@@ -26,6 +27,27 @@ interface Change {
 
 // BoardChange asks for a board to become after: added if it's new, removed
 // if after is null.
+// readEffectDir reads a folder of effect files; one that doesn't read is
+// left out (and said why, once, in the console).
+export function readEffectDir(dir: string, origin: EffectDef["origin"]): EffectDef[] {
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".md") && f.toLowerCase() !== "readme.md")
+      .sort()
+      .flatMap((f) => {
+        try {
+          return [parseEffectFile(f.slice(0, -3), fs.readFileSync(path.join(dir, f), "utf8"), origin)]
+        } catch (e) {
+          console.warn(`eyeoh: ${path.join(dir, f)}: ${e instanceof Error ? e.message : String(e)}`)
+          return []
+        }
+      })
+  } catch {
+    return []
+  }
+}
+
 const MAX_CHECKPOINTS = 40 // tasks whose steps are kept
 
 export interface BoardChange {
@@ -196,6 +218,12 @@ export class ProjectStore {
     } catch {
       return null
     }
+  }
+
+  // The project's own effects, in .eyeoh/effects/<slug>.md (the creator's
+  // library, for every project, is read by main).
+  listEffects(): EffectDef[] {
+    return readEffectDir(path.join(this.need(), EYEOH_DIR, "effects"), "project")
   }
 
   // The project's own components, in .eyeoh/components/<kind>.json.

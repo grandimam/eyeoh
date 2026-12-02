@@ -1,3 +1,4 @@
+import type { EffectDef } from "./library"
 import type { Recipe } from "./recipes"
 import type { Brand, CustomComponent } from "./components"
 // What the UI can ask of the rest of the app, through window.eyeoh. The
@@ -84,6 +85,10 @@ export const IPC = {
   forgetChat: "eyeoh:ai:forget",
   rewindTask: "eyeoh:ai:rewind",
   peaks: "eyeoh:media:peaks",
+  effects: "eyeoh:library:effects",
+  applyEffect: "eyeoh:library:apply",
+  removeEffect: "eyeoh:library:remove",
+  showLibrary: "eyeoh:library:show",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
@@ -132,7 +137,7 @@ export interface ProjectState {
   pages: Page[]
   recordings: RecordingState[]
   files: AssetEntry[]
-  recent: Array<{ dir: string; name: string; displayDir: string }>
+  recent: RecentProject[]
   brand: Brand
 }
 
@@ -248,6 +253,18 @@ export interface SavedChat {
   title: string
   log: unknown[]
   updatedAt: number
+}
+
+// A project opened before, as the projects page shows it.
+export interface RecentProject {
+  dir: string
+  name: string
+  displayDir: string
+  openedAt?: number // when it was last opened
+  cover?: string // a picture of it: its first recording's first frame, or an export
+  videos?: number // video boards
+  designs?: number // design boards
+  recordings?: number
 }
 
 export interface PlanItem {
@@ -368,6 +385,13 @@ export interface EyeohBridge {
   // peaks: a recording's waveform for the timeline, a byte every 20 ms,
   // base64 ("" when it has no sound).
   peaks(sourceId: string): Promise<string>
+  // The library: looks, effects and transitions, a file each (see
+  // shared/library.ts); put one on a video at the playhead, take one off,
+  // or show the library's folder.
+  effects(): Promise<EffectDef[]>
+  applyEffect(boardId: string, slug: string, atMs: number): Promise<EditResult>
+  removeEffect(boardId: string, id: string): Promise<EditResult>
+  showLibrary(): Promise<void>
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>

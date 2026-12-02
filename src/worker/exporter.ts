@@ -34,6 +34,7 @@ export interface ExportOptions {
   // How the recording fills the frame: a crop for another shape, and zooms.
   camera?: { framing: Framing; zooms: Zoom[] }
   fade?: { inMs: number; outMs: number } // from and to black, picture and sound
+  effects?: string[] // the library's looks, effects and transitions, as filter chains, times in (library.ts exportChain)
   musicFile?: string // the music's file, where it is (audio.music says how loud)
   // The file's size and quality, scaled at the very end; the board's own
   // size by default.
@@ -135,6 +136,12 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   if (moving) {
     filters.push(`[vc]${cameraFilter(camera, work, { width, height }, fps)}[vcam]`)
     v = "vcam"
+  }
+  // The library's looks and effects, on the picture: under titles and captions.
+  const fx = (o.effects ?? []).filter(Boolean)
+  if (fx.length > 0) {
+    filters.push(`[${v}]${fx.join(",")}[vfx]`)
+    v = "vfx"
   }
   let next = inputs.length
   stills.forEach((s, i) => {

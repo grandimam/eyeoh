@@ -407,6 +407,22 @@ describe("checkpoints", () => {
   })
 })
 
+describe("the library", () => {
+  it("applies a look from the library, and adds one it hasn't got to the creator's library", async () => {
+    const { BUILT_IN_EFFECTS } = await import("../shared/library")
+    const { call, requests } = scripted([
+      { content: [tool("t1", "apply_effect", { effect: "Noir" }), tool("t2", "save_effect", { name: "VHS", kind: "look", description: "Old tape", css: "saturate(1.4) contrast(1.1) blur(0.5px)", ffmpeg: "eq=saturation=1.4:contrast=1.1,noise=alls=12:allf=t" })], stop: "tool_use" },
+      { content: [tool("t3", "apply_effect", { effect: "vhs" })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const saved: string[] = []
+    const r = await new Assistant(call, "m").ask("make it look like an old tape", ctx({ effects: BUILT_IN_EFFECTS }), hooks({ saveEffect: (d) => saved.push(d.slug) }).h)
+    expect(saved).toEqual(["vhs"])
+    expect(video(r).effects.map((e) => [e.slug, e.toMs])).toEqual([["vhs", null]]) // a look replaces the look
+    expect(JSON.stringify(requests[0]!.messages[0])).toContain("noir (Black and white with bite)")
+  })
+})
+
 describe("several recordings", () => {
   it("arranges a cut from ranges of two takes, and names each clip's recording", async () => {
     const take2: Source = { ...source, id: "s2", file: "/tmp/take 2.mov" }

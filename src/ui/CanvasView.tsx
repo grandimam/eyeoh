@@ -1,3 +1,4 @@
+import type { RecentProject } from "../shared/ipc"
 import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, GripHorizontal, Layers as LayersIcon, Moon, Sun } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode, type PointerEvent as ReactPointerEvent } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
@@ -11,6 +12,9 @@ import { HtmlFrame } from "./HtmlFrame"
 import { PagePicker } from "./PagePicker"
 import type { Theme } from "./theme"
 import { ProjectHome } from "./ProjectHome"
+import { ProjectsPage } from "./ProjectsPage"
+import { LibraryRail } from "./LibraryRail"
+import { strengthAt, type AppliedEffect } from "../shared/library"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./FilesDrawer"
 import { LAYERS_WIDTH } from "./LayersPanel"
@@ -21,6 +25,7 @@ import { stem, type Board } from "./types"
 
 interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
+  library: ComponentProps<typeof LibraryRail> | null // looks, effects and transitions, on the right
   onBoard: (id: string) => void // a board as a whole: selected, nothing in it picked
   layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null }
   theme: Theme
@@ -42,7 +47,7 @@ interface CanvasProps {
   onMoveBoard: (boardId: string, x: number, y: number) => Promise<void>
   onOpen?: () => void // open a project folder
   project: boolean // one is open
-  recent: Array<{ dir: string; name: string; displayDir: string }>
+  recent: RecentProject[]
   onNewProject?: () => void
   onOpenRecent?: (dir: string) => void
   onNewDesign?: (size: DesignSize) => void
@@ -100,7 +105,7 @@ const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -374,7 +379,7 @@ export function CanvasView({ chromeInset, onBoard, layers, theme, onTheme, playb
         }}
       >
         {!project ? (
-          <Welcome onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
+          <ProjectsPage onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
         ) : items.length === 0 ? (
           // The project's home while it has nothing on any page (App says);
           // an empty page of a project that does is just more canvas.
@@ -438,7 +443,10 @@ export function CanvasView({ chromeInset, onBoard, layers, theme, onTheme, playb
       </div>
       {/* Where the traffic lights are: it moves the window, and shows nothing. */}
       {chromeInset && <div data-traffic-lights className="drag absolute top-0 left-0 z-20 h-12 w-[80px]" />}
+      {project && library && <LibraryRail {...library} />}
+      {project && (
       <ToolRail top={chromeInset ? 52 : 6} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+      )}
     </section>
   )
 }
@@ -712,41 +720,6 @@ function clampRail(p: { x: number; y: number }, el: HTMLElement, parent: HTMLEle
   return { x: Math.round(Math.min(Math.max(p.x, 0), Math.max(0, parent.clientWidth - el.offsetWidth))), y: Math.round(Math.min(Math.max(p.y, 0), Math.max(0, parent.clientHeight - el.offsetHeight))) }
 }
 
-// Welcome: no project open. A project is a folder, as a repo is for Claude
-// Code: open one, make one, or pick up a recent one.
-function Welcome({ onOpen, onNewProject, recent, onOpenRecent }: { onOpen?: () => void; onNewProject?: () => void; recent: Array<{ dir: string; name: string; displayDir: string }>; onOpenRecent?: (dir: string) => void }) {
-  return (
-    <div data-welcome className="grid h-full place-items-center pb-24">
-      <div className="flex w-[380px] flex-col items-center gap-6">
-        <Mark size={44} />
-        <p className="text-center text-[12.5px] leading-[1.55] text-fg2">A project is a folder: your recordings, images, music and notes, organised however you like. eyeoh works inside it.</p>
-        <div className="flex gap-2">
-          {onOpen && (
-            <button type="button" onClick={onOpen} className="h-8 rounded-md bg-primary px-4 text-[12px] font-medium text-on-primary hover:brightness-110">
-              Open a folder
-            </button>
-          )}
-          {onNewProject && (
-            <button type="button" onClick={onNewProject} className="h-8 rounded-md border border-line px-4 text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-              New project
-            </button>
-          )}
-        </div>
-        {recent.length > 0 && onOpenRecent && (
-          <div className="flex w-full flex-col">
-            <div className="t-label px-2 pb-1">Recent</div>
-            {recent.slice(0, 6).map((r) => (
-              <button key={r.dir} type="button" data-recent={r.dir} onClick={() => onOpenRecent(r.dir)} className="flex h-8 items-center justify-between gap-3 rounded-md px-2 text-left hover:bg-raised">
-                <span className="truncate text-[12px] text-fg">{r.name}</span>
-                <span className="truncate text-[11px] text-fg3">{r.displayDir}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
 
 // Empty: a page with nothing on it yet: the same workspace, a clean area to
 // work in. A line says how to start, and nothing else.
@@ -847,6 +820,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool
           onPlayer={onPlayer}
           onPlaybackError={onPlaybackError}
           sources={used.length > 1 ? sources : undefined}
+          effects={cut?.effects}
           sound={cut ? { volume: cut.audio.volume, fade: cut.fade, ...(cut.audio.music && fileUrls[cut.audio.music.file] ? { music: { url: fileUrls[cut.audio.music.file]!, volume: cut.audio.music.volume } } : {}) } : undefined}
         />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
@@ -873,12 +847,16 @@ interface StageProps {
   onPlaybackError: () => void
   sound?: { volume: number; fade: { inMs: number; outMs: number }; music?: { url: string; volume: number } }
   sources?: Record<string, string> // each recording the cut plays, by source id
+  effects?: AppliedEffect[] // the library's looks and effects on it
 }
 
 // Stage plays a board's cut: two video elements of the same file, which the
 // player switches between at each cut, with the captions drawn over them.
-function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError, sound, sources }: StageProps) {
+function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError, sound, sources, effects }: StageProps) {
   const fadeEl = useRef<HTMLDivElement | null>(null)
+  const fxEls = useRef(new Map<string, HTMLDivElement>())
+  const effectsRef = useRef(effects ?? [])
+  effectsRef.current = effects ?? []
   const musicEl = useRef<HTMLAudioElement | null>(null)
   const soundRef = useRef(sound)
   soundRef.current = sound
@@ -947,6 +925,19 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
       const st = player.current?.state()
       const snd = soundRef.current
       if (st && snd) {
+        // The library's effects at this moment: their CSS on the picture,
+        // their overlays over it (a pulse's rising and falling).
+        const fx = effectsRef.current
+        const lensEl = lens.current
+        if (lensEl) {
+          const on = fx.filter((e) => e.css && strengthAt(e, st.boardMs, st.durationMs) > 0 && (e.shape !== "pulse" || strengthAt(e, st.boardMs, st.durationMs) > 0.5))
+          const css = on.map((e) => e.css).join(" ")
+          if (lensEl.style.filter !== css) lensEl.style.filter = css
+        }
+        for (const e of fx) {
+          const el = fxEls.current.get(e.id)
+          if (el) el.style.opacity = String(strengthAt(e, st.boardMs, st.durationMs))
+        }
         const f = fadeEl.current
         if (f) {
           const t = st.boardMs
@@ -1055,6 +1046,20 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
           <video ref={b} src={src} preload="auto" playsInline className={`absolute inset-0 size-full ${camera ? "object-fill" : "object-contain"}`} />
         </div>
       </div>
+      {(effects ?? [])
+        .filter((e) => e.overlay)
+        .map((e) => (
+          <div
+            key={e.id}
+            data-effect-overlay={e.slug}
+            ref={(el) => {
+              if (el) fxEls.current.set(e.id, el)
+              else fxEls.current.delete(e.id)
+            }}
+            className="pointer-events-none absolute inset-0"
+            style={{ background: e.overlay, opacity: 0 }}
+          />
+        ))}
       {output && layers.length > 0 && <LayerFrames layers={layers} output={output} player={player} />}
       {captions && <CaptionCanvas lines={captions} player={player} />}
       <div ref={fadeEl} data-fade className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: 0 }} />

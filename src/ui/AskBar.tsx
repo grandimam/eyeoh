@@ -1,6 +1,6 @@
 import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import type { AgentQuestion, PlanItem } from "../shared/ipc"
+import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
 import type { LogEntry } from "./types"
 
 // A chat: one conversation with the AI, as in Claude.
@@ -18,7 +18,7 @@ interface Props {
   onNewChat: () => void
   onRemoveChat: (id: string) => void
   project: { name: string; path: string; dir: string } | null // the folder it works in, as an identifier
-  recent: Array<{ dir: string; name: string; displayDir: string }> // to switch to
+  recent: RecentProject[] // to switch to
   onOpenRecent?: (dir: string) => void
   onOpenFolder?: () => void
   onNewProject?: () => void

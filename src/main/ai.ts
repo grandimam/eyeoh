@@ -15,6 +15,7 @@ import { z } from "zod"
 import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
+import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/library"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
 import type { PlanItem } from "../shared/ipc"
@@ -63,6 +64,7 @@ export interface BoardContext {
   notes?: string // EYEOH.md
   assets?: Asset[] // the files in the project folder
   brand?: Brand // from EYEOH.md's Brand section
+  effects?: EffectDef[] // the library: looks, effects and transitions
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
   element?: { path: string; html: string } | null // selected in a design
@@ -88,6 +90,7 @@ export interface AskHooks {
   saveRecipe?: (name: string, description: string, prompt: string) => string // its name, cleaned
   writeTextFile?: (file: string, text: string) => string // its path in the folder
   saveComponent?: (c: CustomComponent) => void // a component of the project's own, saved and known
+  saveEffect?: (d: EffectDef) => void // a look, effect or transition, into the creator's library (every project)
   // The chat's conversation, kept with the project, so it carries on after
   // eyeoh is reopened (as Claude Code resumes a session).
   loadChat?: () => SavedConversation | null
@@ -157,7 +160,7 @@ export class Assistant {
     const notes = ctx.notes?.trim()
     content.push({ type: "text", text: notes ? `The creator's notes (EYEOH.md), which come first:\n${notes}` : "There are no notes yet (EYEOH.md is empty): you don't know the channel or its audience. If that matters for this task, ask, or suggest /init." })
     const about = target ? describe(target, ctx.recording?.source ?? null) : "Nothing is selected on the canvas."
-    content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
+    content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
 
     const originals = new Map(boards.map((b) => [b.id, b]))
@@ -279,6 +282,8 @@ Video boards:
 - Versions in other shapes (make_version): a 9:16 version of a screen recording usually fills the frame around where the action is (focus as fractions of the recording, from the top left), or fits the whole recording with bars when everything on screen matters. Layers stay with the board they were made for.
 - Zoom on click: in screen recordings, when the speaker clicks, types or points at something ("click here", "this button"), zoom 1.8 to 2.5 times on it for 1.5 to 3 seconds. Find where it is with look_at; give the point as fractions of the recording's width and height, and times in the cut's time. Don't zoom more than every few seconds.
 
+Looks, effects and transitions come from the library: apply_effect, by name. When the creator wants one it hasn't got, make it with save_effect (it joins their library for every project), then apply it. Never fake one with layers.
+
 Components, before HTML:
 - The common pieces are built in, as components with fields: ${COMPONENTS.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}.
 - Use them: add_component to put one on a design (or over a video, as a layer), update_component to change its fields. Crops, brightness, flips and the like are fields of an image component, never CSS you write. Components use the brand (EYEOH.md's Brand section; set it with set_brand when the creator tells you their fonts, colours or logo).
@@ -332,6 +337,9 @@ const inputs = {
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
   add_component: z.object({ board: boardArg, kind: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().positive().optional(), height: z.number().positive().optional(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional() }),
   update_component: z.object({ board: boardArg, id: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])) }),
+  apply_effect: z.object({ board: boardArg, effect: z.string().min(1).max(60), from_ms: z.number().int().nonnegative().optional(), to_ms: z.number().int().nonnegative().optional() }),
+  remove_effect: z.object({ board: boardArg, effect: z.string().min(1).max(60) }),
+  save_effect: z.object({ name: z.string().min(1).max(60), kind: z.enum(["look", "effect", "transition"]), description: z.string().min(1).max(200), css: z.string().max(300), overlay: z.string().max(400).optional(), ffmpeg: z.string().min(1).max(800), shape: z.enum(["steady", "pulse"]).optional(), duration_ms: z.number().int().min(100).max(60_000).optional(), notes: z.string().max(1000).optional() }),
   save_component: z.object({ name: z.string().min(1).max(60), label: z.string().min(1).max(60), about: z.string().min(1).max(300), template: z.string().min(1).max(50_000), fields: z.array(z.object({ key: z.string().min(1).max(30), label: z.string().min(1).max(40), type: z.enum(["text", "longtext", "color", "image", "number", "choice"]), default: z.union([z.string(), z.number()]).optional(), choices: z.array(z.string()).optional() })).max(20), box: z.boolean().optional() }),
   save_recipe: z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), prompt: z.string().min(1).max(8000) }),
   write_text_file: z.object({ path: z.string().min(1).max(300), text: z.string().max(200_000) }),
@@ -385,6 +393,9 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
     input_schema: obj({ board: boardProp, kind: { type: "string", description: "a built-in kind, or one of the project's own" }, props: { type: "object", description: "the component's fields", additionalProperties: { type: ["string", "number"] } }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, at_ms: { type: "integer" }, duration_ms: { type: "integer" } }, ["kind"]),
   },
   update_component: { name: "update_component", description: "Change a component's fields by its id (on a design, or in a video's layer); fields left out stay as they are. It's re-rendered where it is.", input_schema: obj({ board: boardProp, id: { type: "string" }, props: { type: "object", additionalProperties: { type: ["string", "number"] } } }, ["id", "props"]) },
+  apply_effect: { name: "apply_effect", description: "Video: put a look, effect or transition from the library on a board. A look covers the whole video (or from_ms–to_ms of the cut); an effect starts at from_ms (the playhead if left out) for its length; a transition goes on the cut nearest from_ms. effect is its name in the library.", input_schema: obj({ board: boardProp, effect: { type: "string" }, from_ms: { type: "integer" }, to_ms: { type: "integer" } }, ["effect"]) },
+  remove_effect: { name: "remove_effect", description: "Video: take an effect off a board, by its id (fx1…) or its name.", input_schema: obj({ board: boardProp, effect: { type: "string" } }, ["effect"]) },
+  save_effect: { name: "save_effect", description: "Add a look, effect or transition to the creator's library, for every project, as a file: when they want one the library hasn't got (a VHS look, a glitch, a sepia flashback). css previews it (only blur, brightness, contrast, grayscale, hue-rotate, invert, saturate, sepia with numbers); overlay is an optional colour or gradient over the picture; ffmpeg exports it (filters that only change pixels: eq, colorbalance, colorchannelmixer, hue, curves, vignette, noise, gblur, boxblur, negate, hflip, vflip, unsharp, colortemperature, vibrance, lutyuv, lutrgb, chromashift, rgbashift, edgedetect, pixelize, drawbox, colorize, exposure, lenscorrection); a pulse rises to its middle and falls, and its ffmpeg can use {from}, {to}, {mid}, {half} (seconds) in eq expressions with eval=frame. Make preview and export look alike. Then apply it.", input_schema: obj({ name: { type: "string" }, kind: { type: "string", enum: ["look", "effect", "transition"] }, description: { type: "string" }, css: { type: "string" }, overlay: { type: "string" }, ffmpeg: { type: "string" }, shape: { type: "string", enum: ["steady", "pulse"] }, duration_ms: { type: "integer" }, notes: { type: "string" } }, ["name", "kind", "description", "css", "ffmpeg"]) },
   save_component: {
     name: "save_component",
     description: "Save something you made by hand (HTML no built-in component covers, which the creator will want again: a style of title, a recurring layout) as a component of this project, with fields, so it's reused with add_component instead of written again. template is the HTML inside the component, inline styles only, with {{key}} where each field's value goes and {{brand.heading}}, {{brand.body}}, {{brand.background}}, {{brand.text}}, {{brand.accent}} for the brand's. box: true for a piece in a box (else the whole frame).",
@@ -679,6 +690,32 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const html = updateComponent(layer.html, a.id, a.props as Props, st.brand, { width: b.output.width, height: b.output.height })
       return put({ ...b, layers: b.layers.map((l) => (l.id === layer.id ? { ...l, html } : l)) }, "changed a component")
     }
+    case "apply_effect": {
+      const a = parse(inputs.apply_effect, raw)
+      const board = needVideo(a.board)
+      const want = a.effect.toLowerCase()
+      const def = (st.ctx.effects ?? []).find((d) => d.slug === effectSlug(a.effect) || d.name.toLowerCase() === want)
+      if (!def) throw new Error(`there's no "${a.effect}" in the library (${(st.ctx.effects ?? []).map((d) => d.slug).join(", ")}); make it with save_effect`)
+      const range = a.from_ms !== undefined && a.to_ms !== undefined ? { fromMs: a.from_ms, toMs: a.to_ms } : undefined
+      const { effects, added } = placeEffect(board.effects, board.clips, def, a.from_ms ?? st.ctx.playheadMs ?? 0, range)
+      return put({ ...board, effects }, `${def.kind}: ${def.name.toLowerCase()}`, `${added.id} ${added.name} ${added.fromMs}–${added.toMs ?? "end"}.`)
+    }
+    case "remove_effect": {
+      const a = parse(inputs.remove_effect, raw)
+      const board = needVideo(a.board)
+      const want = a.effect.toLowerCase()
+      const gone = board.effects.filter((x) => x.id === a.effect || x.slug === effectSlug(a.effect) || x.name.toLowerCase() === want)
+      if (gone.length === 0) throw new Error(`"${board.name}" has no effect "${a.effect}"`)
+      return put({ ...board, effects: board.effects.filter((x) => !gone.includes(x)) }, `removed ${gone[0]!.name.toLowerCase()}`)
+    }
+    case "save_effect": {
+      const a = parse(inputs.save_effect, raw)
+      if (!st.hooks.saveEffect) throw new Error("effects can't be saved here")
+      const def = effectFrom(a.name, { name: a.name, kind: a.kind, description: a.description, css: a.css, overlay: a.overlay ?? "", ffmpeg: a.ffmpeg, shape: a.shape ?? "steady", ...(a.duration_ms ? { duration: a.duration_ms } : {}), notes: a.notes ?? "" }, "library")
+      st.hooks.saveEffect(def)
+      st.ctx.effects = [...(st.ctx.effects ?? []).filter((d) => d.slug !== def.slug), def]
+      return { action: `added ${def.name} to the library`, content: `Saved "${def.slug}" in the creator's library (every project): apply it with apply_effect.` }
+    }
     case "save_component": {
       const a = parse(inputs.save_component, raw)
       if (!st.hooks.saveComponent) throw new Error("components can't be saved here")
@@ -907,7 +944,15 @@ export function describeBoard(b: VideoBoard, s: Source | null, names: Record<str
   const layers = b.layers.length === 0 ? "No layers." : `Layers (ms of the cut): ${b.layers.map((l) => `${l.id} ${l.atMs}–${l.atMs + l.durationMs} "${textOf(l.html).slice(0, 60)}"`).join("; ")}.`
   const framing = `Framing: ${b.framing.mode}${b.framing.mode === "fill" ? `, focus (${b.framing.x.toFixed(2)}, ${b.framing.y.toFixed(2)})` : ""}.`
   const zooms = b.zooms.length === 0 ? "No zooms." : `Zooms (ms of the cut): ${b.zooms.map((z) => `${z.id} ${z.atMs}–${z.atMs + z.durationMs} at (${z.x.toFixed(2)}, ${z.y.toFixed(2)}) ×${z.scale}`).join("; ")}.`
-  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${framing} ${zooms} ${layers}`
+  const fx = (b.effects ?? []).length === 0 ? "" : ` Effects (ms of the cut): ${b.effects.map((e) => `${e.id} ${e.name} (${e.kind}) ${e.fromMs}–${e.toMs ?? "end"}`).join("; ")}.`
+  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}`
+}
+
+// describeLibrary lists the looks, effects and transitions there are.
+export function describeLibrary(effects: EffectDef[]): string {
+  if (effects.length === 0) return ""
+  const of = (k: string) => effects.filter((e) => e.kind === k).map((e) => `${e.slug} (${e.description || e.name})`).join("; ")
+  return `\nThe library (apply_effect, by name; save_effect adds one): looks: ${of("look") || "none"}. Effects: ${of("effect") || "none"}. Transitions: ${of("transition") || "none"}.`
 }
 
 export function describeDesign(b: DesignBoard): string {

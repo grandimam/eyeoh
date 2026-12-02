@@ -55,7 +55,9 @@ interface ImportResult {
 const CUT_WORDS = ["tasks", "on", "a"]
 
 export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): Promise<void> {
-  const timer = setTimeout(() => finish(["timed out after 180s"]), 180_000)
+  // With the real AI, its tasks take minutes.
+  const limit = process.env.EYEOH_SMOKE_AI ? 600 : 180
+  const timer = setTimeout(() => finish([`timed out after ${limit}s`]), limit * 1000)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-smoke-"))
   const problems: string[] = []
   const done: string[] = []
@@ -75,6 +77,10 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     win.setContentSize(1440, 900)
     const projects = path.join(dir, "projects")
     process.env.EYEOH_PROJECTS_DIR = projects
+    // The creator's library, with a look of their own in it.
+    process.env.EYEOH_LIBRARY_DIR = path.join(dir, "library")
+    fs.mkdirSync(process.env.EYEOH_LIBRARY_DIR, { recursive: true })
+    fs.writeFileSync(path.join(process.env.EYEOH_LIBRARY_DIR, "sunset.md"), "---\nname: Sunset\nkind: look\ndescription: Warm evening light\ncss: sepia(0.3) saturate(1.3) hue-rotate(-12deg)\nffmpeg: colortemperature=temperature=4500,eq=saturation=1.3\n---\nFor golden-hour talking heads.\n")
     const speaks = process.platform === "darwin" && (await ok("say", ["-v", "?"]))
     const transcribes = speaks && fs.existsSync(modelPath) && (await ok(binPath("whisper-cli", binDir), ["--help"]))
     const file = path.join(dir, "smoke test.mp4")
@@ -330,6 +336,15 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
           if (!/^Exported/.test(out)) problems.push(`exporting the two-takes board: ${out}`)
           else done.push(`a second take, read on its own; the agent arranged "${tk.made}" from both (${takes.clips.length} clips), and it exported: ${out}`)
         }
+        // The library: asked for a look it hasn't got, the agent makes it (a
+        // file in the creator's library) and puts it on the video.
+        const vhs = await page<string>(AI_LIBRARY_CHECK)
+        const vhsFile = path.join(process.env.EYEOH_LIBRARY_DIR!, "vhs.md")
+        const onBoard = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video" && b.name === "smoke test")?.effects ?? []
+        if (vhs !== "ok") problems.push(vhs)
+        else if (!fs.existsSync(vhsFile)) problems.push(`asked for a VHS look, the agent didn't add one to the library (it has: ${fs.readdirSync(process.env.EYEOH_LIBRARY_DIR!).join(", ")})`)
+        else if (!onBoard.some((e) => e.slug === "vhs")) problems.push(`the agent made the VHS look but the video has: ${JSON.stringify(onBoard.map((e) => e.slug))}`)
+        else done.push(`asked for a VHS look, the agent wrote it into the library (vhs.md) and put it on the video`)
         // /thumbnail: three options side by side; keep one, the others go,
         // and undo brings them back.
         const op = await page<{ options: number; keptLeft: number; back: number }>(AI_OPTIONS_CHECK)
@@ -344,8 +359,8 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         if (!/0:00/.test(text)) problems.push(`/package didn't write package.md with chapters: ${text.slice(0, 200)}`)
         else done.push(`/package wrote package.md (${text.split("\n").length} lines, chapters from 0:00)`)
         // Asked about a picked layer: pick a title, ask for it bigger.
-        const g = await page<{ before: number; after: number }>(AI_CHIP_CHECK)
-        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px)`)
+        const g = await page<{ before: number; after: number; said: string; toast: string; picked: string }>(AI_CHIP_CHECK)
+        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; eyeoh said "${g.said}"; last note "${g.toast}"`)
         else done.push(`picked a title and asked for it bigger: ${g.before}px → ${g.after}px`)
       }
     }
@@ -536,6 +551,29 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!pc.oldLog) problems.push("esc didn't fold the chat away")
       if (pc.chatsAfterDelete !== 1) problems.push(`the chat history lists ${pc.chatsAfterDelete} chats, not 1`)
       if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar stays one line when clicked into, and a chat from its history shows and folds")
+    }
+
+    // The library: the creator's own look in it; a look and a transition
+    // from it on the video, on the timeline, exported; one taken off.
+    if (problems.length === 0) {
+      const lib = await page<string>(LIBRARY_CHECK)
+      const fxNow = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video" && b.name === "smoke test")?.effects ?? []
+      if (lib !== "ok") problems.push(lib)
+      else if (!fxNow.some((e) => e.slug === "noir") || !fxNow.some((e) => e.slug === "dip-black")) problems.push(`the effects weren't saved on the board: ${JSON.stringify(fxNow.map((e) => e.slug))}`)
+      else {
+        const out = await page<string>(`document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(200); return await exportSelected("full");`)
+        const gone = await page<string>(`const x = document.querySelector("[data-applied-effect=noir] button[aria-label^=Remove]"); if (!x) return "no remove"; x.click(); await until(() => !document.querySelector("[data-applied-effect=noir]"), 3000, "removing the look didn't"); return "ok";`)
+        if (!/^Exported/.test(out)) problems.push(`exporting with the library's effects: ${out}`)
+        else if (gone !== "ok") problems.push(gone)
+        else {
+          if (process.env.EYEOH_SCREENSHOT) {
+            await page(`document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(200); document.querySelector("[data-library-kind=look]").click(); await sleep(600); return true;`)
+            fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-library.png"), (await win.webContents.capturePage()).toPNG())
+            await page(`key("Escape"); await sleep(100); return true;`)
+          }
+          done.push(`the library: the creator's own look showed (yours); noir and dip to black went on the video, showed on its timeline and exported (${out.replace(/^Exported /, "")}); the look came off`)
+        }
+      }
     }
 
     // Elements move freely: with nothing selected, a press on a design's text
@@ -738,6 +776,31 @@ const REWIND_CHECK = (which: "before" | "captions") => `
   if (!ok) { const t = await newToast(seen, /./, 2000, "").catch(() => null); return "nothing said" + (t ? ": " + t.textContent : ""); }
   await sleep(300);
   return said().at(-1).querySelector("p").textContent;
+`
+
+// The library rail: looks (the creator's own among them), then a transition.
+const LIBRARY_CHECK = `
+  key("Escape"); await sleep(80); key("Escape"); await sleep(80);
+  const sel = document.querySelector("[data-board] [aria-label='Select smoke test.mp4']");
+  if (!sel) return "no video board to put effects on";
+  sel.click(); await sleep(250);
+  const rail = document.querySelector("[role=toolbar][aria-label=Library]");
+  if (!rail) return "there's no library rail";
+  rail.querySelector("[data-library-kind=look]").click();
+  const panel = await until(() => document.querySelector("[data-library-panel=look]"), 2000, "the looks didn't open").catch(() => null);
+  if (!panel) return "the looks didn't open";
+  const mine = await until(() => panel.querySelector("[data-effect=sunset]"), 3000, "").catch(() => null);
+  if (!mine || !/yours/.test(mine.textContent)) return "the creator's own look isn't in the library (" + [...panel.querySelectorAll("[data-effect]")].map((e) => e.dataset.effect).join(", ") + ")";
+  const noir = panel.querySelector("[data-effect=noir]");
+  if (!noir || noir.disabled) return "the noir look is missing or off";
+  noir.click();
+  await until(() => document.querySelector("[data-applied-effect=noir]"), 4000, "the look didn't show on the timeline");
+  rail.querySelector("[data-library-kind=transition]").click();
+  const tp = await until(() => document.querySelector("[data-library-panel=transition] [data-effect=dip-black]"), 2000, "no dip to black");
+  tp.click();
+  await until(() => document.querySelector("[data-applied-effect=dip-black]"), 4000, "the transition didn't show on the timeline (" + ([...document.querySelectorAll("[data-toast] p")].pop()?.textContent ?? "") + ")");
+  key("Escape"); await sleep(100);
+  return "ok";
 `
 
 // A press on a design's text, with nothing selected, drags that text alone.
@@ -1386,6 +1449,21 @@ const AI_AGENT_CHECK = `
   return { question, options, captions };
 `
 
+// Ask for a look the library hasn't got.
+const AI_LIBRARY_CHECK = `
+  key("Escape"); key("Escape"); await sleep(150);
+  document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(200);
+  const box = document.querySelector("#ask");
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+  set.call(box, "Make a look called VHS for my library (washed-out colour, a little blur and grain, like an old tape) and put it on this video."); box.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(80);
+  document.querySelector("button[aria-label=Send]").click();
+  await until(() => document.querySelector("[data-working]"), 5000, "the AI didn't start");
+  await until(() => !document.querySelector("[data-run]"), 150000, "the AI didn't answer");
+  await sleep(400);
+  return "ok";
+`
+
 // A board from two takes: wait for the second to be read, then ask.
 const AI_TAKES_CHECK = `
   key("Escape"); key("Escape"); key("Escape"); await sleep(150);
@@ -1468,7 +1546,10 @@ const AI_CHIP_CHECK = `
   await until(() => document.querySelector("[data-working]"), 3000, "the AI didn't start");
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);
-  return { before, after: size() };
+  const lastEntry = [...document.querySelectorAll("[data-entry=eyeoh]")].pop();
+  const said = (lastEntry?.querySelector("p")?.textContent ?? "") + " / " + (lastEntry?.querySelector("[data-detail]")?.textContent ?? "");
+  const toast = [...document.querySelectorAll("[data-toast] p")].pop()?.textContent ?? "";
+  return { before, after: size(), said: said.slice(0, 200), toast: toast.slice(0, 160), picked: document.querySelector("[data-layer-path][aria-selected=true]")?.textContent ?? "none" };
 `
 
 const LAYER_CHECK = `

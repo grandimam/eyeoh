@@ -51,6 +51,48 @@ part deletes its component. The board as a whole is picked by its name
 above it, Esc, or the link in the inspector, which docks under the canvas
 with its sections side by side, as the timeline does for a video.
 
+## The library: looks, effects and transitions, added like skills
+
+Filters, effects and transitions shouldn't be rebuilt for each project, or
+need code to add. Each is one Markdown file, as Claude Code's skills are:
+frontmatter gives its name, kind (look, effect or transition), description,
+the CSS that previews it in the window, an optional overlay (a colour or
+gradient over the picture), the ffmpeg filter chain that exports it, and
+its shape (steady, or a pulse that rises to its middle and falls); the body
+says when to use it, for the agent. eyeoh ships a set (warm, cool, teal &
+orange, punchy, faded film, noir, vintage, vignette; blur, black & white,
+invert, film grain, glow, mirror; dip to black, dip to white, flash). The
+creator's own live in ~/.eyeoh/effects/, for every project (the folder
+button on the library rail opens it, with a README); a project can keep its
+own in .eyeoh/effects/. The agent sees the whole library each task, applies
+from it (apply_effect, remove_effect) and, asked for one it hasn't got,
+writes the file (save_effect) into the creator's library, then applies it.
+
+Only what's safe runs: CSS filter functions with numbers; overlays of
+colours and gradients; ffmpeg filters that only change pixels (no files,
+labels or commands). On a board, an effect is kept as it was applied (so
+the project exports the same anywhere) with its times in the cut: a look on
+the whole video (one replaces another), an effect from the playhead for its
+length, a transition centred on the nearest cut. The stage previews each
+frame as export renders it (the CSS on the picture, overlays rising and
+falling with a pulse); export runs the chains under titles and captions,
+each filter on only while it lasts, with {from}, {to}, {mid} and {half} put
+in for a pulse's expression.
+
+The library has its own rail on the right of the canvas (tools stay on the
+left, as CapCut keeps effects apart): Looks, Effects, Transitions, and the
+library folder. A tab opens cards that preview each on the selected
+video's picture at the playhead; a click puts it on. The timeline shows
+what's on as a lane, each removable.
+
+## The projects page
+
+With no project open there's no toolbar or ask bar (they'd mean nothing):
+the projects page shows the projects worked on before as cards, each with a
+picture (its first recording's first frame, or an export), what's in it and
+when it was last opened, with New project and Open a folder; with none yet,
+how eyeoh works, in three steps.
+
 ## The player and the timeline
 
 The selected video carries its own player bar, attached under it: the

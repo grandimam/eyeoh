@@ -30,6 +30,7 @@ asking you what's yours to decide.
 | Shows every tool call | Shows every action |
 | Asks before risky steps | Asks before costly ones, or taste between real choices |
 | Checkpoints, /rewind | Back to any step of a task |
+| Skills, added as files | The library: looks, effects and transitions, a file each, for every project |
 | Your editor | The canvas: where results appear and you touch them up |
 | Slash commands | Recipes: /init, /tidy, /thumbnail, /shorts, /package, and the project's own |
 
@@ -70,11 +71,13 @@ The creator stays the author.
 
 ## Next
 
-Built: the project folder (assets, EYEOH.md, /init), the agent (the whole
-project, plan, search, check its work, ask, remember), recipes (/thumbnail,
-/shorts, /package and the creator's own), options to compare, components the
-project saves for reuse, several takes into one cut, chats kept with the
-project, and checkpoints (back to any step of a task). Next:
+Built: the project folder, the agent (plan, search, check its work, ask,
+remember, checkpoints, chats kept), recipes, options, components, several
+takes in one cut, the timeline, and the library (looks, effects and
+transitions added like skills). Next, toward CapCut's range, the same way:
 
-1. **Background tasks**: let a long task run while the creator keeps working.
-2. **Trimming on the timeline**: drag a clip's edges, as the script cuts words.
+1. **More kinds in the library**: text animations, stickers, sound effects,
+   speed ramps, each a file.
+2. **True transitions**: crossfades and wipes that overlap two clips.
+3. **Strength and settings**: a slider per effect, from its file.
+4. **Background tasks**: a long task runs while the creator keeps working.

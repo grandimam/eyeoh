@@ -12,7 +12,7 @@ import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
-import { IPC, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
+import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -21,10 +21,11 @@ import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Expo
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Page, type Source } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { checkpointsOf, rewind, type TaskCheckpoints } from "./checkpoints"
+import { BUILT_IN_EFFECTS, effectFile, exportChain, placeEffect, type EffectDef } from "../shared/library"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording, type SavedConversation } from "./ai"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
-import { EYEOH_DIR, NOTES_TEMPLATE, notesEmpty, ProjectStore } from "./projects"
+import { EYEOH_DIR, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
 import { renderCaptionTrack, renderHtml } from "./render"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
@@ -316,17 +317,78 @@ function recentFile(): string {
   return path.join(app.getPath("userData"), "recent.json")
 }
 
-function recentProjects(): Array<{ dir: string; name: string; displayDir: string }> {
+// The creator's library: looks, effects and transitions for every project,
+// a file each, as skills are for Claude Code.
+function libraryDir(): string {
+  return process.env.EYEOH_LIBRARY_DIR || path.join(os.homedir(), ".eyeoh", "effects")
+}
+
+// allEffects is the library as eyeoh sees it: its own, then the creator's,
+// then the project's (a later one replaces an earlier of the same name).
+function allEffects(): EffectDef[] {
+  const bySlug = new Map<string, EffectDef>()
+  for (const d of [...BUILT_IN_EFFECTS, ...readEffectDir(libraryDir(), "library"), ...(projects?.dir ? projects.listEffects() : [])]) bySlug.set(d.slug, d)
+  return [...bySlug.values()]
+}
+
+const LIBRARY_README = `# Your eyeoh library
+
+Looks, effects and transitions for every project: one Markdown file each.
+Add a file here (or ask eyeoh: "make a VHS look") and it shows in the
+library panel, ready for any video. A project can keep its own in
+.eyeoh/effects/.
+
+    ---
+    name: Sunset
+    kind: look                 # look | effect | transition
+    description: Warm, orange evening light
+    css: sepia(0.3) saturate(1.3) hue-rotate(-12deg)
+    overlay: linear-gradient(rgba(255,120,0,.12), transparent)   # optional
+    ffmpeg: colortemperature=temperature=4500,eq=saturation=1.3
+    shape: steady              # steady | pulse (rises to the middle, falls)
+    duration: 2000             # ms, for effects and transitions
+    ---
+    When eyeoh should reach for it.
+
+css previews it in the window (blur, brightness, contrast, grayscale,
+hue-rotate, invert, saturate, sepia); overlay is a colour or gradient drawn
+over the picture; ffmpeg exports it (eq, colorbalance, curves, hue, vignette,
+noise, gblur, colortemperature and other filters that only change pixels).
+In ffmpeg, {from}, {to}, {mid} and {half} are its seconds in the cut, for a
+pulse's expression.
+`
+
+function recentProjects(): RecentProject[] {
   try {
-    const list = JSON.parse(fs.readFileSync(recentFile(), "utf8")) as Array<{ dir: string; name: string }>
-    return list.filter((p) => typeof p.dir === "string" && fs.existsSync(path.join(p.dir, EYEOH_DIR))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir) }))
+    const list = JSON.parse(fs.readFileSync(recentFile(), "utf8")) as Array<{ dir: string; name: string; openedAt?: number }>
+    return list.filter((p) => typeof p.dir === "string" && fs.existsSync(path.join(p.dir, EYEOH_DIR))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir), ...(typeof p.openedAt === "number" ? { openedAt: p.openedAt } : {}), ...aboutProject(p.dir) }))
   } catch {
     return []
   }
 }
 
+// aboutProject is what the projects page shows of one: what's in it, and a
+// picture of it (allowed to load, that file alone).
+function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings"> {
+  try {
+    const p = JSON.parse(fs.readFileSync(path.join(dir, EYEOH_DIR, "project.json"), "utf8")) as { boards?: Array<{ kind?: string }>; sources?: Array<{ id?: string }> }
+    const boards = p.boards ?? []
+    const frames = (p.sources ?? []).map((s) => path.join(dir, EYEOH_DIR, "index", String(s.id), "frames", "shot-001.jpg"))
+    let cover = frames.find((f) => fs.existsSync(f))
+    if (!cover) {
+      const exports = path.join(dir, "exports")
+      const pic = fs.existsSync(exports) ? fs.readdirSync(exports).find((f) => /\.(png|jpe?g)$/i.test(f)) : undefined
+      if (pic) cover = path.join(exports, pic)
+    }
+    if (cover) access.allowFile(cover)
+    return { videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: (p.sources ?? []).length, ...(cover ? { cover: mediaURL(cover) } : {}) }
+  } catch {
+    return {}
+  }
+}
+
 function rememberRecent(dir: string, name: string) {
-  const list = [{ dir, name }, ...recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name: n }) => ({ dir: d, name: n }))].slice(0, 12)
+  const list = [{ dir, name, openedAt: Date.now() }, ...recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name: n, openedAt }) => ({ dir: d, name: n, ...(openedAt ? { openedAt } : {}) }))].slice(0, 12)
   fs.mkdirSync(path.dirname(recentFile()), { recursive: true })
   fs.writeFileSync(recentFile(), JSON.stringify(list, null, 2))
 }
@@ -697,7 +759,7 @@ function start() {
       progress(0.02)
       r = await worker!.call(
         "export",
-        { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, camera: { framing: board.framing, zooms: board.zooms }, fade: board.fade, ...(musicFile ? { musicFile } : {}), encode, ...(overlay ? { overlay } : {}) },
+        { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, camera: { framing: board.framing, zooms: board.zooms }, fade: board.fade, effects: board.effects.map((fx) => exportChain(fx, total)), ...(musicFile ? { musicFile } : {}), encode, ...(overlay ? { overlay } : {}) },
         ({ overall }) => progress(0.02 + overall * 0.98),
       )
     } finally {
@@ -842,6 +904,43 @@ function start() {
   })
 
   // Keep one of a task's options: the others go, as one step.
+  // The library: looks, effects and transitions, from eyeoh, the creator's
+  // library folder and the project.
+  ipcMain.handle(IPC.effects, (e): EffectDef[] => {
+    checkSender(e)
+    return allEffects()
+  })
+
+  ipcMain.handle(IPC.applyEffect, (e, boardId: unknown, slug: unknown, atMs: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || typeof slug !== "string" || !projects?.project) throw new Error("this needs a video and an effect")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    const board = projects.board(boardId)
+    if (board.kind !== "video") throw new Error("effects go on a video")
+    const def = allEffects().find((d) => d.slug === slug)
+    if (!def) throw new Error(`there's no effect "${slug}" in the library`)
+    const { effects } = placeEffect(board.effects, board.clips, def, typeof atMs === "number" ? atMs : 0)
+    return projects.apply([{ id: board.id, after: { ...board, effects } }], `${def.kind === "look" ? "look" : def.kind}: ${def.name.toLowerCase()}`)
+  })
+
+  ipcMain.handle(IPC.removeEffect, (e, boardId: unknown, id: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || typeof id !== "string" || !projects?.project) throw new Error("this needs a video and an effect")
+    const board = projects.board(boardId)
+    if (board.kind !== "video") throw new Error("effects go on a video")
+    const gone = board.effects.find((x) => x.id === id)
+    return projects.apply([{ id: board.id, after: { ...board, effects: board.effects.filter((x) => x.id !== id) } }], `remove ${gone?.name.toLowerCase() ?? "an effect"}`)
+  })
+
+  ipcMain.handle(IPC.showLibrary, async (e) => {
+    checkSender(e)
+    const dir = libraryDir()
+    fs.mkdirSync(dir, { recursive: true })
+    const readme = path.join(dir, "README.md")
+    if (!fs.existsSync(readme)) fs.writeFileSync(readme, LIBRARY_README)
+    await shell.openPath(dir)
+  })
+
   ipcMain.handle(IPC.keepOption, (e, keep: unknown, drop: unknown): EditResult => {
     checkSender(e)
     if (typeof keep !== "string" || !Array.isArray(drop) || !projects) throw new Error("this needs the option to keep")
@@ -909,6 +1008,7 @@ function start() {
           notes: projects.readNotes(),
           assets: projects.listFiles(),
           brand: brandOf(projects.readNotes()),
+          effects: allEffects(),
           selection,
           playheadMs,
           element,
@@ -937,6 +1037,10 @@ function start() {
             registerComponents(projects!.listComponents())
           },
           writeTextFile: (file, text) => projects!.writeTextFile(file, text),
+          saveEffect: (d) => {
+            fs.mkdirSync(libraryDir(), { recursive: true })
+            fs.writeFileSync(path.join(libraryDir(), `${d.slug}.md`), effectFile(d))
+          },
           loadChat: () => projects!.readChat(chat) as SavedConversation | null,
           saveChat: (c) => projects!.writeChat(chat, c),
           askCreator: (question, options) =>

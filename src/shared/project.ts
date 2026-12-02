@@ -117,6 +117,21 @@ export type At = z.infer<typeof At>
 
 // A video board: one cut of the project, like the 16:9 launch cut or a 9:16
 // teaser.
+// An effect from the library on a video board, as it was applied (see
+// library.ts), and when, in the cut's time (toMs null: to the end).
+export const AppliedEffect = z.object({
+  id: z.string().min(1).max(40),
+  slug: z.string().min(1).max(40),
+  name: z.string().max(60),
+  kind: z.enum(["look", "effect", "transition"]),
+  css: z.string().max(400),
+  overlay: z.string().max(400),
+  ffmpeg: z.string().max(1000),
+  shape: z.enum(["steady", "pulse"]),
+  fromMs: ms,
+  toMs: ms.nullable(),
+})
+
 export const VideoBoard = z
   .object({
     id: z.string().min(1),
@@ -129,6 +144,7 @@ export const VideoBoard = z
     audio: Audio,
     framing: Framing.default({ mode: "fill", x: 0.5, y: 0.5 }),
     zooms: z.array(Zoom).default([]),
+    effects: z.array(AppliedEffect).max(200).default([]),
     // From and to black, picture and sound, at the start and the end.
     fade: z.object({ inMs: z.number().int().min(0).max(10_000), outMs: z.number().int().min(0).max(10_000) }).default({ inMs: 0, outMs: 0 }),
     page: z.string().optional(),
@@ -234,6 +250,7 @@ export function videoBoardFor(id: string, name: string, s: Source): VideoBoard {
     audio: { denoise: false, loudnessLufs: null, crossfadeMs: 20, volume: 100, music: null },
     framing: { mode: "fill", x: 0.5, y: 0.5 },
     zooms: [],
+    effects: [],
     fade: { inMs: 0, outMs: 0 },
   }
 }
