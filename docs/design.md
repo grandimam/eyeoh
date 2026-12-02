@@ -42,9 +42,9 @@ puts one on the canvas), its other files, or how to add some.
 
 ## The player and the timeline
 
-The selected video carries its own controls, as a player's: the shots
-either side, play, the time, captions and sound, on a dark glass bar along
-its bottom that fades while it plays and comes back on hover. The dock is
+The selected video carries its own player bar, attached under it: the
+shots either side, play, the time and a progress line to click or drag,
+captions and sound. The dock is
 the cut's timeline, full width: a ruler, the video track (each clip, with
 its shots' frames, the recording named when a cut plays several, fades
 shaded), the audio track (the waveform of what plays, at the board's

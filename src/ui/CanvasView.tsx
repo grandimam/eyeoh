@@ -529,10 +529,10 @@ function ToolRail({ onNewDesign, onNewVersion, onInsert, kinds, video, tool, onT
               <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
             {menu && (
-              <div role="menu" aria-label="New board" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[190px] flex-col rounded-lg border border-line bg-panel p-1">
+              <div role="menu" aria-label="New board" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[230px] flex-col rounded-lg border border-line bg-panel p-1">
                 {video && onNewVersion && (
                   <>
-                    <div className="t-label truncate px-2.5 pt-2 pb-1">Versions of {video.name}</div>
+                    <div className="t-label truncate px-2.5 pt-2 pb-1" title="A copy of the video in another shape, as a new board beside it">“{video.name}” in another shape</div>
                     {(Object.keys(ASPECTS) as Aspect[])
                       .filter((a) => Math.abs(ASPECTS[a].width / ASPECTS[a].height - video.width / video.height) > 0.01)
                       .map((a) => (
@@ -547,7 +547,7 @@ function ToolRail({ onNewDesign, onNewVersion, onInsert, kinds, video, tool, onT
                           }}
                           className="flex h-7 items-center justify-between rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised"
                         >
-                          {a === "9:16" ? "Vertical" : a === "1:1" ? "Square" : a === "4:5" ? "Portrait" : "Wide"}
+                          {a === "9:16" ? "Vertical, for Shorts" : a === "1:1" ? "Square, for feeds" : a === "4:5" ? "Portrait, for Instagram" : "Wide, for YouTube"}
                           <span className="text-[11px] text-fg3">{a}</span>
                         </button>
                       ))}

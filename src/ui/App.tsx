@@ -1016,7 +1016,7 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
-            playback={sel?.cut ? { clock, onToggle: toggle, onSeekSource: seekSource, onCaptions: (on) => void setCaptions(on), onSound: (change) => void changeSound(change), audioFiles: files.filter((f) => f.kind === "audio").map((f) => f.path) } : null}
+            playback={sel?.cut ? { clock, onToggle: toggle, onSeek: seek, onSeekSource: seekSource, onCaptions: (on) => void setCaptions(on), onSound: (change) => void changeSound(change), audioFiles: files.filter((f) => f.kind === "audio").map((f) => f.path) } : null}
             home={
               project?.dir
                 ? {

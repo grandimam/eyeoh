@@ -13,7 +13,7 @@ interface Props {
   cut: VideoBoard
   audioFiles: string[] // the folder's audio files, for music
   onChange: (change: SoundChange) => void
-  onVideo?: boolean // in the controls drawn over a video
+  onVideo?: boolean // in the player bar under a video
 }
 
 const FADES = [0, 500, 1000, 2000, 3000]
@@ -46,7 +46,7 @@ export function SoundButton({ cut, audioFiles, onChange, onVideo }: Props) {
   const field = "h-6 w-full min-w-0 rounded-[5px] bg-raised px-1.5 text-[11.5px] text-fg outline-none"
   return (
     <div ref={root} className="relative">
-      <button type="button" aria-label="Sound" aria-expanded={open} title="Volume, music and fades" onClick={() => setOpen((o) => !o)} className={onVideo ? `grid size-7 place-items-center rounded-md ${on || open ? "bg-white/15 text-sulfur" : "text-white/80 hover:bg-white/10 hover:text-white"}` : `grid size-[30px] place-items-center rounded-md ${on || open ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:text-fg"}`}>
+      <button type="button" aria-label="Sound" aria-expanded={open} title="Volume, music and fades" onClick={() => setOpen((o) => !o)} className={onVideo ? `grid size-7 place-items-center rounded-md ${on || open ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg"}` : `grid size-[30px] place-items-center rounded-md ${on || open ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:text-fg"}`}>
         <Volume2 size={onVideo ? 14 : 16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && (
