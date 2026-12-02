@@ -21,6 +21,8 @@ import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
 import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
 import { DEFAULT_BRAND, type Brand } from "../shared/components"
+import type { Edit } from "../shared/edit"
+import type { SoundChange } from "./SoundPanel"
 import { BUILT_IN_RECIPES, expandRecipe, type Recipe } from "../shared/recipes"
 import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
 import { placeholderFor, type SelectionKind } from "./suggestions"
@@ -432,6 +434,22 @@ export function App() {
       }
     },
     [bridge, optionGroups, designs, applied, note],
+  )
+
+  // changeSound sets the selected video's volume, music or fades: one step.
+  const changeSound = useCallback(
+    async (change: SoundChange) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        const edits: Edit[] = []
+        if (change.volume !== undefined || change.music !== undefined) edits.push({ kind: "audio", ...(change.volume !== undefined ? { volume: change.volume } : {}), ...(change.music !== undefined ? { music: change.music } : {}) })
+        if (change.fadeIn !== undefined || change.fadeOut !== undefined) edits.push({ kind: "fade", ...(change.fadeIn !== undefined ? { inMs: change.fadeIn } : {}), ...(change.fadeOut !== undefined ? { outMs: change.fadeOut } : {}) })
+        if (edits.length) applied(await bridge.editMany(sel.cut.id, edits, change.music !== undefined ? (change.music ? `music: ${change.music.file}` : "no music") : change.volume !== undefined ? `volume ${change.volume}%` : "fades"))
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't change the sound.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
   )
 
   // The Text and Shape tools work inside a design: picking one with a design
@@ -1003,6 +1021,7 @@ export function App() {
                 .flatMap((g) => g.map((id, i) => [id, { index: i + 1, total: g.length }] as const)),
             )}
             onKeep={(id) => void keepOption(id)}
+            fileUrls={Object.fromEntries(files.filter((f) => f.url).map((f) => [f.path, f.url!]))}
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
           />
@@ -1066,6 +1085,8 @@ export function App() {
             onSelect={setSelection}
             onEdit={(kind) => void editWords(kind)}
             onCaptions={(on) => void setCaptions(on)}
+            audioFiles={files.filter((f) => f.kind === "audio").map((f) => f.path)}
+            onSound={(change) => void changeSound(change)}
             onFraming={(mode) => void setFraming(mode)}
             onRemoveZoom={(id) => void removeZoom(id)}
             onToggle={toggle}

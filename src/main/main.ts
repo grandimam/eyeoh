@@ -305,7 +305,7 @@ function rememberRecent(dir: string, name: string) {
 
 // assetEntry is an asset as the panel shows it: an image with its URL.
 function assetEntry(a: { path: string; kind: AssetEntry["kind"]; bytes: number }): AssetEntry {
-  return a.kind === "image" ? { ...a, url: mediaURL(projects!.filePath(a.path)) } : a
+  return a.kind === "image" || a.kind === "audio" ? { ...a, url: mediaURL(projects!.filePath(a.path)) } : a
 }
 
 function projectInfo(): ProjectInfo {
@@ -659,10 +659,12 @@ function start() {
           .sort((a, b) => a.startMs - b.startMs)
         if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch)
       }
+      // The music: a file in the folder (gone, and export says so).
+      const musicFile = board.audio.music ? projects!.filePath(board.audio.music.file) : undefined
       progress(0.02)
       r = await worker!.call(
         "export",
-        { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, camera: { framing: board.framing, zooms: board.zooms }, encode, ...(overlay ? { overlay } : {}) },
+        { sources, clips: board.clips, output: board.output, audio: board.audio, dest, stills, camera: { framing: board.framing, zooms: board.zooms }, fade: board.fade, ...(musicFile ? { musicFile } : {}), encode, ...(overlay ? { overlay } : {}) },
         ({ overall }) => progress(0.02 + overall * 0.98),
       )
     } finally {

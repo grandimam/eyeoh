@@ -425,6 +425,20 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else done.push("inserted a thumbnail component, changed its headline in the inspector, saw it named in the layers")
     }
 
+    // Sound: music from the folder and a fade, from the Sound panel, saved
+    // (and undone, so what follows is as it was).
+    if (problems.length === 0) {
+      await run(binPath("ffmpeg", binDir), ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=2", "-c:a", "aac", path.join(dir, "music.m4a")])
+      const sd = await page<{ panel: boolean }>(SOUND_CHECK)
+      const afterSound = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
+      const undone = await page<boolean>(`key("z", { metaKey: true }); await sleep(300); key("z", { metaKey: true }); await sleep(300); return true;`)
+      const restored = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
+      if (!sd.panel) problems.push("the Sound panel didn't open")
+      else if (afterSound?.audio.music?.file !== "music.m4a" || afterSound.fade.inMs !== 1000) problems.push(`picking music and a fade saved ${JSON.stringify(afterSound?.audio.music)} and ${JSON.stringify(afterSound?.fade)}`)
+      else if (!undone || restored?.audio.music || restored?.fade.inMs) problems.push("undo didn't take the music and the fade back")
+      else done.push("put music.m4a under the video and faded it in from the Sound panel, and undid both")
+    }
+
     // Recipes: / lists them, Tab completes one, and a project's own recipe
     // file is one of them.
     if (problems.length === 0) {
@@ -1243,6 +1257,24 @@ const AI_CHIP_CHECK = `
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);
   return { before, after: size() };
+`
+
+const SOUND_CHECK = `
+  key("Escape"); key("Escape"); key("Escape"); await sleep(150);
+  board().querySelector("[aria-label^=Select]").click(); await sleep(300);
+  document.querySelector("button[aria-label=Sound]").click();
+  const panel = !!(await until(() => document.querySelector("[data-sound]"), 2000, "").catch(() => null));
+  const choose = async (label, value) => {
+    const sel = await until(() => document.querySelector("[data-sound] select[aria-label='" + label + "']"), 3000, "no " + label + " control");
+    await until(() => [...sel.options].some((o) => o.value === value), 5000, label + " doesn't offer " + value);
+    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+    set.call(sel, value); sel.dispatchEvent(new Event("change", { bubbles: true }));
+    await sleep(400);
+  };
+  await choose("Music", "music.m4a");
+  await choose("Fade in", "1000");
+  key("Escape"); await sleep(100);
+  return { panel };
 `
 
 const RECIPES_CHECK = `

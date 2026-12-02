@@ -65,10 +65,19 @@ describe("keepOnly, captions and audio", () => {
     expect(on.captions).toEqual({ enabled: true, style: "current-word" })
     expect(applyEdit(on, { kind: "captions", enabled: true }, () => 10_000)).toBe(on)
     const loud = applyEdit(whole, { kind: "audio", loudnessLufs: -14 }, () => 10_000)
-    expect(loud.audio).toEqual({ denoise: false, loudnessLufs: -14, crossfadeMs: 20 })
-    expect(applyEdit(loud, { kind: "audio", denoise: true }, () => 10_000).audio).toEqual({ denoise: true, loudnessLufs: -14, crossfadeMs: 20 })
+    expect(loud.audio).toEqual({ denoise: false, loudnessLufs: -14, crossfadeMs: 20, volume: 100, music: null })
+    expect(applyEdit(loud, { kind: "audio", denoise: true }, () => 10_000).audio).toEqual({ denoise: true, loudnessLufs: -14, crossfadeMs: 20, volume: 100, music: null })
     expect(applyEdit(loud, { kind: "audio", loudnessLufs: -14 }, () => 10_000)).toBe(loud)
     expect(Edit.safeParse({ kind: "audio", loudnessLufs: 3 }).success).toBe(false)
+  })
+
+  it("sets the volume, the music and the fades", () => {
+    const music = { file: "music/bed.mp3", volume: 20, duck: true }
+    const b = applyEdit(applyEdit(whole, { kind: "audio", volume: 140, music }, () => 10_000), { kind: "fade", inMs: 500, outMs: 1500 }, () => 10_000)
+    expect(b.audio).toMatchObject({ volume: 140, music })
+    expect(b.fade).toEqual({ inMs: 500, outMs: 1500 })
+    expect(applyEdit(b, { kind: "fade", inMs: 500 }, () => 10_000)).toBe(b)
+    expect(applyEdit(b, { kind: "audio", music: null }, () => 10_000).audio.music).toBeNull()
   })
 })
 

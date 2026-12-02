@@ -262,7 +262,8 @@ const inputs = {
   restore_words: z.object({ board: boardArg, spans: z.array(span).min(1) }),
   keep_only: z.object({ board: boardArg, ranges: z.array(range).min(1) }),
   set_captions: z.object({ board: boardArg, on: z.boolean() }),
-  set_audio: z.object({ board: boardArg, denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional() }),
+  set_audio: z.object({ board: boardArg, denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional(), volume: z.number().min(0).max(400).optional(), music: z.object({ file: z.string().min(1), volume: z.number().min(0).max(200).optional(), duck: z.boolean().optional() }).nullable().optional() }),
+  set_fades: z.object({ board: boardArg, in_ms: z.number().int().min(0).max(10_000).optional(), out_ms: z.number().int().min(0).max(10_000).optional() }),
   look_at: z.object({ recording: recordingArg, at_ms: z.number().int().nonnegative() }),
   grab_frame: z.object({ recording: recordingArg, at_ms: z.number().int().nonnegative() }),
   add_layer: z.object({ board: boardArg, at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().positive(), html: markup, css: markup }),
@@ -306,7 +307,12 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
   keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ board: boardProp, ranges: rangesSchema }, ["ranges"]) },
   set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit.", input_schema: obj({ board: boardProp, on: { type: "boolean" } }, ["on"]) },
-  set_audio: { name: "set_audio", description: "Video: change what export does to the sound: denoise removes steady background noise; loudness_lufs evens out the level to a target (-14 for social video, -16 for podcasts, null to leave it as recorded). Fields left out stay as they are.", input_schema: obj({ board: boardProp, denoise: { type: "boolean" }, loudness_lufs: { type: ["number", "null"] } }) },
+  set_audio: {
+    name: "set_audio",
+    description: "Video: change the sound: denoise removes steady background noise; loudness_lufs evens out the level (-14 for YouTube, null to leave it); volume is the recording's level in per cent; music lays a track from the project folder under it, looped to the cut's length, at its volume in per cent (about 15 to 30 under speech), ducked (dipping while someone speaks) unless duck is false; music null takes it away. Fields left out stay as they are.",
+    input_schema: obj({ board: boardProp, denoise: { type: "boolean" }, loudness_lufs: { type: ["number", "null"] }, volume: { type: "number" }, music: { type: ["object", "null"], properties: { file: { type: "string", description: "an audio file in the project folder" }, volume: { type: "number" }, duck: { type: "boolean" } }, required: ["file"] } }),
+  },
+  set_fades: { name: "set_fades", description: "Video: fade in from black at the start and out to black at the end, picture and sound together, in milliseconds (0: none). Fields left out stay as they are.", input_schema: obj({ board: boardProp, in_ms: { type: "integer" }, out_ms: { type: "integer" } }) },
   look_at: { name: "look_at", description: "See one frame of the recording, at a time in milliseconds of the recording.", input_schema: obj({ recording: recordingProp, at_ms: { type: "integer" } }, ["at_ms"]) },
   grab_frame: { name: "grab_frame", description: "Save a full-size frame of the recording, at a time in milliseconds of the recording, to use in a layer or a design. Returns its URL, for an <img src> or a CSS url(), and shows it to you.", input_schema: obj({ recording: recordingProp, at_ms: { type: "integer" } }, ["at_ms"]) },
   add_layer: { name: "add_layer", description: "Video: draw HTML and CSS over the video for a while, such as a title card or an end card. at_ms and duration_ms are in the cut's time. The layer covers the whole output frame with a transparent background.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, html, css }, ["at_ms", "duration_ms", "html", "css"]) },
@@ -459,7 +465,20 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     }
     case "set_audio": {
       const a = parse(inputs.set_audio, raw)
-      return put(edit(needVideo(a.board), { kind: "audio", ...(a.denoise !== undefined ? { denoise: a.denoise } : {}), ...(a.loudness_lufs !== undefined ? { loudnessLufs: a.loudness_lufs } : {}) }, null), "changed the sound")
+      const board = needVideo(a.board)
+      let music: { file: string; volume: number; duck: boolean } | null | undefined = undefined
+      if (a.music === null) music = null
+      else if (a.music) {
+        const file = a.music.file.replace(/^@/, "").replace(/^"|"$/g, "")
+        const audio = (st.ctx.assets ?? []).filter((f) => f.kind === "audio")
+        if (!audio.some((f) => f.path === file)) throw new Error(`there's no audio file "${file}" in the project folder${audio.length ? `; there's ${audio.map((f) => f.path).join(", ")}` : "; ask the creator to add one"}`)
+        music = { file, volume: a.music.volume ?? board.audio.music?.volume ?? 25, duck: a.music.duck ?? true }
+      }
+      return put(edit(board, { kind: "audio", ...(a.denoise !== undefined ? { denoise: a.denoise } : {}), ...(a.loudness_lufs !== undefined ? { loudnessLufs: a.loudness_lufs } : {}), ...(a.volume !== undefined ? { volume: a.volume } : {}), ...(music !== undefined ? { music } : {}) }, null), music ? `put ${music.file} under it` : "changed the sound")
+    }
+    case "set_fades": {
+      const a = parse(inputs.set_fades, raw)
+      return put(edit(needVideo(a.board), { kind: "fade", ...(a.in_ms !== undefined ? { inMs: a.in_ms } : {}), ...(a.out_ms !== undefined ? { outMs: a.out_ms } : {}) }, null), "set the fades")
     }
     case "add_layer": {
       const a = parse(inputs.add_layer, raw)
@@ -798,7 +817,7 @@ export function describe(b: Board, s: Source | null): string {
 
 export function describeBoard(b: VideoBoard, s: Source | null): string {
   const clips = b.clips.map((c) => `${c.inMs}–${c.outMs}`).join(", ")
-  const audio = `denoise ${b.audio.denoise ? "on" : "off"}, loudness ${b.audio.loudnessLufs === null ? "as recorded" : `${b.audio.loudnessLufs} LUFS`}`
+  const audio = `denoise ${b.audio.denoise ? "on" : "off"}, loudness ${b.audio.loudnessLufs === null ? "as recorded" : `${b.audio.loudnessLufs} LUFS`}, volume ${b.audio.volume}%${b.audio.music ? `, music ${b.audio.music.file} at ${b.audio.music.volume}%${b.audio.music.duck ? ", ducked" : ""}` : ", no music"}${b.fade.inMs || b.fade.outMs ? `; fades ${b.fade.inMs} ms in, ${b.fade.outMs} ms out` : ""}`
   const of = s ? ` of the ${secs(s.durationMs)} recording` : ""
   const layers = b.layers.length === 0 ? "No layers." : `Layers (ms of the cut): ${b.layers.map((l) => `${l.id} ${l.atMs}–${l.atMs + l.durationMs} "${textOf(l.html).slice(0, 60)}"`).join("; ")}.`
   const framing = `Framing: ${b.framing.mode}${b.framing.mode === "fill" ? `, focus (${b.framing.x.toFixed(2)}, ${b.framing.y.toFixed(2)})` : ""}.`

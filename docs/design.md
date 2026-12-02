@@ -26,6 +26,19 @@ them up. See [brief.md](brief.md) for who it's for and why.
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
+## Sound and fades
+
+Built in, like cuts and captions, so the AI sets them rather than building
+them: the recording's volume (per cent; export can go louder than the
+preview), music from the project folder under it (looped to the cut's
+length, at its own level, ducked so it dips while someone speaks, by a
+sidechain compressor), and fades from and to black at the start and the
+end, picture and sound together, over titles and captions too. Export
+mixes the voice (cleaned, at its volume) with the music, fades the mix and
+then evens its loudness. The preview plays the music in step with the cut
+and draws the fades (its ducking is export's). The Sound button in a
+video's dock sets them; the AI uses set_audio and set_fades.
+
 ## Components
 
 The common pieces are built in (`src/shared/components.ts`), so neither the

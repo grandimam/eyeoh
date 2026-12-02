@@ -51,6 +51,7 @@ interface CanvasProps {
   brand: Brand // for components
   onInsert?: (kind: string) => void // a component into the selected design
   options: Record<string, { index: number; total: number }> // designs that are one of a task's options
+  fileUrls: Record<string, string> // the folder's files, by path
   onKeep: (id: string) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPlaybackError: (id: string) => void
@@ -87,7 +88,7 @@ const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, options, onKeep, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, options, onKeep, fileUrls, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -378,6 +379,7 @@ export function CanvasView({ boards, designs, pages, page, onPage, onPageAction,
                       key={it.id}
                       board={b}
                       box={box}
+                      fileUrls={fileUrls}
                       selected={b.id === selected}
                       tool={tool}
                       onSelect={() => onSelect(b.id)}
@@ -662,6 +664,7 @@ type Box = { left: number; top: number; width: number; height: number }
 interface BoardProps {
   board: Board
   box: Box
+  fileUrls: Record<string, string> // the folder's files, by path, for music
   selected: boolean
   tool: Tool
   onSelect: () => void
@@ -671,7 +674,7 @@ interface BoardProps {
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, box, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
+function VideoBoard({ board, box, fileUrls, selected, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
@@ -726,6 +729,7 @@ function VideoBoard({ board, box, selected, tool, onSelect, onReframe, onZoomAt,
           onZoomAt={onZoomAt}
           onPlayer={onPlayer}
           onPlaybackError={onPlaybackError}
+          sound={cut ? { volume: cut.audio.volume, fade: cut.fade, ...(cut.audio.music && fileUrls[cut.audio.music.file] ? { music: { url: fileUrls[cut.audio.music.file]!, volume: cut.audio.music.volume } } : {}) } : undefined}
         />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left text-[11px] text-lava">{board.error}</span>}
@@ -748,11 +752,16 @@ interface StageProps {
   onZoomAt: (x: number, y: number) => void
   onPlayer: (p: CutPlayer | null) => void
   onPlaybackError: () => void
+  sound?: { volume: number; fade: { inMs: number; outMs: number }; music?: { url: string; volume: number } }
 }
 
 // Stage plays a board's cut: two video elements of the same file, which the
 // player switches between at each cut, with the captions drawn over them.
-function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError }: StageProps) {
+function Stage({ src, clips, captions, layers, output, camera, interaction, onReframe, onZoomAt, onPlayer, onPlaybackError, sound }: StageProps) {
+  const fadeEl = useRef<HTMLDivElement | null>(null)
+  const musicEl = useRef<HTMLAudioElement | null>(null)
+  const soundRef = useRef(sound)
+  soundRef.current = sound
   const a = useRef<HTMLVideoElement | null>(null)
   const b = useRef<HTMLVideoElement | null>(null)
   const player = useRef<CutPlayer | null>(null)
@@ -808,6 +817,49 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [])
+
+  // Every frame, the fades (a black veil at the start and the end) and the
+  // music, kept in step with the cut as it plays, pauses and seeks. (Its
+  // ducking is export's.)
+  useEffect(() => {
+    let frame = 0
+    const tick = () => {
+      const st = player.current?.state()
+      const snd = soundRef.current
+      if (st && snd) {
+        const f = fadeEl.current
+        if (f) {
+          const t = st.boardMs
+          let o = 0
+          if (snd.fade.inMs > 0 && t < snd.fade.inMs) o = 1 - t / snd.fade.inMs
+          if (snd.fade.outMs > 0 && t > st.durationMs - snd.fade.outMs) o = Math.max(o, (t - (st.durationMs - snd.fade.outMs)) / snd.fade.outMs)
+          f.style.opacity = String(Math.min(1, Math.max(0, o)))
+        }
+        const m = musicEl.current
+        if (m && snd.music) {
+          m.volume = Math.min(1, snd.music.volume / 100)
+          const want = m.duration > 0 ? (st.boardMs / 1000) % m.duration : 0
+          if (st.playing) {
+            if (m.paused) {
+              m.currentTime = want
+              void m.play().catch(() => {})
+            } else if (Math.abs(m.currentTime - want) > 0.35) m.currentTime = want
+          } else if (!m.paused) m.pause()
+        }
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  // The recording's volume, on both players (at most full: a browser can't
+  // go louder; export can).
+  useEffect(() => {
+    const v = Math.min(1, (sound?.volume ?? 100) / 100)
+    if (a.current) a.current.volume = v
+    if (b.current) b.current.volume = v
+  }, [sound?.volume])
 
   // where turns a point on the stage into a point of the recording, through
   // the camera as it is now.
@@ -880,6 +932,8 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
       </div>
       {output && layers.length > 0 && <LayerFrames layers={layers} output={output} player={player} />}
       {captions && <CaptionCanvas lines={captions} player={player} />}
+      <div ref={fadeEl} data-fade className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: 0 }} />
+      {sound?.music && <audio ref={musicEl} src={sound.music.url} preload="auto" />}
     </div>
   )
 }

@@ -358,6 +358,6 @@ describe("what the AI is told", () => {
 
   it("describes the board", () => {
     const b = { ...videoBoardFor("b1", "demo", source), clips: [{ source: "s", inMs: 0, outMs: 1000 }, { source: "s", inMs: 2000, outMs: 3000 }] }
-    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded. Framing: fill, focus (0.50, 0.50). No zooms. No layers.')
+    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded, volume 100%, no music. Framing: fill, focus (0.50, 0.50). No zooms. No layers.')
   })
 })

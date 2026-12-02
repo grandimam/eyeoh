@@ -27,7 +27,9 @@ export const Edit = z.discriminatedUnion("kind", [
   // captions turns the board's captions on or off.
   z.object({ kind: z.literal("captions"), enabled: z.boolean() }),
   // audio changes what export does to the sound; a field left out stays.
-  z.object({ kind: z.literal("audio"), denoise: z.boolean().optional(), loudnessLufs: z.number().min(-70).max(0).nullable().optional() }),
+  z.object({ kind: z.literal("audio"), denoise: z.boolean().optional(), loudnessLufs: z.number().min(-70).max(0).nullable().optional(), volume: z.number().min(0).max(400).optional(), music: z.object({ file: z.string().min(1), volume: z.number().min(0).max(200), duck: z.boolean() }).nullable().optional() }),
+  // fade sets the fades from and to black at the start and the end.
+  z.object({ kind: z.literal("fade"), inMs: z.number().int().min(0).max(10_000).optional(), outMs: z.number().int().min(0).max(10_000).optional() }),
   // framing changes how the recording fills a frame of another shape.
   z.object({ kind: z.literal("framing"), mode: z.enum(["fill", "fit"]).optional(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional() }),
   // add_zoom moves in on a point for a while, in the board's time.
@@ -54,8 +56,13 @@ export function applyEdit(board: VideoBoard, edit: Edit, durationOf: (source: st
       const audio = { ...board.audio }
       if (edit.denoise !== undefined) audio.denoise = edit.denoise
       if (edit.loudnessLufs !== undefined) audio.loudnessLufs = edit.loudnessLufs
-      const same = audio.denoise === board.audio.denoise && audio.loudnessLufs === board.audio.loudnessLufs
-      return same ? board : { ...board, audio }
+      if (edit.volume !== undefined) audio.volume = edit.volume
+      if (edit.music !== undefined) audio.music = edit.music
+      return JSON.stringify(audio) === JSON.stringify(board.audio) ? board : { ...board, audio }
+    }
+    case "fade": {
+      const fade = { inMs: edit.inMs ?? board.fade.inMs, outMs: edit.outMs ?? board.fade.outMs }
+      return fade.inMs === board.fade.inMs && fade.outMs === board.fade.outMs ? board : { ...board, fade }
     }
     case "framing": {
       const framing = { mode: edit.mode ?? board.framing.mode, x: edit.x ?? board.framing.x, y: edit.y ?? board.framing.y }

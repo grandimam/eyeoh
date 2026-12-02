@@ -33,6 +33,8 @@ export interface ExportOptions {
   stills?: Array<{ file: string; atMs: number; durationMs: number }>
   // How the recording fills the frame: a crop for another shape, and zooms.
   camera?: { framing: Framing; zooms: Zoom[] }
+  fade?: { inMs: number; outMs: number } // from and to black, picture and sound
+  musicFile?: string // the music's file, where it is (audio.music says how loud)
   // The file's size and quality, scaled at the very end; the board's own
   // size by default.
   encode?: Encode
@@ -147,18 +149,47 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   }
   const enc = o.encode ?? { width, height, crf: 19, audioKbps: 192 }
   const resize = enc.width !== width || enc.height !== height ? `scale=${even(enc.width)}:${even(enc.height)}:flags=lanczos,setsar=1,` : ""
-  filters.push(`[${v}]${resize}format=yuv420p[vout]`)
+  // Fades from and to black, over everything: titles and captions too.
+  const total = totalFrames / fps
+  const fadeIn = Math.min((o.fade?.inMs ?? 0) / 1000, total / 2)
+  const fadeOut = Math.min((o.fade?.outMs ?? 0) / 1000, total / 2)
+  const fades = [fadeIn > 0 ? `fade=t=in:st=0:d=${sec(fadeIn)}` : "", fadeOut > 0 ? `fade=t=out:st=${sec(total - fadeOut)}:d=${sec(fadeOut)}` : ""].filter(Boolean)
+  filters.push(`[${v}]${fades.length ? `${fades.join(",")},` : ""}${resize}format=yuv420p[vout]`)
+  const music = o.audio.music && o.musicFile ? o.audio.music : null
   if (withAudio) {
+    // The voice: cleaned, at its volume; then the music under it (looped,
+    // at its level, dipping while the voice speaks if ducked); then the
+    // fades; then the loudness, of the whole mix.
+    const voice: string[] = []
+    if (o.audio.denoise) voice.push("afftdn=nf=-25")
+    if ((o.audio.volume ?? 100) !== 100) voice.push(`volume=${((o.audio.volume ?? 100) / 100).toFixed(3)}`)
+    let a = "cat"
+    if (voice.length) {
+      filters.push(`[cat]${voice.join(",")}[voice]`)
+      a = "voice"
+    }
+    if (music) {
+      const m = next++
+      filters.push(`[${m}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume=${(music.volume / 100).toFixed(3)},atrim=duration=${sec(total)},apad=whole_dur=${sec(total)}[mus]`)
+      if (music.duck) {
+        filters.push(`[${a}]asplit=2[vmix][vkey]`, `[mus][vkey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=350[ducked]`, `[vmix][ducked]amix=inputs=2:duration=first:normalize=0[mixed]`)
+      } else {
+        filters.push(`[${a}][mus]amix=inputs=2:duration=first:normalize=0[mixed]`)
+      }
+      a = "mixed"
+    }
     const after: string[] = []
-    if (o.audio.denoise) after.push("afftdn=nf=-25")
+    if (fadeIn > 0) after.push(`afade=t=in:st=0:d=${sec(fadeIn)}`)
+    if (fadeOut > 0) after.push(`afade=t=out:st=${sec(total - fadeOut)}:d=${sec(fadeOut)}`)
     if (o.audio.loudnessLufs !== null) after.push(`loudnorm=I=${o.audio.loudnessLufs}:TP=-1.5:LRA=11`, "aresample=48000")
-    filters.push(`[cat]${after.length ? after.join(",") : "anull"}[aout]`)
+    filters.push(`[${a}]${after.length ? after.join(",") : "anull"}[aout]`)
   }
 
   const args = ["-y", "-v", "error", "-nostats", "-progress", "pipe:1"]
   for (const inp of inputs) args.push("-i", inp.file)
   for (const s of stills) args.push("-i", s.file)
   if (o.overlay) args.push("-f", "concat", "-safe", "0", "-i", o.overlay.list)
+  if (withAudio && music) args.push("-stream_loop", "-1", "-i", o.musicFile!)
   args.push("-filter_complex", filters.join(";"), "-map", "[vout]")
   args.push("-c:v", "libx264", "-preset", "fast", "-crf", String(enc.crf), "-pix_fmt", "yuv420p")
   if (withAudio) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", `${enc.audioKbps}k`)

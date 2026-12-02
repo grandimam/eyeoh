@@ -20,7 +20,7 @@ const hasFFmpeg = (() => {
   }
 })()
 
-const audio: Audio = { denoise: false, loudnessLufs: null, crossfadeMs: 20 }
+const audio: Audio = { denoise: false, loudnessLufs: null, crossfadeMs: 20, volume: 100, music: null }
 const output = { width: 320, height: 240, fps: 30 }
 
 // colorAt is the colour of the first frame at or after seconds: its average,
@@ -121,6 +121,23 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
     const lufs = integratedLoudness(ffmpegLog(["-i", o.dest, "-af", "ebur128=framelog=quiet"]))
     expect(lufs).not.toBeNull()
     expect(Math.abs(lufs! + 16)).toBeLessThan(1.5)
+  })
+
+  it("fades from and to black, and lays music under the sound, ducked", async () => {
+    const music = path.join(dir, "music.m4a")
+    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=1", "-c:a", "aac", music])
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 3000 }], fade: { inMs: 600, outMs: 600 }, audio: { ...audio, volume: 80, music: { file: "music.m4a", volume: 30, duck: true } }, musicFile: music })
+    const r = await exportVideo(o)
+    expect(Math.abs(r.durationMs - 3000)).toBeLessThan(80)
+    expect(named(colorAt(o.dest, 0))).toBe("black") // faded in from black
+    expect(named(colorAt(o.dest, 1.5))).toBe("green")
+    expect(named(colorAt(o.dest, 2.95))).toBe("black") // and out to it
+    // Both tones are in the sound: the voice's 440 Hz and the music's 220.
+    const log = ffmpegLog(["-i", o.dest, "-af", "atrim=1:2,highpass=f=380,astats=metadata=0", "-hide_banner"])
+    const low = ffmpegLog(["-i", o.dest, "-af", "atrim=1:2,lowpass=f=260,astats=metadata=0", "-hide_banner"])
+    const rms = (t: string) => Number(/RMS level dB:\s*(-?[\d.]+|-inf)/.exec(t)?.[1] ?? "-200")
+    expect(rms(log)).toBeGreaterThan(-40)
+    expect(rms(low)).toBeGreaterThan(-60)
   })
 
   it("lays a caption track over the bottom of the picture, for as long as each strip says", async () => {

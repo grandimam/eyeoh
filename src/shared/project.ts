@@ -59,10 +59,21 @@ export const Captions = z.object({
   style: z.string().min(1),
 })
 
+// Music: a track from the project folder under the voice, looped to the
+// cut's length; ducked, it dips while someone speaks.
+export const Music = z.object({
+  file: z.string().min(1), // its path in the project folder
+  volume: z.number().min(0).max(200).default(25), // per cent
+  duck: z.boolean().default(true),
+})
+export type Music = z.infer<typeof Music>
+
 export const Audio = z.object({
   denoise: z.boolean(),
   loudnessLufs: z.number().min(-70).max(0).nullable(), // null: leave loudness as it is
   crossfadeMs: z.number().int().min(0).max(1000), // at every cut, so cuts don't pop
+  volume: z.number().min(0).max(400).default(100), // the recording's sound, per cent
+  music: Music.nullable().default(null),
 })
 export type Audio = z.infer<typeof Audio>
 
@@ -118,6 +129,8 @@ export const VideoBoard = z
     audio: Audio,
     framing: Framing.default({ mode: "fill", x: 0.5, y: 0.5 }),
     zooms: z.array(Zoom).default([]),
+    // From and to black, picture and sound, at the start and the end.
+    fade: z.object({ inMs: z.number().int().min(0).max(10_000), outMs: z.number().int().min(0).max(10_000) }).default({ inMs: 0, outMs: 0 }),
     page: z.string().optional(),
     at: At.optional(),
   })
@@ -218,9 +231,10 @@ export function videoBoardFor(id: string, name: string, s: Source): VideoBoard {
     clips: s.durationMs > 0 ? [{ source: s.id, inMs: 0, outMs: s.durationMs }] : [],
     layers: [],
     captions: { enabled: false, style: "current-word" },
-    audio: { denoise: false, loudnessLufs: null, crossfadeMs: 20 },
+    audio: { denoise: false, loudnessLufs: null, crossfadeMs: 20, volume: 100, music: null },
     framing: { mode: "fill", x: 0.5, y: 0.5 },
     zooms: [],
+    fade: { inMs: 0, outMs: 0 },
   }
 }
 
