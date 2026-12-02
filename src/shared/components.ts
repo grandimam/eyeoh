@@ -111,11 +111,11 @@ export const COMPONENTS: ComponentKind[] = [
       const dark = Math.min(0.95, Math.max(0, num(p.darken, 60) / 100))
       const size = Math.round(height * 0.17)
       return [
-        url(p.image) ? `<img src="${url(p.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : `<div style="position:absolute;inset:0;background:${b.colors.background}"></div>`,
-        `<div style="position:absolute;inset:0;background:linear-gradient(to ${side === "left" ? "right" : "left"},rgba(0,0,0,${dark}) 0%,rgba(0,0,0,${dark * 0.6}) 45%,rgba(0,0,0,0) 75%)"></div>`,
-        `<div style="position:absolute;top:0;bottom:0;${side}:${Math.round(width * 0.05)}px;width:${Math.round(width * 0.5)}px;display:flex;flex-direction:column;justify-content:center;gap:${Math.round(height * 0.02)}px;text-align:${side}">`,
-        p.kicker ? `<div style="font:700 ${Math.round(size * 0.32)}px ${font(b.body)};color:${color(p.accent, b.colors.accent)};text-transform:uppercase;letter-spacing:.06em">${esc(p.kicker)}</div>` : "",
-        `<div style="font:400 ${size}px/0.95 ${font(b.heading)};color:${b.colors.text};text-transform:uppercase;letter-spacing:-.01em;text-shadow:0 6px 24px rgba(0,0,0,.5)">${esc(p.headline)}</div>`,
+        url(p.image) ? `<img src="${url(p.image)}" alt="" data-part="picture" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : `<div style="position:absolute;inset:0;background:${b.colors.background}"></div>`,
+        `<div style="pointer-events:none;position:absolute;inset:0;background:linear-gradient(to ${side === "left" ? "right" : "left"},rgba(0,0,0,${dark}) 0%,rgba(0,0,0,${dark * 0.6}) 45%,rgba(0,0,0,0) 75%)"></div>`,
+        `<div style="pointer-events:none;position:absolute;top:0;bottom:0;${side}:${Math.round(width * 0.05)}px;width:${Math.round(width * 0.5)}px;display:flex;flex-direction:column;justify-content:center;gap:${Math.round(height * 0.02)}px;text-align:${side}">`,
+        p.kicker ? `<div data-part="kicker" style="pointer-events:auto;font:700 ${Math.round(size * 0.32)}px ${font(b.body)};color:${color(p.accent, b.colors.accent)};text-transform:uppercase;letter-spacing:.06em">${esc(p.kicker)}</div>` : "",
+        `<div data-part="headline" style="pointer-events:auto;font:400 ${size}px/0.95 ${font(b.heading)};color:${b.colors.text};text-transform:uppercase;letter-spacing:-.01em;text-shadow:0 6px 24px rgba(0,0,0,.5)">${esc(p.headline)}</div>`,
         `</div>`,
       ].join("")
     },
@@ -135,7 +135,7 @@ export const COMPONENTS: ComponentKind[] = [
     place: full,
     render: (p, b, { height }) => {
       const bg = p.background === "color" ? `<div style="position:absolute;inset:0;background:${color(p.color, b.colors.background)}"></div>` : p.background === "image" && url(p.image) ? `<img src="${url(p.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(55%)">` : ""
-      return `${bg}<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${Math.round(height * 0.02)}px;text-align:center;padding:0 8%"><div style="font:400 ${Math.round(height * 0.11)}px/1 ${font(b.heading)};color:${b.colors.text};text-shadow:0 4px 30px rgba(0,0,0,.45)">${esc(p.title)}</div>${p.subtitle ? `<div style="font:500 ${Math.round(height * 0.035)}px ${font(b.body)};color:${b.colors.text};opacity:.85">${esc(p.subtitle)}</div>` : ""}</div>`
+      return `${bg}<div style="pointer-events:none;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${Math.round(height * 0.02)}px;text-align:center;padding:0 8%"><div data-part="title" style="pointer-events:auto;font:400 ${Math.round(height * 0.11)}px/1 ${font(b.heading)};color:${b.colors.text};text-shadow:0 4px 30px rgba(0,0,0,.45)">${esc(p.title)}</div>${p.subtitle ? `<div data-part="subtitle" style="pointer-events:auto;font:500 ${Math.round(height * 0.035)}px ${font(b.body)};color:${b.colors.text};opacity:.85">${esc(p.subtitle)}</div>` : ""}</div>`
     },
   },
   {
@@ -169,7 +169,7 @@ export const COMPONENTS: ComponentKind[] = [
       const top = Math.round(height * 0.3)
       const bg = url(p.image) ? `<img src="${url(p.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(35%) blur(6px)">` : `<div style="position:absolute;inset:0;background:${b.colors.background}"></div>`
       const slot = (x: number) => `<div style="position:absolute;left:${x}px;top:${top}px;width:${slotW}px;height:${slotH}px;border:3px dashed rgba(255,255,255,.35);border-radius:12px"></div>`
-      return `${bg}<div style="position:absolute;left:0;right:0;top:${Math.round(height * 0.12)}px;text-align:center;font:400 ${Math.round(height * 0.07)}px ${font(b.heading)};color:${b.colors.text}">${esc(p.heading)}</div>${slot(Math.round(width * 0.08))}${slot(Math.round(width * 0.58))}<div style="position:absolute;left:50%;top:${top + slotH + Math.round(height * 0.06)}px;width:${Math.round(height * 0.14)}px;height:${Math.round(height * 0.14)}px;margin-left:-${Math.round(height * 0.07)}px;border-radius:50%;border:4px solid ${color(p.accent, b.colors.accent)}"></div>`
+      return `${bg}<div data-part="heading" style="position:absolute;left:0;right:0;top:${Math.round(height * 0.12)}px;text-align:center;font:400 ${Math.round(height * 0.07)}px ${font(b.heading)};color:${b.colors.text}">${esc(p.heading)}</div>${slot(Math.round(width * 0.08))}${slot(Math.round(width * 0.58))}<div style="position:absolute;left:50%;top:${top + slotH + Math.round(height * 0.06)}px;width:${Math.round(height * 0.14)}px;height:${Math.round(height * 0.14)}px;margin-left:-${Math.round(height * 0.07)}px;border-radius:50%;border:4px solid ${color(p.accent, b.colors.accent)}"></div>`
     },
   },
   {
@@ -354,9 +354,22 @@ export function updateComponent(html: string, id: string, props: Props, brand: B
   const k = componentKind(found.kind)
   if (!k) throw new Error(`there's no kind of component "${found.kind}"`)
   const next = cleanProps(k, props, brand, found.props)
-  const inner = k.render(next, brand, frame)
+  const inner = keepPartMoves(found.markup, k.render(next, brand, frame))
   const markup = `<eyeoh-component data-component="${k.kind}" data-id="${attr(id)}" data-props="${attr(JSON.stringify(next))}" style="${attr(found.style)}">${inner}</eyeoh-component>`
   return html.replace(found.markup, () => markup)
+}
+
+// keepPartMoves carries where the creator moved a component's parts (its
+// headline, its picture: elements with data-part) into its markup drawn
+// again with new fields.
+export function keepPartMoves(before: string, inner: string): string {
+  const moved = new Map<string, string>()
+  for (const m of before.matchAll(/data-part="([a-z-]+)"[^>]*?style="([^"]*)"/g)) {
+    const t = /(?:^|;)\s*translate:\s*([^;]+)/.exec(m[2]!)
+    if (t) moved.set(m[1]!, t[1]!.trim())
+  }
+  if (moved.size === 0) return inner
+  return inner.replace(/data-part="([a-z-]+)"([^>]*?)style="/g, (all, part: string, mid: string) => (moved.has(part) ? `data-part="${part}"${mid}style="translate: ${moved.get(part)}; ` : all))
 }
 
 // newComponentId is an id not used in some html.

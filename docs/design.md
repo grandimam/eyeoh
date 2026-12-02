@@ -38,9 +38,18 @@ project (its menu opens another, makes a new one, opens EYEOH.md), Files,
 and Export for the selected board. While the agent works, a flame of light runs back and forth
 along the chat's top edge (a gentle pulse with reduced motion).
 
-An open project with nothing on its page shows its home on the canvas: the
+An open project with nothing on any page shows its home on the canvas: the
 project's name and folder, its recordings and pictures as cards (a click
-puts one on the canvas), its other files, or how to add some.
+puts one on the canvas), its other files, or how to add some. A new page of
+a project that has boards is just more canvas, with a line on how to start.
+
+Designs: a press on an element picks it and drags it, free of the rest,
+without going inside first; in a component, the part under the press (the
+thumbnail's headline, kicker or picture; a title card's title) moves on its
+own and keeps its place when the component's fields change. Deleting a
+part deletes its component. The board as a whole is picked by its name
+above it, Esc, or the link in the inspector, which docks under the canvas
+with its sections side by side, as the timeline does for a video.
 
 ## The player and the timeline
 

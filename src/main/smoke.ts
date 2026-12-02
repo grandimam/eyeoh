@@ -538,6 +538,14 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar stays one line when clicked into, and a chat from its history shows and folds")
     }
 
+    // Elements move freely: with nothing selected, a press on a design's text
+    // picks it and drags it, not the board.
+    if (problems.length === 0) {
+      const fm = await page<string>(FREE_MOVE_CHECK)
+      if (fm.startsWith("ok")) done.push(fm.slice(3))
+      else problems.push(fm)
+    }
+
     // 12. Opening an image makes a design board of it, at its size: the way a
     // drop on the canvas goes (a script can't drop a real file).
     if (problems.length === 0) {
@@ -730,6 +738,40 @@ const REWIND_CHECK = (which: "before" | "captions") => `
   if (!ok) { const t = await newToast(seen, /./, 2000, "").catch(() => null); return "nothing said" + (t ? ": " + t.textContent : ""); }
   await sleep(300);
   return said().at(-1).querySelector("p").textContent;
+`
+
+// A press on a design's text, with nothing selected, drags that text alone.
+const FREE_MOVE_CHECK = `
+  key("Escape"); await sleep(80); key("Escape"); await sleep(80); key("Escape"); await sleep(150);
+  const card = [...document.querySelectorAll("[data-design]")].find((c) => { const d = c.querySelector("iframe")?.contentDocument; return d && [...d.body.querySelectorAll("h1, h2, p")].some((t) => !t.closest("eyeoh-component") && t.getBoundingClientRect().width > 0); });
+  if (!card) return "ok: (no design with free text to drag)";
+  const frame = card.querySelector("iframe");
+  const doc = frame.contentDocument;
+  const texts = [...doc.body.querySelectorAll("h1, h2, p")].filter((t) => !t.closest("eyeoh-component") && t.getBoundingClientRect().width > 0);
+  const el = texts[0], other = texts[1];
+  // Where the board is on the canvas, in its own units (the camera may zoom).
+  const place = () => { const st = card.style; const k = parseFloat(st.width) / Number(card.querySelector("iframe").dataset.width || parseFloat(st.width)); return Math.round(parseFloat(st.left) / parseFloat(st.width) * 1000) + "," + Math.round(parseFloat(st.top) / parseFloat(st.height) * 1000); };
+  const boxBefore = place();
+  const r = el.getBoundingClientRect();
+  const otherBefore = other ? other.getBoundingClientRect().left : 0;
+  const at = (dx) => ({ bubbles: true, pointerId: 3, button: 0, buttons: 1, altKey: true, clientX: r.left + 5 + dx, clientY: r.top + 5 }); // alt: no snapping
+  el.dispatchEvent(new PointerEvent("pointerdown", at(0)));
+  await until(() => card.hasAttribute("data-inside"), 2000, "a press on the design's text didn't pick it");
+  await sleep(120);
+  const live = frame.contentDocument;
+  const target = [...live.body.querySelectorAll("h1, h2, p")].find((t) => t.textContent === el.textContent) || el;
+  target.dispatchEvent(new PointerEvent("pointermove", at(30)));
+  target.dispatchEvent(new PointerEvent("pointermove", at(60)));
+  target.dispatchEvent(new PointerEvent("pointerup", at(60)));
+  await sleep(400);
+  const now = [...frame.contentDocument.body.querySelectorAll("h1, h2, p")].find((t) => t.textContent === el.textContent);
+  const moved = now ? Math.round(now.getBoundingClientRect().left - r.left) : 0;
+  const otherNow = other ? [...frame.contentDocument.body.querySelectorAll("h1, h2, p")].find((t) => t.textContent === other.textContent) : null;
+  if (Math.abs(moved - 60) > 3) return "dragging the text moved it " + moved + " px, not 60";
+  if (place() !== boxBefore) return "dragging the text moved the board: " + boxBefore + " → " + place();
+  if (otherNow && Math.abs(otherNow.getBoundingClientRect().left - otherBefore) > 1) return "dragging the text moved the text beside it too";
+  key("z", { metaKey: true }); await sleep(300);
+  return "ok:a press on a design's text, with nothing selected, picked it and dragged it 60 px on its own (the board and the text beside it stayed)";
 `
 
 // No header: the ask bar has Files (and Export, with a board selected), its
@@ -1171,7 +1213,7 @@ const PAGES_CHECK = `
   await sleep(200);
   // An empty page says how to start, with no design sizes on it; a design
   // comes from the New board menu.
-  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-project-home]") && !document.querySelector("[data-project-home] [data-new-design]");
+  const emptyPage = !document.querySelector("[data-board]") && !document.querySelector("[data-design]") && !!document.querySelector("[data-empty]") && !document.querySelector("[data-project-home]") && !document.querySelector("[data-empty] [data-new-design]");
   document.querySelector("button[aria-label='New board']").click();
   (await until(() => document.querySelector("[role=menu] [data-size=post]"), 3000, "the New board menu didn't open")).click();
   await until(() => document.querySelector("[data-design]"), 3000, "New board's Post didn't make a design");
@@ -1293,7 +1335,8 @@ const CANVAS_CHECK = `
   // selected.
   await sleep(150);
   const bar = document.querySelector("[data-askbar]");
-  const fixed = () => Math.round(bar.getBoundingClientRect().bottom);
+  // (How far it sits from the canvas's bottom: a docked panel shortens the canvas.)
+  const fixed = () => Math.round(bar.offsetParent.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom);
   const bottom0 = fixed();
   const chips = () => [...document.querySelectorAll("[data-suggestion]")].map((b) => b.dataset.suggestion);
   const designChips = chips();

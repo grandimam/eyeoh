@@ -73,3 +73,19 @@ describe("a project's own components", () => {
     expect(kindOf("quote-card")).toBeUndefined()
   })
 })
+
+describe("a component's parts", () => {
+  it("keep where the creator moved them when its fields change", async () => {
+    const { componentKind: kindOf, cleanProps: clean, componentMarkup: markup, updateComponent: update, keepPartMoves } = await import("./components")
+    const k = kindOf("thumbnail")!
+    const html = markup(k, "c1", clean(k, { headline: "Ship it", kicker: "new" }, DEFAULT_BRAND), DEFAULT_BRAND, frame)
+    expect(html).toContain('data-part="headline"')
+    // Moved by hand: the surface adds translate to the part's style.
+    const moved = html.replace('data-part="headline" style="', 'data-part="headline" style="translate: 40px -12px; ')
+    const next = update(moved, "c1", { headline: "Ship faster" }, DEFAULT_BRAND, frame)
+    expect(next).toContain("Ship faster")
+    expect(next).toMatch(/data-part="headline" style="translate: 40px -12px; /)
+    expect(next).not.toMatch(/data-part="kicker" style="translate/) // only what moved
+    expect(keepPartMoves("<div>none</div>", "<p>x</p>")).toBe("<p>x</p>")
+  })
+})

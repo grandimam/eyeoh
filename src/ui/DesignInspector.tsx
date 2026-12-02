@@ -13,26 +13,33 @@ interface Props {
   editor: DesignEditor | null
   onBoardChange: (change: { name?: string; width?: number; height?: number }, label: string) => void
   images: Array<{ path: string; url: string }> // the folder's pictures, for a component's image fields
+  onBoard: () => void // the design as a whole
 }
 
 export const INSPECTOR_WIDTH = 264
 
-// DesignInspector: a design's properties, floating at the right edge of the
-// canvas while the design is selected. With an element selected: its text,
+// DesignInspector: a design's properties, docked under the canvas while the
+// design is selected (as the timeline is for a video), its sections side by
+// side. With an element selected: its text,
 // fill, alignment and order. Without: the board's name, size and
 // background. Every change saves at once, one step to undo.
-export function DesignInspector({ design, selected, editor, onBoardChange, images }: Props) {
+export function DesignInspector({ design, selected, editor, onBoardChange, images, onBoard }: Props) {
   const el = useMemo(() => (selected ? byPath(parseBody(design.html), selected) : null), [design.html, selected])
   return (
-    <aside data-inspector aria-label="Inspector" className="absolute top-4 right-4 bottom-24 z-20 flex flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]" style={{ width: INSPECTOR_WIDTH }}>
-      <div className="flex flex-none flex-col border-b border-line px-3 py-2.5">
+    <section data-inspector aria-label="Inspector" className="flex h-[196px] flex-none border-t border-line bg-panel">
+      <div className="flex w-[168px] flex-none flex-col border-r border-line px-4 py-2.5">
+        {el && (
+          <button type="button" data-inspector-board onClick={onBoard} title="Select the whole design" className="-ml-1 mb-0.5 w-fit max-w-full truncate rounded px-1 text-left text-[11px] text-fg3 hover:bg-raised hover:text-fg2">
+            ‹ {design.name}
+          </button>
+        )}
         <div className="truncate text-[12px] font-medium">{el ? label(el) : design.name}</div>
         <div className="text-[11px] text-fg3">{el ? KIND_NAMES[kindOf(el)] : `${design.width}×${design.height} · design`}</div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-w-0 flex-1 overflow-x-auto">
         {selected && editor && el ? <Element key={`${selected}:${design.html.length}`} path={selected} editor={editor} images={images} /> : <BoardSettings key={`${design.id}:${design.width}×${design.height}:${design.name}`} design={design} editor={editor} onChange={onBoardChange} />}
       </div>
-    </aside>
+    </section>
   )
 }
 
@@ -56,7 +63,7 @@ const select = `${input} appearance-none bg-[length:10px] bg-[right_6px_center] 
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-1.5 border-b border-line px-3 pt-2.5 pb-3 last:border-b-0">
+    <section className="flex h-full w-[250px] flex-none flex-col gap-1.5 overflow-y-auto border-r border-line px-3 pt-2.5 pb-3 last:border-r-0">
       <h3 className="t-label mb-0.5">{title}</h3>
       {children}
     </section>
@@ -100,7 +107,7 @@ function Element({ path, editor, images }: { path: string; editor: DesignEditor;
   const icon = "grid h-full flex-1 place-items-center rounded-[3px] text-fg2 hover:bg-panel hover:text-fg"
   const action = "flex h-6 items-center justify-center gap-1.5 rounded-[5px] bg-raised px-2 text-[11.5px] text-fg2 hover:text-fg"
   return (
-    <div data-properties>
+    <div data-properties className="flex h-full">
       {comp ? (
         <ComponentFields path={path} editor={editor} comp={comp} images={images} />
       ) : (

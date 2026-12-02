@@ -13,7 +13,6 @@ import type { Theme } from "./theme"
 import { ProjectHome } from "./ProjectHome"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./FilesDrawer"
-import { INSPECTOR_WIDTH } from "./DesignInspector"
 import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
@@ -22,11 +21,12 @@ import { stem, type Board } from "./types"
 
 interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
+  onBoard: (id: string) => void // a board as a whole: selected, nothing in it picked
   layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null }
   theme: Theme
   onTheme: (theme: Theme) => void
   playback: Playback | null // the selected video's controls, drawn on it
-  home: ComponentProps<typeof ProjectHome> | null // what's in the folder, while the page is empty
+  home: ComponentProps<typeof ProjectHome> | null // what's in the folder, while the project has nothing on its pages
   boards: Board[] // the ones on the page
   designs: DesignBoard[]
   pages: Page[]
@@ -92,15 +92,15 @@ const MIN_ZOOM = 0.02
 const MAX_ZOOM = 4
 const zoomIn = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k))
 
-// The room the panels leave the boards, for fitting them: clear of the tools
-// (and the layers, with a design selected) on the left, the inspector on the
-// right, the page pill above and the ask bar below.
+// The room the panels leave the boards, for fitting them: clear of the
+// toolbar (and the layers beside it, with a design selected) on the left,
+// and the ask bar below.
 const DESIGN_LEFT = 60 + LAYERS_WIDTH + 28
-const DESIGN_RIGHT = 16 + INSPECTOR_WIDTH + 28
+const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -376,6 +376,8 @@ export function CanvasView({ chromeInset, layers, theme, onTheme, playback, home
         {!project ? (
           <Welcome onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
         ) : items.length === 0 ? (
+          // The project's home while it has nothing on any page (App says);
+          // an empty page of a project that does is just more canvas.
           home ? <ProjectHome {...home} /> : <Empty onOpen={onOpen} />
         ) : (
           (
@@ -418,6 +420,7 @@ export function CanvasView({ chromeInset, layers, theme, onTheme, playback, home
                     onToolDone={() => onTool("select")}
                     onSelect={() => onSelect(d.id)}
                     onEnter={() => onEnter(d.id)}
+                    onBoard={() => onBoard(d.id)}
                     onElement={onDesignElement}
                     onChange={(change, label) => onDesignChange(d.id, change, label)}
                     onEditor={onDesignEditor}
@@ -745,8 +748,8 @@ function Welcome({ onOpen, onNewProject, recent, onOpenRecent }: { onOpen?: () =
   )
 }
 
-// Empty: a page with nothing on it yet: bring something from the folder, or
-// ask eyeoh.
+// Empty: a page with nothing on it yet: the same workspace, a clean area to
+// work in. A line says how to start, and nothing else.
 function Empty({ onOpen }: { onOpen?: () => void }) {
   if (!onOpen) {
     return (
@@ -756,11 +759,8 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
     )
   }
   return (
-    <div data-empty className="grid h-full place-items-center pb-16">
-      <div className="flex flex-col items-center gap-5">
-        <Mark size={44} />
-        <p className="max-w-[340px] text-center text-[12px] leading-[1.55] text-fg2">Drag a file here from Files (⌘B), or ask eyeoh below. Put files in the project folder with Finder, or drop them on the window.</p>
-      </div>
+    <div data-empty className="pointer-events-none grid h-full place-items-center pb-16">
+      <p className="max-w-[360px] text-center text-[12px] leading-[1.55] text-fg3">An empty page. Drag files here from Files (⌘B), make a board from the toolbar, or ask eyeoh below.</p>
     </div>
   )
 }
@@ -1167,6 +1167,7 @@ interface DesignBoardProps {
   onToolDone: () => void
   onSelect: () => void
   onEnter: () => void
+  onBoard: () => void // the board as a whole
   onElement: (path: string | null) => void
   onChange: (change: { html?: string; css?: string }, label: string) => void
   onEditor: (editor: DesignEditor | null) => void
@@ -1178,14 +1179,17 @@ interface DesignBoardProps {
 }
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it.
-// Selected, it's one thing to move; inside it, its layers are edited by
-// hand. The Text and Shape tools go straight inside.
-function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep }: DesignBoardProps) {
+// A press on one of its elements picks that element and drags it, free of
+// the rest (the board moves by its name); inside it, its layers are edited
+// by hand. The Text and Shape tools go straight inside.
+function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onBoard, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep }: DesignBoardProps) {
   const direct = tool === "text" || tool === "shape"
   return (
     <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
       <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
-        <span className={`min-w-0 truncate font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{design.name}</span>
+        <span data-board-name onClick={onBoard} title="Select the whole design (drag to move it)" className={`min-w-0 cursor-default truncate font-medium hover:underline ${selected && !inside ? "text-sulfur-ink" : selected ? "text-sulfur-ink/80" : "text-fg2"}`}>
+          {design.name}
+        </span>
         <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `${design.width}×${design.height}`}</span>
         {option && (
           <span className="ml-auto flex flex-none items-center gap-1.5">
@@ -1216,7 +1220,22 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
         className={`relative rounded-[2px] ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default ring-1 ring-boardline"}`}
       >
         <div className={`absolute inset-0 rounded-[2px] ${inside ? "" : "overflow-hidden"}`}>
-          <DesignSurface design={design} scale={box.width / design.width} active={inside} tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} brand={brand} />
+          <DesignSurface
+            design={design}
+            scale={box.width / design.width}
+            active={inside}
+            onPick={
+              tool === "select" && !inside
+                ? (path) => {
+                    onSelect()
+                    if (path) {
+                      onEnter()
+                      onElement(path)
+                    }
+                  }
+                : undefined
+            }
+            tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} brand={brand} />
         </div>
       </div>
     </div>

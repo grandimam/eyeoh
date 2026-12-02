@@ -24,7 +24,7 @@ import { allComponents, DEFAULT_BRAND, registerComponents, type Brand } from "..
 import type { Edit } from "../shared/edit"
 import type { SoundChange } from "./SoundPanel"
 import { BUILT_IN_RECIPES, expandRecipe, type Recipe } from "../shared/recipes"
-import { DesignInspector, INSPECTOR_WIDTH } from "./DesignInspector"
+import { DesignInspector } from "./DesignInspector"
 import { placeholderFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
 import { Dock } from "./Dock"
@@ -1016,6 +1016,11 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
+            onBoard={(id) => {
+              if (id !== selected) select(id)
+              setDesignElement(null)
+              setInside(false)
+            }}
             layers={{
               open: layersOpen,
               onToggle: () => setLayersOpen((o) => !o),
@@ -1038,7 +1043,7 @@ export function App() {
             }}
             playback={sel?.cut ? { clock, onToggle: toggle, onSeek: seek, onSeekSource: seekSource, onCaptions: (on) => void setCaptions(on), onSound: (change) => void changeSound(change), audioFiles: files.filter((f) => f.kind === "audio").map((f) => f.path) } : null}
             home={
-              project?.dir
+              project?.dir && boards.every((b) => !b.cut) && designs.length === 0
                 ? {
                     name: project.name,
                     displayDir: project.displayDir,
@@ -1158,13 +1163,9 @@ export function App() {
             onAsk={(r) => void ask(r)}
             onStop={stop}
           />
-          {selDesign && (
-            <>
-              <DesignInspector design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />
-            </>
-          )}
-          <Toasts toasts={toasts} right={selDesign ? 16 + INSPECTOR_WIDTH + 12 : 16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
+          <Toasts toasts={toasts} right={16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
         </div>
+        {selDesign && <DesignInspector onBoard={() => (setDesignElement(null), setInside(false))} design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />}
         {sel && (
           <Dock
             pass={

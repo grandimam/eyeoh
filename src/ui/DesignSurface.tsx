@@ -45,6 +45,10 @@ interface SurfaceProps {
   design: DesignBoard
   scale: number
   active: boolean // its board is selected: it can be edited
+  // Not active, a press on an element picks it (and its board), and the
+  // press carries on as a drag of that element: elements move freely,
+  // without going inside first. A press on the background picks the board.
+  onPick?: (path: string | null) => void
   tool: DesignTool
   selected: string | null // the selected element's path
   onSelect: (path: string | null) => void
@@ -62,7 +66,27 @@ const SNAP_PX = 6 // on screen
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const
 type Handle = (typeof HANDLES)[number]
 
-export function DesignSurface({ design, scale, active, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel, brand = DEFAULT_BRAND }: SurfaceProps) {
+// pressedOn is what a press inside a design is on: in a component, the part
+// under it (its headline, its picture), or the component as a whole;
+// anywhere else, the element itself. Never the page.
+function pressedOn(t: EventTarget | null, d: Document): HTMLElement | null {
+  const n = t as HTMLElement | null
+  const el = n && n !== d.body && n !== d.documentElement && n.nodeType === 1 ? n : null
+  const comp = el?.closest("eyeoh-component") as HTMLElement | null
+  if (!comp) return el
+  const part = el!.closest("[data-part]") as HTMLElement | null
+  return part && comp.contains(part) ? part : comp
+}
+
+// componentAt is the component an element is, or is a part of.
+function componentAt(e: Element | null): HTMLElement | null {
+  if (!e) return null
+  return (e.tagName === "EYEOH-COMPONENT" ? e : e.closest("eyeoh-component")) as HTMLElement | null
+}
+
+export function DesignSurface({ design, scale, active, onPick, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel, brand = DEFAULT_BRAND }: SurfaceProps) {
+  // A press that picked an element while not active, to carry on as a drag.
+  const pending = useRef<{ path: string; x: number; y: number } | null>(null)
   const frame = useRef<HTMLIFrameElement | null>(null)
   const [ready, setReady] = useState(false)
   const [hover, setHover] = useState<string | null>(null)
@@ -70,8 +94,8 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] })
   // The design as the document has it now, as last written or saved by us.
   const shown = useRef({ html: design.html, css: design.css, width: design.width, height: design.height })
-  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height, brand })
-  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height, brand }
+  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, onPick, selected, active, tool, scale, width: design.width, height: design.height, brand })
+  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, onPick, selected, active, tool, scale, width: design.width, height: design.height, brand }
 
   // The document is written once per board; changes are patched in below.
   const doc = useMemo(() => layerDocument(design.html, design.css, design.width, design.height, false, CANVAS_FONTS), [design.id])
@@ -144,7 +168,9 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
         commit(label)
       },
       remove: (path) => {
-        el(path)?.remove()
+        // A component's part goes with the whole component.
+        const e = el(path)
+        ;(e && componentAt(e) ? componentAt(e) : e)?.remove()
         select(null)
         commit("delete an element")
       },
@@ -221,15 +247,17 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
         place(b, markup, "add an image")
       },
       componentOf: (path) => {
-        const e = el(path)
-        if (!e || e.tagName !== "EYEOH-COMPONENT") return null
+        const e = componentAt(el(path))
+        if (!e) return null
         const [found] = findComponents(e.outerHTML)
         return found ? { id: found.id, kind: found.kind, props: found.props } : null
       },
       updateComponent: (path, props) => {
-        const e = el(path)
+        const picked = el(path)
+        const e = componentAt(picked)
         const b = body()
-        if (!e || !b || e.tagName !== "EYEOH-COMPONENT") return
+        if (!e || !b) return
+        const part = picked !== e ? picked?.getAttribute("data-part") : null
         const id = e.getAttribute("data-id") ?? ""
         const { width: W, height: H, brand: br } = live.current
         const next = updateComponent(e.outerHTML, id, props, br, { width: W, height: H })
@@ -238,7 +266,8 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
         const n = tmp.firstElementChild as HTMLElement | null
         if (!n) return
         e.replaceWith(n)
-        select(n)
+        // The part that was picked stays picked, if it's still there.
+        select((part && (n.querySelector(`[data-part="${part}"]`) as HTMLElement | null)) || n)
         commit("change a component")
       },
       insertComponent: (kind) => {
@@ -276,16 +305,44 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
     return () => onEditor(null)
   }, [ready, active])
 
+  // Not active: a press picks what's under it (a component as a whole), and
+  // the wheel still moves the canvas.
+  const pickable = !!onPick
+  useEffect(() => {
+    const d = frame.current?.contentDocument
+    if (!ready || !d || active || !pickable) return
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return
+      const el = pressedOn(e.target, d)
+      const path = el ? pathOf(el, d.body) : null
+      if (path) {
+        pending.current = { path, x: e.clientX, y: e.clientY }
+        e.preventDefault()
+      }
+      live.current.onPick?.(path)
+    }
+    const onWheelIn = (e: WheelEvent) => {
+      const f = frame.current
+      if (!f || !live.current.onWheel) return
+      e.preventDefault()
+      const r = f.getBoundingClientRect()
+      const k = live.current.scale
+      live.current.onWheel({ deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, metaKey: e.metaKey, clientX: r.left + e.clientX * k, clientY: r.top + e.clientY * k })
+    }
+    d.addEventListener("pointerdown", onDown)
+    d.addEventListener("wheel", onWheelIn, { passive: false })
+    return () => {
+      d.removeEventListener("pointerdown", onDown)
+      d.removeEventListener("wheel", onWheelIn)
+    }
+  }, [ready, active, pickable])
+
   // Pointer, keyboard and drop handling inside the design.
   useEffect(() => {
     const d = frame.current?.contentDocument
     if (!ready || !d || !active) return
-    // What a press is on: a component as a whole, never its insides.
-    const target = (e: Event): HTMLElement | null => {
-      const t = e.target as HTMLElement | null
-      const el = t && t !== d.body && t !== d.documentElement && t.nodeType === 1 ? t : null
-      return (el?.closest("eyeoh-component") as HTMLElement | null) ?? el
-    }
+    // What a press is on: a component's part, or the component, or the element.
+    const target = (e: Event): HTMLElement | null => pressedOn(e.target, d)
     let drag: { el: HTMLElement; x0: number; y0: number; from: { x: number; y: number }; rect: DOMRect; others: DOMRect[]; moved: boolean } | null = null
     let shape: { el: HTMLElement; x0: number; y0: number } | null = null
     const editing = () => d.querySelector("[data-eyeoh-editing]") as HTMLElement | null
@@ -442,6 +499,14 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
       live.current.onWheel({ deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, metaKey: e.metaKey, clientX: r.left + e.clientX * k, clientY: r.top + e.clientY * k })
     }
     d.addEventListener("wheel", onWheelIn, { passive: false })
+    // An element picked a moment ago, its board not yet active: the same
+    // press carries on, as a drag of it.
+    const p = pending.current
+    pending.current = null
+    if (p) {
+      const el = byPath(d.body, p.path)
+      if (el) onDown({ target: el, clientX: p.x, clientY: p.y, button: 0, preventDefault: () => {} } as unknown as PointerEvent)
+    }
     return () => {
       stopEditing(true)
       d.removeEventListener("wheel", onWheelIn)
@@ -535,7 +600,7 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
         srcDoc={doc}
         onLoad={() => setReady(true)}
         tabIndex={active ? 0 : -1}
-        className={`absolute top-0 left-0 origin-top-left border-0 ${active ? "" : "pointer-events-none"}`}
+        className={`absolute top-0 left-0 origin-top-left border-0 ${active || pickable ? "" : "pointer-events-none"}`}
         style={{ width: design.width, height: design.height, transform: `scale(${scale})`, colorScheme: "normal" }}
       />
       {box.hover && <div data-outline="hover" className="pointer-events-none absolute outline-1 outline-sulfur/60 outline-dashed" style={at(box.hover)} />}
