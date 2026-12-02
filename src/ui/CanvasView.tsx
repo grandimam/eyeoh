@@ -460,17 +460,15 @@ export function CanvasView({ chromeInset, onHome, projectsPage, library, onBoard
 
 const TOOLS: Array<[string, LucideIcon]> = [
   ["Select", MousePointer],
-  ["Zoom", ZoomIn],
   ["Hand", Hand],
   ["New board", Frame],
   ["Text", Type],
-  ["Shape", Square],
   ["Comment", MessageCircle],
 ]
 
 // The tools the rail's buttons pick, and what each says on hover.
-const TOOL_OF: Record<string, Tool> = { Select: "select", Hand: "hand", Zoom: "zoom", Text: "text", Shape: "shape" }
-const TOOL_TITLE: Record<string, string> = { Select: "Select (V): click a board, double-click a design to go inside", Hand: "Hand (H): drag to move around the canvas", Zoom: "Zoom: click the video where it should zoom in", Text: "Text: click a design to add text", Shape: "Shape: drag on a design to draw a rectangle" }
+const TOOL_OF: Record<string, Tool> = { Select: "select", Hand: "hand", Text: "text" }
+const TOOL_TITLE: Record<string, string> = { Select: "Select (V): click a board, double-click a design to go inside", Hand: "Hand (H): drag to move around the canvas", Text: "Text: click a design to add text" }
 
 // SIZE_LABELS name the sizes in the New board menu.
 const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }

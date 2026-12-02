@@ -30,8 +30,8 @@ them up. See [brief.md](brief.md) for who it's for and why.
 
 The canvas has one bar, docked along its top (it holds the traffic lights
 and moves the window); only the ask bar floats. On its left: all projects
-(the logo), the pages, the selected design's layers, the tools, Insert, the
-zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
+(the logo), the pages, the selected design's layers, the tools (select,
+hand, new board, text, comment), Insert, the canvas zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
 transitions, tools and services, the library folder. Menus and panels open
 below it. The ask bar carries the rest: the project (its menu opens another
 or makes a new one) and Export for the selected board.

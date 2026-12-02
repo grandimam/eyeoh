@@ -443,14 +443,14 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else {
         if (design.width !== 1080 || design.height !== 1080) problems.push(`picking the post size left the board ${design.width}×${design.height}`)
         if (!html.includes("New line")) problems.push("the text tool's text didn't save")
-        if (!/width:\s*300px/.test(html)) problems.push(`resizing the shape from its corner didn't make it 300 px wide: ${html.slice(-400)}`)
+        if (!/data-component="callout"[^>]*style="[^"]*width:\s*356px/.test(html)) problems.push(`resizing the callout from its corner didn't make it 356 px wide: ${html.slice(-400)}`)
         if (!/#2b6cb0|rgb\(43, 108, 176\)/.test(html + design.css)) problems.push("the board's new background didn't save")
       }
       if (Math.abs(t.snapped - 640) > 0.6) problems.push(`dragging the text near the middle didn't snap its centre to 640 (it's at ${t.snapped})`)
       if (!t.guide) problems.push("no guide line showed while snapping")
       if (Math.abs(t.right - 1280) > 0.6) problems.push(`aligning the shape right left its edge at ${t.right}`)
       if (!(t.shapeIndex[1] < t.shapeIndex[0])) problems.push(`sending the shape back didn't move it back (${t.shapeIndex.join(" → ")})`)
-      if (t.shapes !== 3) problems.push(`duplicating and pasting the shape made ${t.shapes} shapes, not 3`)
+      if (t.shapes !== 3) problems.push(`duplicating and pasting the callout made ${t.shapes}, not 3`)
       if (problems.length === 0) done.push("added text and a shape with the tools, resized it from a handle, snapped the text to the centre, aligned, reordered, duplicated, copied and pasted, renamed, recoloured and resized the board")
     }
 
@@ -1165,19 +1165,15 @@ const VERSION_CHECK = `
   original.querySelector("button[aria-label^='Select']").click();
   await sleep(100);
   const before = await exportSelected("full");
-  // From the start, zoom where the click is: three quarters across, a quarter down.
-  document.querySelector("[data-transcript] button[aria-label^='Play from']").click();
-  await sleep(150);
-  const zoomTool = document.querySelector("button[aria-label=Zoom]");
-  zoomTool.click();
-  const pressedNow = zoomTool.getAttribute("aria-pressed");
-  await sleep(100);
-  const pressedLater = zoomTool.getAttribute("aria-pressed") + "/" + zoomTool.isConnected + "/" + document.querySelectorAll("button[aria-label=Zoom]").length;
-  const stage = original.querySelector("[data-stage]");
-  const r = stage.getBoundingClientRect();
-  stage.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width * 0.75, clientY: r.top + r.height * 0.25 }));
-  const zoom = (await until(() => document.querySelector("[data-zoom]"), 5000, "the zoom tool added no zoom (right after the click: " + pressedNow + ", 100 ms later: " + pressedLater + ", zoom tool pressed: " + document.querySelector("button[aria-label=Zoom]").getAttribute("aria-pressed") + ", stage: " + stage.className + ", board selected: " + original.querySelector("button[aria-label^='Select']").getAttribute("aria-pressed") + ", log: " + [...document.querySelectorAll("[data-entry] p")].slice(-2).map((p) => p.textContent).join(" | ") + ")")).textContent;
-  key("Escape");
+  // A zoom from the start, three quarters across and a quarter down: through
+  // the registry's add_zoom (the agent's tool), then undone and redone so the
+  // window shows it as an edit of its own.
+  const boardId = original.dataset.board;
+  await window.eyeoh.runBoardTool(boardId, "add_zoom", { at_ms: 10, duration_ms: 1500, x: 0.75, y: 0.25, scale: 2 });
+  key("z", { metaKey: true }); await sleep(300);
+  key("z", { metaKey: true, shiftKey: true }); await sleep(300);
+  const zoom = (await until(() => document.querySelector("[data-zoom]"), 5000, "add_zoom's zoom didn't show")).dataset.zoom;
+  original.querySelector("button[aria-label^='Select']").click(); await sleep(100);
   const after = await exportSelected("full");
 
   const boardsBefore = new Set([...document.querySelectorAll("[data-board]")].map((b) => b.dataset.board));
@@ -1276,12 +1272,22 @@ const TOOLS_CHECK = `
   p.textContent = "New line";
   p.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(300);
-  // Shape tool: drag from (800, 100) to (1000, 250).
-  await tool("Shape");
-  at("pointerdown", doc.body, 800, 100); at("pointermove", doc.body, 900, 180); at("pointermove", doc.body, 1000, 250); at("pointerup", doc.body, 1000, 250);
+  // Drag the text so its centre comes 2 px short of the middle: it snaps.
+  const text = [...doc.querySelectorAll("p")].find((x) => x.textContent === "New line");
+  const tr = text.getBoundingClientRect();
+  const dx = 640 - 2 - (tr.left + tr.width / 2);
+  at("pointerdown", text, tr.left + 5, tr.top + 5); at("pointermove", text, tr.left + 5 + dx / 2, tr.top + 5); at("pointermove", text, tr.left + 5 + dx, tr.top + 5);
+  const guide = !!(await until(() => card.querySelector("[data-guide=x]"), 1000, "no guide").catch(() => null));
+  at("pointerup", text, tr.left + 5 + dx, tr.top + 5);
   await sleep(300);
-  const shapeEl = () => [...doc.body.querySelectorAll("div")].find((d) => d.style.background && d.style.width && !d.querySelector("*"));
-  const shape = await until(shapeEl, 2000, "the shape tool drew nothing");
+  const nr = text.getBoundingClientRect();
+  const snapped = nr.left + nr.width / 2;
+  // A box to work on: Insert → Callout (a box shape).
+  document.querySelector("button[aria-label=Insert]").click();
+  (await until(() => document.querySelector("[role=menu][aria-label=Insert] [data-insert-kind=callout]"), 2000, "Insert has no callout")).click();
+  await sleep(400);
+  const shapeEl = () => frame.contentDocument.querySelector("eyeoh-component[data-component=callout]");
+  const shape = await until(shapeEl, 2000, "Insert added no callout");
   // Resize it from its bottom-right handle: 100 design pixels wider.
   const handle = await until(() => card.querySelector("[data-handle=se]"), 2000, "no resize handles");
   const scale = card.querySelector("[role=button]").clientWidth / 1280;
@@ -1289,16 +1295,6 @@ const TOOLS_CHECK = `
   const hx = hr.left + hr.width / 2, hy = hr.top + hr.height / 2;
   at("pointerdown", handle, hx, hy); at("pointermove", handle, hx + 100 * scale, hy); at("pointerup", handle, hx + 100 * scale, hy);
   await sleep(300);
-  // Drag the text so its centre comes 3 px short of the middle: it snaps.
-  const text = [...doc.querySelectorAll("p")].find((x) => x.textContent === "New line");
-  const tr = text.getBoundingClientRect();
-  const dx = 640 - 3 - (tr.left + tr.width / 2);
-  at("pointerdown", text, tr.left + 5, tr.top + 5); at("pointermove", text, tr.left + 5 + dx / 2, tr.top + 5); at("pointermove", text, tr.left + 5 + dx, tr.top + 5);
-  const guide = !!(await until(() => card.querySelector("[data-guide=x]"), 1000, "no guide").catch(() => null));
-  at("pointerup", text, tr.left + 5 + dx, tr.top + 5);
-  await sleep(300);
-  const nr = text.getBoundingClientRect();
-  const snapped = nr.left + nr.width / 2;
   // Align the shape to the board's right, then send it back.
   at("pointerdown", shape, shape.getBoundingClientRect().left + 5, shape.getBoundingClientRect().top + 5); at("pointerup", shape, shape.getBoundingClientRect().left + 5, shape.getBoundingClientRect().top + 5);
   await sleep(150);
@@ -1313,7 +1309,7 @@ const TOOLS_CHECK = `
   // Duplicate with ⌘D, copy and paste with ⌘C and ⌘V.
   key("d", { metaKey: true }); await sleep(300);
   key("c", { metaKey: true }); key("v", { metaKey: true }); await sleep(300);
-  const shapes = [...doc.body.querySelectorAll("div")].filter((d) => d.style.background && d.style.width && !d.querySelector("*")).length;
+  const shapes = frame.contentDocument.querySelectorAll("eyeoh-component[data-component=callout]").length;
   // The board itself: let go of the element, rename, recolour, resize.
   key("Escape"); await sleep(200);
   const panel = await until(() => document.querySelector("[data-board-panel]"), 2000, "the board panel didn't show");

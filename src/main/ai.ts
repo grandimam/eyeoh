@@ -340,8 +340,6 @@ const inputs = {
   create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup, page: z.string().min(1).max(60).optional() }),
   make_version: z.object({ board: boardArg, aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
   set_framing: z.object({ board: boardArg, mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
-  add_zoom: z.object({ board: boardArg, at_ms: z.number().int().nonnegative(), duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
-  remove_zoom: z.object({ board: boardArg, id: z.string() }),
   set_design: z.object({ board: boardArg, name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
   add_component: z.object({ board: boardArg, kind: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().positive().optional(), height: z.number().positive().optional(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional() }),
@@ -394,8 +392,6 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ board: boardProp, name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
   make_version: { name: "make_version", description: "Video: make another version of this board in a new shape (9:16 for Reels, Shorts and TikTok; 1:1; 4:5; 16:9), with the same cut, captions and sound. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars.", input_schema: obj({ board: boardProp, aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }, ["aspect"]) },
   set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
-  add_zoom: { name: "add_zoom", description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } }, ["at_ms", "duration_ms", "x", "y", "scale"]) },
-  remove_zoom: { name: "remove_zoom", description: "Video: remove a zoom by its id.", input_schema: obj({ board: boardProp, id: { type: "string" } }, ["id"]) },
   add_component: {
     name: "add_component",
     description: `Put a built-in component on a board: on a design, an element (in the box x, y, width, height in px, or where it usually goes); on a video, a layer over it from at_ms for duration_ms (cut time). kind is one of: ${COMPONENTS.map((c) => c.kind).join(", ")}. props are its fields (left out: the brand's defaults); images are URLs from grab_frame or use_asset. Returns its id.`,
@@ -661,17 +657,6 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     case "set_framing": {
       const a = parse(inputs.set_framing, raw)
       return put(edit(needVideo(a.board), { kind: "framing", ...(a.mode ? { mode: a.mode } : {}), ...(a.focus_x !== undefined ? { x: a.focus_x } : {}), ...(a.focus_y !== undefined ? { y: a.focus_y } : {}) }, null), "changed the framing")
-    }
-    case "add_zoom": {
-      const a = parse(inputs.add_zoom, raw)
-      const board = needVideo(a.board)
-      const next = edit(board, { kind: "add_zoom", atMs: a.at_ms, durationMs: a.duration_ms, x: a.x, y: a.y, scale: a.scale }, null)
-      const added = next.zooms.find((z) => !board.zooms.some((o) => o.id === z.id))
-      return put(next, "added a zoom", added ? `Its id is ${added.id}.` : undefined)
-    }
-    case "remove_zoom": {
-      const a = parse(inputs.remove_zoom, raw)
-      return put(edit(needVideo(a.board), { kind: "remove_zoom", id: a.id }, null), "removed a zoom")
     }
     case "set_design": {
       const a = parse(inputs.set_design, raw)

@@ -6,6 +6,7 @@
 // agent's list (main/mcp.ts); a capability io doesn't build is a server.
 
 import { z } from "zod"
+import { applyEdit } from "./edit"
 import type { Board, Clip, VideoBoard } from "./project"
 
 export interface ToolEnv {
@@ -127,7 +128,32 @@ const moveClip: BoardTool<{ clip: number; to: number }> = {
   },
 }
 
-export const BOARD_TOOLS: Array<BoardTool<never>> = [splitClip, deleteClip, trimClip, moveClip] as unknown as Array<BoardTool<never>>
+const addZoom: BoardTool<{ at_ms: number; duration_ms: number; x: number; y: number; scale: number }> = {
+  name: "add_zoom",
+  description: "Video: zoom in on a point of the recording for a while, easing in and out: zoom on click. at_ms and duration_ms are in the cut's time; x and y are fractions of the recording's width and height from the top left; scale is how far in, 1.1 to 4.",
+  on: "video",
+  input: z.object({ at_ms: ms, duration_ms: z.number().int().min(300), x: z.number().min(0).max(1), y: z.number().min(0).max(1), scale: z.number().min(1.1).max(4) }),
+  properties: { at_ms: { type: "integer" }, duration_ms: { type: "integer" }, x: { type: "number" }, y: { type: "number" }, scale: { type: "number" } },
+  required: ["at_ms", "duration_ms", "x", "y", "scale"],
+  run: (board, a, env) => {
+    const b = video(board, "add_zoom")
+    const next = applyEdit(b, { kind: "add_zoom", atMs: a.at_ms, durationMs: a.duration_ms, x: a.x, y: a.y, scale: a.scale }, env.sourceMs)
+    const added = next.zooms.find((z) => !b.zooms.some((o) => o.id === z.id))
+    return { board: next, action: "added a zoom", ...(added ? { note: `Its id is ${added.id}.` } : {}) }
+  },
+}
+
+const removeZoom: BoardTool<{ id: string }> = {
+  name: "remove_zoom",
+  description: "Video: remove a zoom by its id.",
+  on: "video",
+  input: z.object({ id: z.string().min(1) }),
+  properties: { id: { type: "string" } },
+  required: ["id"],
+  run: (board, a, env) => ({ board: applyEdit(video(board, "remove_zoom"), { kind: "remove_zoom", id: a.id }, env.sourceMs), action: "removed a zoom" }),
+}
+
+export const BOARD_TOOLS: Array<BoardTool<never>> = [splitClip, deleteClip, trimClip, moveClip, addZoom, removeZoom] as unknown as Array<BoardTool<never>>
 
 export function boardTool(name: string): BoardTool<Record<string, unknown>> | undefined {
   return BOARD_TOOLS.find((t) => t.name === name) as BoardTool<Record<string, unknown>> | undefined
