@@ -25,6 +25,7 @@ import { stem, type Board } from "./types"
 
 interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
+  exportButton?: ReactNode // Export, for the selected board: the top bar's right end
   onHome?: () => void // back to all the projects
   projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onShowProject" | "onForget" | "onDropFolder" | "home" | "onShowHome">
   library: ComponentProps<typeof LibraryRail> | null // looks, effects and transitions, on the right
@@ -107,7 +108,7 @@ const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, onHome, projectsPage, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -452,6 +453,7 @@ export function CanvasView({ chromeInset, onHome, projectsPage, library, onBoard
       <ToolRail onHome={onHome} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       <div className="min-w-4 flex-1" />
       {library && <LibraryRail {...library} />}
+      {exportButton && <div className="ml-1 border-l border-line pl-2">{exportButton}</div>}
       </div>
       )}
     </section>

@@ -3,8 +3,6 @@ import { useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from "
 import { clipStarts, plays } from "../shared/edit"
 import type { VideoIndex, Word } from "../shared/media-index"
 import type { Clip } from "../shared/project"
-import type { FirstPassItem } from "../shared/first-pass"
-import { FirstPassStrip } from "./FirstPass"
 import { LayerChips } from "./LayerChips"
 import { Timeline } from "./Timeline"
 import type { LayerOp } from "../shared/ipc"
@@ -30,12 +28,11 @@ interface DockProps {
   onTool?: (name: string, args: Record<string, unknown>) => void // a registry tool on this board
   names: Record<string, string> // their names
   // What io did to this recording on its own, until dismissed.
-  pass?: { items: FirstPassItem[]; onToggle: (item: FirstPassItem) => void; onDismiss: () => void }
 }
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onRemoveEffect, onTool, onSeek, onSeekSource, pass, onLayer, images, indexes, names }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onRemoveEffect, onTool, onSeek, onSeekSource, onLayer, images, indexes, names }: DockProps) {
   const info = board.info
   const index = board.index
   const clips = board.cut?.clips ?? null
@@ -50,7 +47,6 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFra
     <section aria-label={board.video.name} className="flex h-[300px] flex-none flex-col gap-2.5 border-t border-line bg-panel px-4 pt-2.5 pb-2">
       {index ? (
         <>
-          {pass && board.cut && <FirstPassStrip items={pass.items} cut={board.cut} source={source} onToggle={pass.onToggle} onDismiss={pass.onDismiss} />}
           <div className="flex h-6 flex-none items-center gap-3">
             {selection && words.length > 0 ? (
               <SelectionBar words={words} clips={clips} source={source} selection={selection} onEdit={onEdit} onClear={() => onSelect(null)} />

@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from "react"
 // an export is, or say why it can't.
 export type ExportState = { ready: true; presets?: Array<{ id: string; label: string; detail: string }> } | { progress: number } | { why: string }
 
-// ExportButton: Export in the ask bar, for the selected board. Its sizes
-// open above it.
+// ExportButton: Export at the right end of the top bar, for the selected
+// board. Its sizes open below it.
 export function ExportButton({ state, onExport }: { state: ExportState; onExport: (preset?: string) => void }) {
   const running = "progress" in state
   const presets = "ready" in state ? state.presets : undefined
@@ -36,7 +36,7 @@ export function ExportButton({ state, onExport }: { state: ExportState; onExport
         aria-haspopup={presets ? "menu" : undefined}
         aria-expanded={presets ? menu : undefined}
         title={"why" in state ? `Export: ${state.why}` : "Export the selected board"}
-        className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium tabular-nums ${running ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg disabled:cursor-not-allowed disabled:text-fg3 disabled:hover:bg-transparent"}`}
+        className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium tabular-nums ${running ? "bg-sulfur-soft text-sulfur-ink" : "bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3 disabled:hover:brightness-100"}`}
       >
         {running ? (
           `Exporting ${Math.round(state.progress * 100)}%`
@@ -44,12 +44,12 @@ export function ExportButton({ state, onExport }: { state: ExportState; onExport
           <>
             <Upload size={13} strokeWidth={1.9} aria-hidden="true" />
             Export
-            {presets && <ChevronDown size={12} strokeWidth={2} aria-hidden="true" className="-ml-0.5 text-fg3" />}
+            {presets && <ChevronDown size={12} strokeWidth={2} aria-hidden="true" className="-ml-0.5 opacity-70" />}
           </>
         )}
       </button>
       {menu && presets && (
-        <div role="menu" aria-label="Export" className="absolute right-0 bottom-[calc(100%+12px)] z-20 flex w-[210px] flex-col rounded-xl border border-line bg-panel p-1 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
+        <div role="menu" aria-label="Export" className="absolute top-[calc(100%+8px)] right-0 z-30 flex w-[210px] flex-col rounded-xl border border-line bg-panel p-1 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
           {presets.map((p) => (
             <button
               key={p.id}

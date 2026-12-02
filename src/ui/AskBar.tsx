@@ -1,5 +1,5 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, KeyRound, Sparkles, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
 import type { LogEntry } from "./types"
 
@@ -23,7 +23,6 @@ interface Props {
   onOpenFolder?: () => void
   onNewProject?: () => void
   onAllProjects?: () => void // back to the projects page
-  exportButton?: ReactNode // Export, for the selected board
   onRewind?: (task: string, step: number, label: string) => void // back to after a step (-1: before the task)
   files: string[] // the folder's files, for @mentions
   recipes: Array<{ name: string; description: string }> // for /name
@@ -46,12 +45,16 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
+  // Folded to a small pill when not in use, so it hides little of the
+  // canvas; the key form opens only when asked for.
+  const [active, setActive] = useState(false)
+  const [keyOpen, setKeyOpen] = useState(false)
   const [menu, setMenu] = useState(false)
   const [projects, setProjects] = useState(false) // the project chooser
   // @mentions: the file names that match what's typed after an @.
@@ -82,15 +85,21 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
       setMenu(false)
       setProjects(false)
       if (!working) setOpen(false)
+      if (!working && !box.current?.value.trim()) {
+        setActive(false)
+        setKeyOpen(false)
+      }
     }
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       const typing = t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
+        setActive(true)
         box.current?.focus()
       } else if (e.key === "/" && !typing) {
         e.preventDefault()
+        setActive(true)
         box.current?.focus()
       }
     }
@@ -103,6 +112,11 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
   }, [working])
 
   const question = run?.question ?? null
+  const expanded = active || open || menu || projects || !!working || !!draft.trim() || !!question || keyOpen
+  // Opened, the box takes the typing.
+  useEffect(() => {
+    if (active) box.current?.focus()
+  }, [active])
   const matches = mention ? files.filter((f) => f.toLowerCase().includes(mention.query.toLowerCase())).slice(0, 8) : []
   const cmd = /^\/([a-z0-9-]*)$/i.exec(draft)
   const cmds = cmd ? recipes.filter((r) => r.name.startsWith(cmd[1]!.toLowerCase())) : []
@@ -144,7 +158,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
   const card = "rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.12)]"
 
   return (
-    <div ref={root} data-askbar className="absolute bottom-4 left-1/2 z-30 w-[min(600px,calc(100%-120px))] -translate-x-1/2">
+    <div ref={root} data-askbar data-folded={expanded ? undefined : ""} className="pointer-events-none absolute bottom-4 left-1/2 z-30 w-[min(600px,calc(100%-120px))] -translate-x-1/2 [&>*]:pointer-events-auto">
       {(menu || open) && (
         <div className="absolute right-0 bottom-[calc(100%+8px)] left-0 flex flex-col gap-2">
           {menu && (
@@ -340,7 +354,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           ))}
         </div>
       )}
-      {needsKey && onSetKey && (
+      {needsKey && onSetKey && keyOpen && (
         <form
           data-key-form
           className={`mb-2 flex flex-col gap-2 p-3 ${card}`}
@@ -351,7 +365,10 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             void onSetKey(key.trim()).then((problem) => {
               setSavingKey(false)
               setKeyProblem(problem)
-              if (!problem) setKey("")
+              if (!problem) {
+                setKey("")
+                setKeyOpen(false)
+              }
             })
           }}
         >
@@ -365,8 +382,24 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           {keyProblem ? <p className="text-[11.5px] text-lava">{keyProblem}</p> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="w-fit text-[11.5px] text-fg3 underline decoration-fg3/40 hover:text-fg2">Get a key at openrouter.ai/keys</a>}
         </form>
       )}
+      {/* Folded: a small pill that opens the bar (⌘K or / too). */}
+      {!expanded && (
+        <button
+          type="button"
+          data-ask-pill
+          onClick={() => {
+            if (needsKey) setKeyOpen(true)
+            setActive(true)
+          }}
+          className="pointer-events-auto mx-auto flex h-9 max-w-full items-center gap-2 rounded-full border border-line bg-panel px-3.5 text-[12.5px] text-fg2 shadow-[0_4px_16px_rgb(0_0_0/0.10)] hover:text-fg"
+        >
+          {needsKey ? <KeyRound size={13} strokeWidth={1.9} aria-hidden="true" className="flex-none text-sulfur-ink" /> : <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" className="flex-none text-fg3" />}
+          <span className="truncate">{needsKey ? "Connect the AI to ask io" : canAsk ? placeholder : status || placeholder}</span>
+          {!needsKey && <kbd className="flex-none font-sans text-[10.5px] text-fg3">⌘K</kbd>}
+        </button>
+      )}
       {/* While it works, the chat blazes: the open chat, or else the bar. */}
-      <div data-blaze={working && !open ? "" : undefined} className={`${card} ${working && !open ? "blaze" : ""}`}>
+      <div data-blaze={working && !open ? "" : undefined} className={`${card} ${working && !open ? "blaze" : ""} ${expanded ? "" : "hidden"}`}>
         <div className="flex items-end gap-1.5 p-1.5">
           <button type="button" aria-label="Chat history" title="Chats" disabled={!!working} onClick={() => setMenu((m) => !m)} className="grid size-8 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
             <History size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -441,6 +474,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
               } else if (e.key === "Escape") {
                 setOpen(false)
                 setMenu(false)
+                if (!draft.trim()) setActive(false)
                 box.current?.blur()
               }
             }}
@@ -448,7 +482,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />
-          {exportButton}
           {working && !(question && draft.trim()) ? (
             <button type="button" onClick={onStop} aria-label="Stop" className="grid size-8 flex-none place-items-center rounded-lg bg-raised text-fg hover:brightness-125">
               <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />

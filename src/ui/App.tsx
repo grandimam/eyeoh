@@ -15,7 +15,6 @@ import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Expo
 import { boardDurationMs, pageOf, type Aspect, type Board as ProjectBoard, type DesignBoard, type DesignSize, type Page, type VideoBoard } from "../shared/project"
 import { CanvasView, type Tool } from "./CanvasView"
 import { byPath, kindOf, parseBody } from "./design-dom"
-import { firstPass, inEffect, untouched, type FirstPassItem } from "../shared/first-pass"
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
@@ -111,8 +110,6 @@ export function App() {
   const [home, setHome] = useState("")
   // What io did on its own to each recording it imported, by board, until
   // dismissed.
-  const [firstPasses, setFirstPasses] = useState<Record<string, FirstPassItem[]>>({})
-  const passed = useRef(new Set<string>())
   const players = useRef(new Map<string, CutPlayer>())
   const nextLogId = useRef(1)
 
@@ -204,8 +201,6 @@ export function App() {
         const rec = recs.find((r) => r.sourceId && r.sourceId === v.clips[0]?.source)
         return { id: v.id, video: rec?.video ?? { path: "", name: v.name, url: "" }, info: rec?.info, index: rec?.index, sourceId: v.clips[0]?.source ?? rec?.sourceId, cut: v, importing: rec?.index ? undefined : { step: "proxy", overall: 0 } }
       })
-    // What was there when it opened has had its first pass, or never will.
-    for (const v of videos) passed.current.add(v.id)
     setProject(st.project)
     setRecent(st.recent)
     setHome(st.home)
@@ -223,7 +218,6 @@ export function App() {
     setDesignElement(null)
     setInside(false)
     setSelection(null)
-    setFirstPasses({})
     setToasts([]) // notes were about the project before
   }, [bridge])
 
@@ -414,44 +408,6 @@ export function App() {
     window.addEventListener("focus", focus)
     return () => window.removeEventListener("focus", focus)
   }, [refreshFiles])
-
-  // The first pass: once a recording is imported, io tightens its pauses,
-  // cuts its fillers, turns captions on and evens its loudness, as one step
-  // to undo, and shows what it did on the board. Only once, and only on a
-  // board still as it was imported.
-  useEffect(() => {
-    if (!bridge) return
-    for (const b of boards) {
-      if (!b.cut || !b.index || !b.sourceId || passed.current.has(b.id)) continue
-      passed.current.add(b.id)
-      if (!untouched(b.cut, b.index)) continue
-      const items = firstPass(b.index, b.sourceId)
-      if (items.length === 0) continue
-      const boardId = b.cut.id
-      void bridge
-        .editMany(boardId, items.flatMap((i) => i.edits), "io's first pass")
-        .then((r) => {
-          applied(r)
-          setFirstPasses((fp) => ({ ...fp, [b.id]: items }))
-        })
-        .catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't tidy the recording.", detail: cleanError(e), problem: true }))
-    }
-  }, [boards, bridge, applied, note])
-
-  // An item of the first pass, taken back or done again: one step to undo.
-  const togglePass = useCallback(
-    async (id: string, item: FirstPassItem) => {
-      const b = boards.find((x) => x.id === id)
-      if (!bridge || !b?.cut || !b.sourceId) return
-      const on = inEffect(item, b.cut, b.sourceId)
-      try {
-        applied(await bridge.editMany(b.cut.id, on ? item.undo : item.edits, on ? `take back: ${item.label.toLowerCase()}` : item.label.toLowerCase()))
-      } catch (e) {
-        note({ who: "eyeoh", text: "Couldn't change that.", detail: cleanError(e), problem: true })
-      }
-    },
-    [boards, bridge, applied, note],
-  )
 
   // editLayer changes the selected video's layers by hand: one step each.
   const editLayer = useCallback(
@@ -1062,6 +1018,7 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac}
+            exportButton={sel || selDesign ? <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} /> : null}
             onHome={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             projectsPage={
               bridge
@@ -1229,7 +1186,6 @@ export function App() {
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             onAllProjects={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             onRewind={(task, step, label) => void rewind(task, step, label)}
-            exportButton={sel || selDesign ? <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} /> : null}
             files={files.map((f) => f.path)}
             recipes={recipes}
             needsKey={!!ai && !ai.ready}
@@ -1259,15 +1215,6 @@ export function App() {
         {selDesign && <DesignInspector onBoard={() => (setDesignElement(null), setInside(false))} design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />}
         {sel && (
           <Dock
-            pass={
-              firstPasses[sel.id]
-                ? {
-                    items: firstPasses[sel.id]!,
-                    onToggle: (item) => void togglePass(sel.id, item),
-                    onDismiss: () => setFirstPasses(({ [sel.id]: _, ...rest }) => rest),
-                  }
-                : undefined
-            }
             board={sel}
             clock={clock}
             selection={selection}

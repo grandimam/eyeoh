@@ -33,8 +33,17 @@ and moves the window); only the ask bar floats. On its left: all projects
 (the logo), the pages, the selected design's layers, the tools (select,
 hand, new board, text, comment), Insert, the canvas zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
 transitions, tools and services, the library folder. Menus and panels open
-below it. The ask bar carries the rest: the project (its menu opens another
-or makes a new one) and Export for the selected board.
+below it. Export, for the selected board, is the bar's last button, its sizes
+opening below. The ask bar folds to a small pill ("Ask about this video…
+⌘K") when it isn't in use, so it hides little of the canvas; a click, ⌘K or
+/ opens it, and it folds again on a click away with nothing typed (it stays
+open while the agent works or a chat shows). Without a key, the pill offers
+to connect the AI, and only then shows the key form. Opened, it has the
+project (its menu opens another or makes a new one) and the chats.
+
+io doesn't edit a new recording on its own: it plays as recorded until the
+creator asks (/tidy does what the old first pass did: pauses, fillers,
+captions, loudness).
 
 Media is the project's files as CapCut keeps them, in a panel below the
 bar: recordings as their first frame and length (or how far io is with

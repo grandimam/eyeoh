@@ -39,7 +39,7 @@ interface SmokeOptions {
 }
 
 interface ImportResult {
-  pass: { items: string[]; allOn: boolean; shorter: boolean; offThenOn: boolean; undone: boolean } | null
+  pass: { untouched: boolean }
   board: boolean
   imported: boolean
   proxy: boolean
@@ -107,14 +107,6 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (kept !== "ok") problems.push(kept)
     else done.push("the project's earlier chat was in History, with a new chat open")
 
-    // (A picture of the first pass's card, while it shows.)
-    if (process.env.EYEOH_SCREENSHOT) {
-      const seen = await page<boolean>(`const b = await until(board, 10000, "no board"); await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish"); return !!(await until(() => document.querySelector("[data-first-pass]"), 6000, "").catch(() => null));`)
-      if (seen) {
-        await new Promise((r) => setTimeout(r, 600))
-        fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-first-pass.png"), (await win.webContents.capturePage()).toPNG())
-      }
-    }
     const imp = await page<ImportResult>(IMPORT_CHECK)
     if (!imp.board) problems.push("the video didn't appear as a board")
     if (!imp.imported) problems.push("the import didn't finish")
@@ -133,9 +125,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     let saved = savedProject(dir)
     if (!saved) problems.push("no project.json was saved")
     else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
-    if (!imp.pass) problems.push("io didn't tidy the new recording on its own (no first pass)")
-    else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
-    else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
+    if (!imp.pass.untouched) problems.push("io edited the new recording on its own; it should play as recorded until asked")
     // The project folder: the notes at the top, io's own files in .io;
     // no header: Files and Export are in the ask bar, the notes and the theme
     // in its project menu, and the window moves by the Pages pill.
@@ -143,7 +133,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're io's own, in .io")
     const chrome = await page<string>(CHROME_CHECK)
     if (chrome !== "ok") problems.push(chrome)
-    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); io tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
+    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (io doesn't tidy on its own)`)
 
     // 2. Cut three words, play across the cut, undo and redo.
     if (transcribes && problems.length === 0) {
@@ -774,7 +764,7 @@ const HELPERS = `
   const newToast = (seen, re, ms, what) => until(() => [...document.querySelectorAll("[data-toast]")].find((t) => !seen.has(t.dataset.toast) && re.test(t.querySelector("p").textContent)), ms, what);
   const exportSelected = async (preset = "full") => {
     const seen = seenToasts();
-    const button = document.querySelector("[data-askbar] [data-export]");
+    const button = document.querySelector("[data-topbar] [data-export]");
     if (!button || button.disabled) return "Export is off: " + (button && button.title);
     button.click();
     await sleep(50);
@@ -923,7 +913,7 @@ const CHROME_CHECK = `
   if (document.querySelector("header")) return "the window still has a header";
   if (document.querySelector("[data-askbar] button[aria-label=Files]")) return "the ask bar still has a Files button (media is in the top bar)";
   if (!document.querySelector("[data-topbar] [data-media-button]")) return "the top bar has no Media";
-  if (!document.querySelector("[data-askbar] [data-export]")) return "the ask bar has no Export, with a board selected";
+  if (!document.querySelector("[data-topbar] [data-export]")) return "the top bar has no Export, with a board selected";
   if (!document.querySelector("[data-topbar].drag")) return "nothing moves the window (no top bar)";
   if (!document.querySelector("[data-topbar] [role=toolbar][aria-label=Tools]") || !document.querySelector("[data-topbar] [role=toolbar][aria-label=Library]")) return "the tools and the library aren't in the top bar";
   if (document.querySelectorAll("[role=toolbar][aria-label=Tools] button[aria-label=Pages], [role=toolbar][aria-label=Tools] [data-canvas-zoom]").length !== 2) return "the pages and the zoom aren't in the toolbar";
@@ -976,30 +966,10 @@ const FOLDER_CHECK = `
 const IMPORT_CHECK = `
   const b = await until(board, 10000, "no board appeared");
   await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish");
-  // The first pass: io tidies a new recording on its own and says what it
-  // did. Switch an item off and on, then undo the pass, so what follows works
-  // on the recording as imported.
-  let pass = null;
-  const card = await until(() => document.querySelector("[data-first-pass]"), 6000, "").catch(() => null);
-  if (card) {
-    await sleep(300);
-    const items = () => [...card.querySelectorAll("[data-pass-item]")];
-    const ids = items().map((i) => i.dataset.passItem);
-    const allOn = items().every((i) => i.getAttribute("aria-checked") === "true");
-    const shorter = Number(b.dataset.duration) < 4900;
-    const first = items()[0];
-    first.click();
-    await until(() => first.getAttribute("aria-checked") === "false", 3000, "switching off an item of the first pass didn't take");
-    first.click();
-    await until(() => first.getAttribute("aria-checked") === "true", 3000, "switching it back on didn't take");
-    key("z", { metaKey: true }); await sleep(250); // the switch back on
-    key("z", { metaKey: true }); await sleep(250); // the switch off
-    key("z", { metaKey: true }); // the pass
-    const undone = !!(await until(() => items().every((i) => i.getAttribute("aria-checked") === "false"), 3000, "undoing the first pass didn't show on its card").catch(() => false));
-    card.querySelector("button[aria-label=Done]").click();
-    await sleep(200);
-    pass = { items: ids, allOn, shorter, offThenOn: true, undone };
-  }
+  // io doesn't edit a new recording on its own: it plays as recorded (the
+  // creator asks for /tidy when they want it).
+  await sleep(1500);
+  const pass = { untouched: !document.querySelector("[data-first-pass]") && Number(b.dataset.duration) >= 4900 };
   const imported = b.dataset.import === "done";
   const video = b.querySelector("video[data-active]");
   const proxy = video.getAttribute("src").includes("%2Fmedia%2F");
@@ -1639,6 +1609,8 @@ const LAYER_CHECK = `
 
 const KEY_CHECK = `
   const ready = !!(await window.eyeoh.aiStatus()).ready;
+  // Without a key, the folded bar offers to connect the AI; that opens the form.
+  if (!ready && !document.querySelector("[data-key-form]")) { document.querySelector("[data-ask-pill]")?.click(); await sleep(200); }
   const form = document.querySelector("[data-key-form]");
   if (ready || !form) return { ready, form: !!form, problem: "" };
   const input = form.querySelector("input[aria-label='OpenRouter key']");
