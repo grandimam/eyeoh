@@ -8,83 +8,171 @@
 <h1 align="center">io</h1>
 
 <p align="center">
-  <b>The design studio built on AI, and built out by everyone.</b><br>
-  Say what you want; io's agent makes the cut, the captions, the thumbnail.<br>
-  Bring your own effects, filters, sounds and tools: every one is a plugin.
+  <b>Make your videos by asking for them.</b><br>
+  Turn raw recordings into finished videos, Shorts and thumbnails by saying what you want.<br>
+  Then make io yours with looks, effects and sounds from anyone.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/family-jove-1b1b1f" alt="Part of the jove family">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="macOS">
-  <img src="https://img.shields.io/badge/plugins-effects%20%7C%20components%20%7C%20recipes%20%7C%20MCP-8A2BE2" alt="Plugins: effects, components, recipes, MCP">
+  <img src="https://img.shields.io/badge/for-macOS-lightgrey" alt="For macOS">
   <img src="https://img.shields.io/badge/status-early-orange" alt="Early status">
   <a href="https://x.com/thegrandimam"><img src="https://img.shields.io/badge/follow-%40thegrandimam-black?logo=x" alt="Follow @thegrandimam on X"></a>
 </p>
 
 <p align="center">
-  <a href="#what-io-is">What io is</a> ·
-  <a href="#bring-your-own">Bring your own</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#the-jove-family">The jove family</a> ·
-  <a href="docs/design.md">Design</a> ·
-  <a href="#who-built-it">Who built it</a>
+  <a href="#what-you-can-do">What you can do</a> ·
+  <a href="#what-its-like">What it's like</a> ·
+  <a href="#make-it-yours">Make it yours</a> ·
+  <a href="#your-work-stays-yours">Your work stays yours</a> ·
+  <a href="#get-io">Get io</a> ·
+  <a href="#the-jove-family">The jove family</a>
 </p>
 
 ---
 
-## What io is
+You recorded the video. Now comes the part that takes all evening: cutting
+the pauses, adding captions, making a Short, designing a thumbnail, writing
+the description. **io does that part for you.** Open your recordings, say
+what you want in plain words, and watch it happen. If something isn't
+right, say so, or fix it yourself with a click.
 
-io is a video and design studio for creators, built from the ground up on
-AI. There's no wall of panels to learn. You open a folder of recordings,
-pictures and music, and ask: *"cut the dead air and add captions"*, *"three
-thumbnails in my brand"*, *"a Short from the best part"*. io's agent reads
-the project, plans, does the work with real tools, checks what it made, and
-asks when the call is yours. Everything it does is on the canvas, and you
-can take over by hand at any point.
+## What you can do
 
-What makes io different is that **everything it can do is a plugin**. The
-look of a video, a transition, a title card, a slash command, a stock
-footage service: each is a file or a tool that anyone can write and share,
-and the agent picks it up the moment it's there. io ships a good set. The
-rest comes from you.
+**Clean up a recording.**
+*"Cut the long pauses and the ums."* io trims the dead air and filler words
+and keeps you sounding natural.
 
-- **Built on AI, not bolted on.** The agent is the main way in, and it
-  works through the same tools you click, so there's nothing it can do that
-  you can't, and nothing you do that it can't follow.
-- **Bring your own everything.** Looks, filters, transitions, components,
-  recipes and whole services plug in without touching io's code.
-- **Your project is a folder.** Your files stay where they are, organised
-  your way. io keeps its own notes and history hidden inside, the way a
-  repo keeps `.git`.
-- **Nothing happens behind your back.** io never edits on its own. Every
-  change is visible and undoable, and you can go back to any step of a task.
-- **Local first.** Importing, transcribing and rendering run on your Mac.
-  Only the transcript and a few small frames go to the model.
+**Add captions.** *"Turn on captions."* Word by word, in time with your
+voice, burned into the export.
 
-## Bring your own
+**Turn one video into Shorts.** *"Find the two best moments and make them
+vertical Shorts."* io picks the strongest parts, reframes them to 9:16 and
+captions them.
 
-| Plugin | What it is | Where it lives |
-|---|---|---|
-| **Looks, filters, effects, transitions** | One Markdown file: how it previews (CSS) and how it exports (an ffmpeg filter) | `~/.io/effects/` for every project, `.io/effects/` for one |
-| **Components** | Title cards, lower thirds, end screens, callouts: a template with fields, in your brand | built in, plus `.io/components/` |
-| **Recipes** | Your own slash commands, like `/thumbnail` or `/shorts`: a task in Markdown | built in, plus `.io/recipes/` |
-| **Services** | MCP servers, as in Claude Code: stock footage, voiceovers, music, background removal, anything with tools | `~/.io/mcp.json` |
-| **Sound** | Music and audio from your project, under any video, ducked under speech | your project's Media |
-| **Tools** | io's own capabilities (split, trim, zoom, apply a look…), shared by the agent and the app | `src/shared/tools.ts` |
+**Make thumbnails.** *"Three thumbnails in my style."* Three different ideas
+appear side by side, built from frames of your video. Keep the one you like.
 
-The agent can make plugins too. Ask for *"a VHS look"* and it writes the
-file into your library; ask for *"a quote card I can reuse"* and it saves a
-component for the project. Sound effects as plugins, text animations and
-true crossfades are next.
+**Write the YouTube package.** *"/package"* gives you five title ideas, a
+description and chapters with timestamps, ready to paste.
 
-### A look, in one file
+**Use your best takes.** *"Use the best take of each part."* io builds one
+cut from several recordings.
+
+**Add titles and cards.** *"Add a title card, a lower third with my name,
+and an end screen."* All in your fonts and colours.
+
+**Give it a look.** Warm, cool, cinematic, black and white, vintage. Add a
+blur, film grain or a flash between scenes. One click, or just ask.
+
+**Add music.** Drop in a track and io puts it under your video, quieter
+whenever you're talking.
+
+**Make it by hand when you want to.** Delete words from the transcript to
+cut them from the video. Trim and reorder clips on the timeline. Drag a
+title, retype it, change its colour. Undo anything.
+
+## What it's like
+
+> **You:** Make this week's video from these two takes. Cut the pauses, add
+> captions, and give me three thumbnails.
+>
+> **io:** *reads both recordings, plans the steps, keeps the best take of
+> each part, cuts the pauses, turns on captions, makes three thumbnails from
+> your best frames, checks they read at a small size, and tells you what it
+> did.*
+>
+> **You:** The second thumbnail, but with a bigger headline.
+>
+> **io:** *does exactly that.*
+
+Everything io does appears on the canvas as it works: your videos and
+designs side by side, each video with its own player and timeline. When io
+isn't needed, it's a small *Ask io* button out of your way.
+
+## Make it yours
+
+io comes with a good set of looks, transitions, title cards and shortcuts.
+The rest can come from anyone, and once something is in your library, every
+project can use it.
+
+- **New looks and effects.** Get one from someone else, or just ask: *"make
+  me a VHS look"*. io creates it, adds it to your library and puts it on
+  your video. You see each one on your own footage before you use it.
+- **Your brand, everywhere.** Tell io your fonts, colours and logo once.
+  Every title, thumbnail and card follows them.
+- **Your own shortcuts.** Do something often? Save it as a command, like
+  `/weekly`, and run it with one line.
+- **Your own templates.** A quote card, a recurring intro: ask io to make it
+  reusable, and it's there next time.
+- **Outside services.** Connect services for stock footage, AI voiceovers,
+  music or background removal. io uses them for you, and what they make
+  lands in your project, ready to use.
+
+## Your work stays yours
+
+- **Your project is just a folder.** Your files stay where you put them,
+  organised your way.
+- **Nothing changes behind your back.** io only edits when you ask, and
+  shows every change as it makes it.
+- **Undo anything, or go back to any step** of what io did.
+- **It runs on your Mac.** Your recordings are imported, transcribed and
+  exported on your computer. Only the transcript and a few small frames are
+  sent to the AI.
+- **It remembers your channel.** Who it's for, how it looks and sounds: io
+  keeps notes and follows them, and changes them only when you say so.
+
+## Get io
+
+io is early, and there's no download yet. If you're comfortable with a
+terminal, you can build it yourself:
+
+```sh
+brew install ffmpeg whisper-cpp
+npm install
+npm run fetch-model
+npm run dev
+```
+
+The AI runs through [OpenRouter](https://openrouter.ai) with your own key:
+paste it into io the first time it asks. A task on a short recording costs
+a few cents.
+
+## The jove family
+
+io belongs to the **jove** family: small, local-first apps for getting real
+work done with AI, sharing one look and one way of working.
+
+| | |
+|---|---|
+| [**jove**](https://jove.grandimam.dev) | Your coding agents, on your machine. A shared board for Claude Code, Codex and opencode. |
+| **io** | Your videos, made by asking. Recordings in, finished videos, Shorts and thumbnails out. |
+
+io is named for Io, the moon of Jupiter that keeps reshaping its own
+surface.
+
+## Who built it
+
+io is built and maintained by **Fauzan**, who works on autonomous software
+systems. It started from the same idea as jove: AI is now good enough to do
+real work, and what's missing is a place where you stay in charge of it.
+
+- Website: [grandimam.com](https://grandimam.com)
+- X: [@thegrandimam](https://x.com/thegrandimam)
+- GitHub: [@grandimam](https://github.com/grandimam)
+
+---
+
+<details>
+<summary><b>For makers: create a look, effect or transition</b></summary>
+
+A look is one small text file. Save it in `~/.io/effects/` (every project)
+or a project's `.io/effects/` folder, and it appears in io's Looks tab:
 
 ```md
 ---
 name: Sunset
-kind: look                 # look | effect | transition
+kind: look                 # look, effect or transition
 description: Warm, orange evening light
 css: sepia(0.3) saturate(1.3) hue-rotate(-12deg)
 ffmpeg: colortemperature=temperature=4500,eq=saturation=1.3
@@ -92,12 +180,17 @@ ffmpeg: colortemperature=temperature=4500,eq=saturation=1.3
 For golden-hour talking heads.
 ```
 
-Save it in `~/.io/effects/sunset.md`. It shows up in the Looks tab with a
-preview on your own footage, the agent can use it by name, and export
-renders it the way it previews. Only safe CSS and pixel-only ffmpeg filters
-run, so a shared look can't read your files.
+`css` is how it previews in io; `ffmpeg` is how it's exported. Only filters
+that change pixels are allowed, so a shared look can't touch your files.
+More in [docs/design.md](docs/design.md).
 
-### A service, in one line
+</details>
+
+<details>
+<summary><b>For makers: connect a service</b></summary>
+
+io connects to MCP servers, the same way Claude Code does. List them in
+`~/.io/mcp.json`:
 
 ```json
 {
@@ -107,113 +200,38 @@ run, so a shared look can't read your files.
 }
 ```
 
-Add it to `~/.io/mcp.json` and its tools join io's own. What it returns
-(clips, pictures, audio) lands in your project, and io reads it like any
-other file. The Tools panel in the top bar shows what's connected. A
-service runs on your Mac with access to your files, so add only ones you
-trust.
+Their tools become things io can do, and what they return lands in your
+project. The Tools panel in io's top bar shows what's connected. A service
+runs on your Mac with access to your files, so add only ones you trust.
 
-## How it works
+</details>
 
-**The agent edits the project, never the pixels.** A project is a file that
-describes the work: which parts of which recordings play, the captions,
-looks, layers and sound, and the designs beside them. The canvas plays it
-live and only export renders a file. Three versions of a cut cost almost
-nothing, every change can be undone, and the agent can only do what io's
-tools allow.
+<details>
+<summary><b>For developers</b></summary>
 
-**One set of tools, two hands.** Every capability is a tool with a name, a
-description and a checked input. The agent is handed all of them, plus the
-tools of any service you connect. The timeline's Split, the Looks tab and
-the crop call the same tools from a button.
-
-**Context, like Claude Code.** io keeps notes on your channel (who it's
-for, how it looks and sounds) that the agent reads before every task, and
-changes only when you ask. Chats are kept with the project and pick up
-where you left off; checkpoints let you go back to any step of a task.
-
-**A canvas, not a stack of panels.** Videos and designs sit side by side on
-pages. Each video has its own player and a timeline with its video, sound,
-looks and layers. One bar along the top holds the tools, your media and the
-library; the agent is a small *Ask io* pill until you need it.
-
-More in [docs/design.md](docs/design.md) and [docs/brief.md](docs/brief.md).
-
-## Quick start
-
-io is early. Build it from source for now:
+You need Node 22 or later, ffmpeg and whisper.cpp. For the AI while
+developing, you can put your key in `.env` (ignored by git):
+`OPENROUTER_API_KEY=sk-or-…`.
 
 ```sh
-brew install ffmpeg whisper-cpp
-npm install
-npm run fetch-model   # the speech model, once per machine (about 142 MB)
-npm run dev           # open io
-```
-
-The agent runs on Claude Opus 5.5 through [OpenRouter](https://openrouter.ai)
-with your own key: paste it into io when it asks, and it's kept encrypted on
-your Mac. A task on a short recording costs a few cents.
-
-New projects go in `~/Movies/io`, but any folder can be a project: open it
-from the projects page.
-
-## The jove family
-
-io belongs to the **jove** family: small, local-first apps for working with
-AI agents, sharing one mark and one way of working.
-
-| | |
-|---|---|
-| [**jove**](https://jove.grandimam.dev) | Your coding agents, on your machine. A local task board for Claude Code, Codex and opencode. |
-| **io** | Your creative agent. A plugin-based studio for videos and everything around them. |
-
-io is named for Io, the innermost of Jupiter's large moons and the most
-volcanically active world in the solar system: it keeps reshaping its own
-surface. The mark, colours and type are in [docs/brand.md](docs/brand.md).
-
-## Who built it
-
-io is built and maintained by **Fauzan**, who works on autonomous software
-systems. It started from the same idea as jove: agents are now good enough
-to do real work, and what's missing is a place where people stay in charge
-of it.
-
-- Website: [grandimam.com](https://grandimam.com)
-- X: [@thegrandimam](https://x.com/thegrandimam)
-- GitHub: [@grandimam](https://github.com/grandimam)
-
-## Development
-
-You need Node 22 or later, ffmpeg, and whisper.cpp for transcripts (see
-[Quick start](#quick-start)). For the agent while developing, you can put
-your key in `.env` (ignored by git): `OPENROUTER_API_KEY=sk-or-…`.
-
-```sh
-npm run dev                    # the UI on a Vite dev server, inside the Electron window
+npm run dev                    # io in a dev window
 npm run dev -- ~/Movies/demo   # the same, opening a folder as the project
 npm run check                  # typecheck and tests
-npm run smoke                  # build, open io hidden and work through a real project
-                               # end to end (import, cut, captions, timeline, looks,
-                               # designs, pages, projects, export), then quit
-EYEOH_SMOKE_AI=1 npm run smoke # the same, plus real agent tasks (uses credits)
+npm run smoke                  # open io hidden and work through a real project end to end
+EYEOH_SMOKE_AI=1 npm run smoke # the same, plus real AI tasks (uses credits)
 npm run dist                   # package for macOS (a DMG per CPU) into dist/release
 ```
 
-Packaged apps carry their own `ffmpeg`, `ffprobe` and `whisper-cli`. Put them
-in `resources/bin/<arch>/` (`arm64` or `x64`) before `npm run dist`; see
-[resources/bin/README.md](resources/bin/README.md).
-
-<details>
-<summary><b>Repository layout</b></summary>
+Packaged apps carry their own `ffmpeg`, `ffprobe` and `whisper-cli`: put
+them in `resources/bin/<arch>/` before `npm run dist` (see
+[resources/bin/README.md](resources/bin/README.md)).
 
 ```
-src/main/      the main process: the window, projects, the agent loop, MCP
-               services, export
-src/preload/   the bridge, the UI's only way to the rest of the app
-src/worker/    a separate process for heavy work: import, export, waveforms
-src/shared/    the project's schema, the tool registry, the library, components
-src/ui/        the React UI: canvas, top bar, timeline, Ask io
-resources/bin/ ffmpeg, ffprobe and whisper-cli, bundled per CPU
+src/main/      the app's main process: the window, projects, the AI, services, export
+src/preload/   the bridge between the window and the rest of the app
+src/worker/    heavy work in its own process: import, export, waveforms
+src/shared/    the project format, the tools, the library, components
+src/ui/        the interface: canvas, top bar, timeline, Ask io
 docs/          the brief, the design and the brand
 ```
 
