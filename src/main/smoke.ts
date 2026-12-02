@@ -36,7 +36,7 @@ interface SmokeOptions {
   open: (file: string) => void // opens the file's folder as the project
   binDir: string
   modelPath: string
-  // Puts a component on a board as jovio would (making things is the AI's;
+  // Puts a component on a board as jove would (making things is the AI's;
   // the creator edits what's made), standing in for it here.
   place: (board: string, kind: string, atMs?: number) => void
 }
@@ -95,7 +95,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
     // 1. Import.
-    // The project is the folder the video is in: jovio reads the recording
+    // The project is the folder the video is in: jove reads the recording
     // on its own, with nothing on the canvas; Files (⌘B) shows it, and a
     // double-click makes a board.
     const flow = await page<{ name: string; emptyCanvas: boolean; state: string; project: string; home: boolean; brief: boolean }>(FOLDER_CHECK)
@@ -103,8 +103,8 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
     else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
     else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
     else if (!flow.home) problems.push("the project didn't open on an empty canvas with the timeline under it")
-    else if (!flow.brief) problems.push("jovio's box doesn't ask what we're making in an empty project")
-    else done.push(`opened the folder as the project ("${flow.project}" in the header) on an empty canvas with its timeline, jovio's box asking what we're making; jovio read ${flow.name} on its own, and it went on the canvas from Media`)
+    else if (!flow.brief) problems.push("jove's box doesn't ask what we're making in an empty project")
+    else done.push(`opened the folder as the project ("${flow.project}" in the header) on an empty canvas with its timeline, jove's box asking what we're making; jove read ${flow.name} on its own, and it went on the canvas from Media`)
 
     // The chat kept from before is in History, and a new one is open.
     const kept = await page<string>(CHATS_CHECK)
@@ -129,15 +129,15 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
     let saved = savedProject(dir)
     if (!saved) problems.push("no project.json was saved")
     else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
-    if (!imp.pass.untouched) problems.push("jovio edited the new recording on its own; it should play as recorded until asked")
-    // The project folder: the notes at the top, jovio's own files in .jovio;
+    if (!imp.pass.untouched) problems.push("jove edited the new recording on its own; it should play as recorded until asked")
+    // The project folder: the notes at the top, jove's own files in .jovio;
     // no header: Files and Export are in the ask bar, the notes and the theme
     // in its project menu, and the window moves by the Pages pill.
     if (!fs.existsSync(path.join(dir, ".jovio", "notes.md")) || !fs.existsSync(path.join(dir, ".jovio", "index"))) problems.push("the project folder has no notes in .jovio, or no index")
-    if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're jovio's own, in .jovio")
+    if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're jove's own, in .jovio")
     const chrome = await page<string>(CHROME_CHECK)
     if (chrome !== "ok") problems.push(chrome)
-    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (jovio doesn't tidy on its own)`)
+    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (jove doesn't tidy on its own)`)
 
     // 2. Cut three words, play across the cut, undo and redo.
     if (transcribes && problems.length === 0) {
@@ -355,7 +355,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
         else done.push(`/package wrote package.md (${text.split("\n").length} lines, chapters from 0:00)`)
         // Asked about a picked layer: pick a title, ask for it bigger.
         const g = await page<{ before: number; after: number; said: string; toast: string; picked: string }>(AI_CHIP_CHECK)
-        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; jovio said "${g.said}"; last note "${g.toast}"`)
+        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; jove said "${g.said}"; last note "${g.toast}"`)
         else done.push(`picked a title and asked for it bigger: ${g.before}px → ${g.after}px`)
       }
     }
@@ -405,7 +405,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
       if (!d.outline) problems.push("clicking the title didn't outline it")
       if (!d.layer) problems.push("the layers list didn't follow the selection")
       if (!/translate:\s*40px 20px/.test(html)) problems.push(`dragging the title didn't move it 40 by 20: ${html.slice(0, 200)}`)
-      if (!html.includes("Hello jovio")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
+      if (!html.includes("Hello jove")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
       if (!html.includes("Fraunces")) problems.push(`choosing Fraunces didn't save: ${html.slice(0, 200)}`)
       if (html.includes("A line about it")) problems.push("deleting the subtitle from the layers list didn't save")
       if (html.includes("contenteditable") || html.includes("data-eyeoh")) problems.push("the editor's own marks were saved in the design")
@@ -431,7 +431,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
     if (problems.length === 0) {
       const snap = await page<{ snapped: number; guide: boolean }>(TOOLS_CHECK)
       await new Promise((r) => setTimeout(r, 400))
-      const hello = savedProject(dir)?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.html.includes("Hello jovio"))
+      const hello = savedProject(dir)?.project.boards.find((b): b is DesignBoard => b.kind === "design" && b.html.includes("Hello jove"))
       if (hello) place(hello.id, "callout")
       await new Promise((r) => setTimeout(r, 600))
       const t = { ...snap, ...(await page<{ right: number; shapeIndex: [number, number]; shapes: number; name: string; widthShown: string }>(TOOLS_BOX_CHECK)) }
@@ -463,13 +463,13 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
       else if (Math.abs(c.panned + 50) > 2) problems.push(`two fingers panned the canvas ${c.panned} px, not −50`)
       else if (!c.zoomed) problems.push("a pinch didn't zoom the canvas")
       else if (!c.inside || !c.out) problems.push(`a double-click ${c.inside ? "" : "didn't go "}inside the design${c.out ? "" : ", and esc didn't come out"}`)
-      else if (c.designChips.length > 0 || c.freeChips.length > 0 || c.pill) problems.push(`jovio's panel isn't clean: suggestions (${[...c.designChips, ...c.freeChips].join(", ")})${c.pill ? " and a selection pill" : ""}`)
-      else if (!c.atBottom) problems.push("jovio's panel moved")
+      else if (c.designChips.length > 0 || c.freeChips.length > 0 || c.pill) problems.push(`jove's panel isn't clean: suggestions (${[...c.designChips, ...c.freeChips].join(", ")})${c.pill ? " and a selection pill" : ""}`)
+      else if (!c.atBottom) problems.push("jove's panel moved")
       else if (!c.chooser) problems.push("the sidebar doesn't list the projects (this one current) with New video")
-      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; jovio's panel stayed clean and put, and the sidebar lists the projects")
+      else done.push("dragged a board by its name (and undid it), panned with two fingers, pinched to zoom, went inside a design and out; jove's panel stayed clean and put, and the sidebar lists the projects")
     }
 
-    // Components: jovio places them; picked, their fields are in the
+    // Components: jove places them; picked, their fields are in the
     // inspector, and changing one re-renders it.
     if (problems.length === 0) {
       const first = savedProject(dir)?.project.boards.find((b): b is DesignBoard => b.kind === "design")
@@ -478,14 +478,14 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
       const k = await page<{ inserted: boolean; fields: string[]; changed: boolean; layer: string }>(COMPONENT_CHECK)
       saved = savedProject(dir)
       const html = saved?.project.boards.filter((b): b is DesignBoard => b.kind === "design").map((b) => b.html).join("") ?? ""
-      if (!k.inserted) problems.push("the thumbnail jovio placed isn't on the design")
+      if (!k.inserted) problems.push("the thumbnail jove placed isn't on the design")
       else if (!k.fields.includes("headline")) problems.push(`the inspector doesn't show the thumbnail's fields (${k.fields.join(", ")})`)
       else if (!k.changed || !html.includes("Hand made")) problems.push("changing the thumbnail's headline in the inspector didn't re-render and save it")
       else if (!/^Thumbnail/.test(k.layer)) problems.push(`the layers list calls the component "${k.layer}"`)
-      else done.push("a thumbnail component placed on a design (as jovio does) was picked from the layers, and its headline changed in the inspector")
+      else done.push("a thumbnail component placed on a design (as jove does) was picked from the layers, and its headline changed in the inspector")
     }
 
-    // Layers over a video: one jovio placed, in the Layers panel; its name
+    // Layers over a video: one jove placed, in the Layers panel; its name
     // and length changed by hand in the layer editor, removed, undone.
     if (problems.length === 0) {
       const vb = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
@@ -495,7 +495,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
       const lc = await page<{ chip: boolean; editor: boolean; panel?: string }>(LAYER_CHECK)
       const v = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")
       const added = v?.layers.length === before + 1 ? v.layers[v.layers.length - 1] : undefined
-      if (!lc.chip) problems.push("the lower third jovio placed on the video has no chip on the timeline")
+      if (!lc.chip) problems.push("the lower third jove placed on the video has no chip on the timeline")
       else if (lc.panel !== "ok") problems.push(lc.panel ?? "the video's Layers panel wasn't checked")
       else if (!lc.editor) problems.push("clicking the layer chip didn't open its editor")
       else if (!added || !added.html.includes("Grace") || added.durationMs !== 2000) problems.push(`the lower third saved as ${JSON.stringify(added && { len: added.durationMs, grace: added.html.includes("Grace") })}`)
@@ -505,7 +505,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
         const back = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video")?.layers.length ?? -1
         if (!gone) problems.push("removing the layer didn't")
         else if (back !== before) problems.push(`undoing left ${back} layers, not ${before}`)
-        else done.push("a lower third placed over the video (as jovio does) showed in its Layers panel; renamed it and set its length in the layer editor, removed it, undid")
+        else done.push("a lower third placed over the video (as jove does) showed in its Layers panel; renamed it and set its length in the layer editor, removed it, undid")
       }
     }
 
@@ -555,10 +555,10 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
       if (!pc.back) problems.push("removing the page didn't bring its design back to the first page")
       if (!pc.undone) problems.push("⌘Z didn't bring the removed page back with its design")
       if (!saved?.project.pages.some((p) => p.name === "Covers")) problems.push(`project.json's pages are ${JSON.stringify(saved?.project.pages)}`)
-      if (!pc.freshChat) problems.push("jovio's panel isn't on the right with its chat, or a chat picked from the history didn't show")
-      if (!pc.oldLog) problems.push("esc in the box hid jovio's panel's chat")
+      if (!pc.freshChat) problems.push("jove's panel isn't on the right with its chat, or a chat picked from the history didn't show")
+      if (!pc.oldLog) problems.push("esc in the box hid jove's panel's chat")
       if (pc.chatsAfterDelete !== 1) problems.push(`the chat history lists ${pc.chatsAfterDelete} chats, not 1`)
-      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; jovio's panel keeps its chat, and a chat from its history shows")
+      if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; jove's panel keeps its chat, and a chat from its history shows")
     }
 
     // The timeline's clip tools (the agent's split_clip and delete_clip):
@@ -599,7 +599,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
         if (!/^Exported/.test(out)) problems.push(`exporting with the library's effects: ${out}`)
         else if (gone !== "ok") problems.push(gone)
         else {
-          done.push(`effects: the creator's own look is in the library jovio knows; noir and dip to black, put on as jovio does, showed on the timeline and exported (${out.replace(/^Exported /, "")}); the look came off from the timeline`)
+          done.push(`effects: the creator's own look is in the library jove knows; noir and dip to black, put on as jove does, showed on the timeline and exported (${out.replace(/^Exported /, "")}); the look came off from the timeline`)
         }
       }
     }
@@ -665,9 +665,11 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
       if (pp !== "ok") problems.push(pp)
       else {
         if (process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-projects.png"), (await win.webContents.capturePage()).toPNG())
-        const back = await page<string>(`document.querySelector("[data-projects-board] [data-recent] button").click(); await until(() => document.querySelector("[data-askbar]") && document.querySelector("[data-board]"), 8000, "the project didn't open from its card"); await sleep(300); return "ok";`)
+        let back = await page<string>(`document.querySelector("[data-projects-list] [data-project-row]").click(); await until(() => document.querySelector("[data-pieces-board]"), 8000, "the project didn't open on its Board from its row"); await sleep(600); if (document.querySelector("[data-tool=point][aria-pressed=true], [aria-label='Point and ask'][aria-pressed=true]")) return "C on the board also picked Point and ask on the canvas"; return "ok";`)
+        if (back === "ok" && process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-board.png"), (await win.webContents.capturePage()).toPNG())
+        if (back === "ok") back = await page<string>(`document.querySelector("[data-tabs] [data-view=canvas]").click(); await until(() => document.querySelector("[data-askbar]") && document.querySelector("[data-board]"), 8000, "the Canvas tab didn't show the project"); await sleep(300); return "ok";`)
         if (back !== "ok") problems.push(back)
-        else done.push("Projects in the header showed the projects as a board (this one under Exported, with its picture), a list and an overview (exports counted), with New video and where projects live, no toolbar or panel; it opened again from its card")
+        else done.push("the project's Board showed a piece for each board in jove's columns (with its video), a piece opened in its sheet, C made a planned piece; List, Insights and Settings showed; the channel's Overview listed the project (exports counted), Home had the channel's card; the project opened again on its Board from its row")
       }
     }
 
@@ -685,7 +687,7 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
         ["video", `const v = document.querySelector("[data-board] [aria-label^=Select]"); if (v) v.click(); await sleep(500); const pv = document.querySelector("[data-board] video[data-active]"); if (pv) pv.currentTime = Math.min(1.4, pv.duration / 2); const h = document.querySelector("button[aria-label='Chat history']"); if (h && !document.querySelector("[data-entry=eyeoh]")) { h.click(); await sleep(150); document.querySelector("[data-chat=cearlier]")?.click(); } await sleep(500); return true;`],
       ] as const
       for (const theme of ["", "-other"]) {
-        if (theme) await page(`const t = document.querySelector("[data-theme-toggle]"); if (t) t.click(); await sleep(300); return true;`)
+        if (theme) await page(`await userMenu(); document.querySelector(document.documentElement.classList.contains("dark") ? "[data-theme-light]" : "[data-theme-dark]").click(); await sleep(400); return true;`)
         for (const [name, script] of views) {
           await page(script)
           fs.writeFileSync(shot.replace(/\.png$/, `-${name}${theme}.png`), (await win.webContents.capturePage()).toPNG())
@@ -707,16 +709,16 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
         if (!item) return "the new project isn't in the sidebar, current";
         if (!document.querySelector("[data-empty]") || !document.querySelector("[data-empty-timeline]")) return "the new project didn't open on an empty canvas with its timeline";
         // Settings: the model, where projects go.
-        document.querySelector("[data-sidebar] [data-sidebar-settings]").click();
+        (await userMenu()).click();
         const settings = await until(() => document.querySelector("[data-settings]"), 3000, "").catch(() => null);
         if (!settings) return "Settings didn't open";
         const sonnet = await until(() => settings.querySelector("[data-model='anthropic/claude-sonnet-5.5']"), 2000, "").catch(() => null);
         if (!sonnet || !settings.querySelector("[data-projects-dir]")) return "Settings doesn't offer the model and where projects go";
         sonnet.click();
         await until(async () => (await window.eyeoh.aiStatus()).model === "anthropic/claude-sonnet-5.5", 3000, "picking Sonnet in Settings didn't change the model");
-        document.querySelector("[data-sidebar] [data-sidebar-settings]").click();
-        await sleep(150);
-        // Deleting: a project jovio made, from its menu in the sidebar
+        [...document.querySelectorAll("[data-sidebar-project]")].find((b) => b.getAttribute("aria-current") === "page").click();
+        await until(() => document.querySelector("[data-page]:not(.hidden)"), 3000, "the project didn't show again from the sidebar");
+        // Deleting: a project jove made, from its menu in the sidebar
         // (right-click), asked first; a folder opened as a project has no
         // Delete, only Remove from list.
         const rightClick = (el) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }));
@@ -725,13 +727,13 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
         if (!theirs) return "the folder opened as a project isn't in the sidebar";
         rightClick(theirs);
         const m = await until(() => document.querySelector("[data-project-menu]"), 2000, "right-clicking a project in the sidebar didn't show its menu");
-        if (m.querySelector("[data-delete-project-item]")) return "a folder opened as a project offers Delete; only projects jovio made should";
+        if (m.querySelector("[data-delete-project-item]")) return "a folder opened as a project offers Delete; only projects jove made should";
         key("Escape"); await sleep(100);
         rightClick(rows().find((b) => b.getAttribute("aria-current") === "page" && /New video/.test(b.textContent)));
         (await until(() => document.querySelector("[data-project-menu] [data-delete-project-item]"), 2000, "the new project's menu has no Delete")).click();
         (await until(() => document.querySelector("[data-delete-project] [data-delete-confirm]"), 2000, "Delete didn't ask first")).click();
         await until(() => !rows().some((b) => /New video/.test(b.textContent)), 5000, "the deleted project is still in the sidebar");
-        await until(() => document.querySelector("[data-welcome]"), 5000, "deleting the open project didn't go back to the projects page");
+        await until(() => document.querySelector("[data-home]"), 5000, "deleting the open project didn't go back Home");
         return "ok";
       `)
       const made = path.join(projects, "My launch video")
@@ -854,6 +856,9 @@ const HELPERS = `
     throw new Error(what + " within " + ms / 1000 + "s");
   };
   const key = (k, mods = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k === " " ? "Space" : "", bubbles: true, ...mods }));
+  // The sidebar's user menu (Settings, the theme): Radix opens it on a pointer press.
+  const userMenu = async () => { document.querySelector("[data-user-menu]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" })); return await until(() => document.querySelector("[data-sidebar-settings]"), 2000, "the user menu didn't open"); };
+  const typeInto = (el, v) => { Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); };
   // enter goes inside a design board, as a double-click does.
   const enter = async (card) => { card.querySelector("[role=button]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await until(() => card.hasAttribute("data-inside"), 2000, "a double-click didn't go inside the design"); await sleep(150); };
   // exportSelected clicks Export (and a preset, if it offers them) and waits
@@ -903,33 +908,55 @@ const REWIND_CHECK = (which: "before" | "captions") => `
   return said().at(-1).querySelector("p").textContent;
 `
 
-// The project menu's All projects: the projects page.
+// jove's project, channel and Home: the project's pieces on its Board (one
+// for each board), a piece's sheet, New piece (C), the List, Insights and
+// Settings tabs; the channel's Overview; Home.
 const PROJECTS_PAGE_CHECK = `
   key("Escape"); await sleep(80);
+  document.querySelector("[data-tabs] [data-view=board]").click();
+  const card = await until(() => document.querySelector("[data-pieces-board] [data-piece]"), 3000, "").catch(() => null);
+  if (!card) return "the project's Board shows no pieces";
+  const columns = [...document.querySelectorAll("[data-pieces-board] [data-column]")].map((c) => c.dataset.column).join(",");
+  if (columns !== "planned,making,review,done") return "the Board's columns are " + columns;
+  if (document.querySelector("[data-askbar]")) return "the Board shows jove's panel";
+  if (!document.querySelector("[data-pieces-board] [data-piece] img")) return "no piece on the Board shows its video";
+  card.click();
+  const sheet = await until(() => document.querySelector("[data-piece-sheet]"), 2000, "").catch(() => null);
+  if (!sheet) return "a piece didn't open in its sheet";
+  if (!sheet.querySelector("[data-piece-canvas]")) return "the piece's sheet can't open it on the canvas";
+  // Closed with its ×, as jove's sheet closes (Escape reaches it from the keyboard, not from here).
+  [...sheet.querySelectorAll("button")].find((b) => /Close/.test(b.textContent))?.click();
+  if (!(await until(() => !document.querySelector("[data-piece-sheet]"), 2000, "").catch(() => false))) return "the piece's sheet didn't close";
+  await sleep(200);
+  // New piece (C): one by hand, planned.
+  key("c");
+  const dialog = await until(() => document.querySelector("[data-new-piece]"), 2000, "").catch(() => null);
+  if (!dialog) return "C didn't open New piece";
+  typeInto(dialog.querySelector("[data-piece-title]"), "Pricing Short");
+  await sleep(100);
+  dialog.querySelector("[data-piece-submit]").click();
+  const planned = await until(() => [...document.querySelectorAll("[data-column=planned] [data-piece]")].find((c) => /Pricing Short/.test(c.textContent)), 3000, "").catch(() => null);
+  if (!planned) return "the new piece isn't planned on the Board";
+  document.querySelector("[data-tabs] [data-view=list]").click();
+  if (!(await until(() => document.querySelector("[data-pieces-list] [data-piece-row]"), 2000, "").catch(() => null))) return "the List shows no pieces";
+  document.querySelector("[data-tabs] [data-view=insights]").click();
+  if (!(await until(() => document.querySelector("[data-project-insights] [data-stat=Done]"), 2000, "").catch(() => null))) return "Insights has no numbers";
+  document.querySelector("[data-tabs] [data-view=settings]").click();
+  if (!(await until(() => document.querySelector("[data-project-settings]"), 2000, "").catch(() => null))) return "the project has no Settings";
+  // The channel's Overview: its projects, with their pieces, and exports counted.
   document.querySelector("[data-page-header] [data-crumb-projects]").click();
-  const pageEl = await until(() => document.querySelector("[data-welcome]"), 5000, "").catch(() => null);
-  if (!pageEl) return "Projects in the header didn't show the projects page";
-  await sleep(300);
-  if (document.querySelector("[data-askbar]")) return "the projects page shows jovio's panel";
-  if (document.querySelector("[role=toolbar][aria-label=Tools]") || document.querySelector("[role=toolbar][aria-label=Library]")) return "the projects page shows a toolbar";
-  // The projects as a board, a list and an overview, with New video.
-  const boardView = await until(() => document.querySelector("[data-projects-board]"), 2000, "").catch(() => null);
-  if (!boardView) { document.querySelector("[data-projects-view=board]")?.click(); await sleep(150); }
-  const card = await until(() => document.querySelector("[data-projects-board] [data-recent]"), 3000, "").catch(() => null);
-  if (!card) return "the projects board shows no project";
-  // It's exported videos and pictures already: it's in Exported.
-  if (!card.closest("[data-stage=exported]")) return "the project isn't under Exported on the board: " + (card.closest("[data-stage]")?.dataset.stage ?? "none");
-  if (!card.querySelector("img")) return "the project's card has no picture";
-  if (!document.querySelector("[data-projects-new]")) return "the projects page has no New video";
-  document.querySelector("[data-projects-view=list]").click();
-  if (!(await until(() => document.querySelector("[data-projects-list] [data-project-row]"), 2000, "").catch(() => null))) return "the projects list shows no project";
-  document.querySelector("[data-projects-view=overview]").click();
-  if (!(await until(() => document.querySelector("[data-projects-overview] [data-stat=Exports]"), 2000, "").catch(() => null))) return "the projects overview has no numbers";
-  const exportsShown = document.querySelector("[data-projects-overview] [data-stat=Exports]").textContent;
-  if (!/[1-9]/.test(exportsShown)) return "the overview counts no exports: " + exportsShown;
-  document.querySelector("[data-projects-view=board]").click(); await sleep(150);
-  if ([...document.querySelectorAll("[data-welcome] button")].some((b) => /Open a folder/.test(b.textContent))) return "the projects page still asks to Open a folder";
-  if (!document.querySelector("[data-projects-home]")) return "the projects page doesn't say where projects are";
+  const overview = await until(() => document.querySelector("[data-channel-page]"), 3000, "").catch(() => null);
+  if (!overview) return "the channel in the header didn't show its Overview";
+  if (!(await until(() => document.querySelector("[data-projects-list] [data-project-row]"), 2000, "").catch(() => null))) return "the channel's Overview lists no project";
+  const exportsShown = document.querySelector("[data-projects-overview] [data-stat=Exports]")?.textContent ?? "";
+  if (!/[1-9]/.test(exportsShown)) return "the Overview counts no exports: " + exportsShown;
+  if (!document.querySelector("[data-projects-new]")) return "the Overview has no New video";
+  if (document.querySelector("[role=toolbar][aria-label=Tools]:not(.hidden *)")?.offsetParent) return "the Overview shows the canvas's tools";
+  // Home: a card for the channel.
+  document.querySelector("[data-sidebar-home]").click();
+  if (!(await until(() => document.querySelector("[data-home] [data-channel-card]"), 2000, "").catch(() => null))) return "Home has no card for the channel";
+  document.querySelector("[data-channel]").click();
+  await until(() => document.querySelector("[data-channel-page]"), 2000, "").catch(() => null);
   return "ok";
 `
 
@@ -1076,13 +1103,13 @@ const LIBRARY_CHECK = `
   const sel = document.querySelector("[data-board] [aria-label='Select smoke test.mp4']");
   if (!sel) return "no video board with effects";
   sel.click(); await sleep(250);
-  // No library to pick from by hand (jovio puts them on); the creator's own
+  // No library to pick from by hand (jove puts them on); the creator's own
   // look is in the library it knows.
   if (document.querySelector("[role=toolbar][aria-label=Library]")) return "the effects library is still in the window";
   const lib = await window.eyeoh.effects();
-  if (!lib.some((e) => e.slug === "sunset" && e.origin === "library")) return "the creator's own look isn't in the library jovio knows (" + lib.map((e) => e.slug).join(", ") + ")";
-  await until(() => document.querySelector("[data-applied-effect=noir]"), 4000, "the look jovio put on didn't show on the timeline");
-  await until(() => document.querySelector("[data-applied-effect=dip-black]"), 4000, "the transition jovio put on didn't show on the timeline");
+  if (!lib.some((e) => e.slug === "sunset" && e.origin === "library")) return "the creator's own look isn't in the library jove knows (" + lib.map((e) => e.slug).join(", ") + ")";
+  await until(() => document.querySelector("[data-applied-effect=noir]"), 4000, "the look jove put on didn't show on the timeline");
+  await until(() => document.querySelector("[data-applied-effect=dip-black]"), 4000, "the transition jove put on didn't show on the timeline");
   return "ok";
 `
 
@@ -1117,18 +1144,23 @@ const FREE_MOVE_CHECK = `
 // jove's shell: the sidebar (a new video, the projects, the theme), the
 // page's header (where you are, Export with a board selected; it moves the
 // window), the views (Canvas, Media) with the canvas's tools at their
-// right, and jovio's panel on the right.
+// right, and jove's panel on the right.
 const CHROME_CHECK = `
-  if (!document.querySelector("[data-sidebar] [data-new-video]")) return "the sidebar has no New video";
-  if (!document.querySelector("[data-sidebar] [data-sidebar-project][aria-current=page]")) return "the sidebar doesn't show the open project";
-  if (!document.querySelector("[data-sidebar] [data-theme-toggle]")) return "the sidebar has no theme switch";
-  if (!document.querySelector("[data-page-header].drag")) return "nothing moves the window (no page header)";
+  if (!document.querySelector("[data-app-sidebar] [data-sidebar-home]")) return "the sidebar has no Home";
+  if (!document.querySelector("[data-app-sidebar] [data-channel]")) return "the sidebar has no channel";
+  if (!document.querySelector("[data-app-sidebar] [data-new-video]")) return "the sidebar has no New video (a channel's +)";
+  if (!document.querySelector("[data-app-sidebar] [data-sidebar-project][aria-current=page]")) return "the sidebar doesn't show the open project";
+  if (!document.querySelector("[data-app-sidebar] [data-sidebar-ai]")) return "the sidebar doesn't show the AI (where jove shows runners)";
+  if (!document.querySelector("[data-app-sidebar] [data-user-menu]")) return "the sidebar has no user menu (Settings, the theme)";
+  if (!document.querySelector("[data-page-header][data-slot=page-header]")) return "nothing moves the window (no page header)";
   if (!document.querySelector("[data-page-header] [data-crumb-project]")) return "the header doesn't say which project this is";
+  if (!document.querySelector("[data-page-header] [data-new-piece-button]")) return "the header has no New piece";
   if (!document.querySelector("[data-page-header] button[aria-label=Pages]")) return "the pages aren't in the header";
   if (!document.querySelector("[data-page-header] [data-export]")) return "the header has no Export, with a board selected";
-  if (!document.querySelector("[data-tabs] [data-view=canvas]") || !document.querySelector("[data-tabs] [data-media-button]")) return "the views aren't Canvas and Media";
-  if (!document.querySelector("[data-tabs] [role=toolbar][aria-label=Tools] [data-canvas-zoom]")) return "the canvas's tools aren't beside the views";
-  if (!document.querySelector("[data-ask-panel] [data-askbar][data-docked]")) return "jovio's panel isn't on the right";
+  const tabs = [...document.querySelectorAll("[data-tabs] [data-view]")].map((t) => t.dataset.view).join(",");
+  if (tabs !== "board,list,canvas,media,insights,settings") return "the project's tabs are " + tabs;
+  if (!document.querySelector("[data-tabs] [role=toolbar][aria-label=Tools] [data-canvas-zoom]")) return "the canvas's tools aren't beside the tabs";
+  if (!document.querySelector("[data-ask-panel] [data-askbar][data-docked]")) return "jove's panel isn't on the right";
   return "ok";
 `
 
@@ -1151,7 +1183,7 @@ const CHATS_CHECK = `
 const FOLDER_CHECK = `
   const project = (await until(() => document.querySelector("[data-page-header] [data-crumb-project]"), 10000, "the header doesn't name the project")).textContent.trim();
   // An empty project opens on the canvas, with the timeline under it, and
-  // jovio's box asks what we're making (the brief).
+  // jove's box asks what we're making (the brief).
   await until(() => document.querySelector("[data-empty]") && document.querySelector("[data-empty-timeline]"), 5000, "").catch(() => null);
   const home = !!document.querySelector("[data-empty]") && !!document.querySelector("[data-empty-timeline]") && !document.querySelector("[data-project-home]");
   const brief = (document.querySelector("#ask")?.getAttribute("placeholder") ?? "") === "What are we making?";
@@ -1172,7 +1204,7 @@ const FOLDER_CHECK = `
 const IMPORT_CHECK = `
   const b = await until(board, 10000, "no board appeared");
   await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish");
-  // jovio doesn't edit a new recording on its own: it plays as recorded (the
+  // jove doesn't edit a new recording on its own: it plays as recorded (the
   // creator asks for /tidy when they want it).
   await sleep(1500);
   const pass = { untouched: !document.querySelector("[data-first-pass]") && Number(b.dataset.duration) >= 4900 };
@@ -1314,7 +1346,7 @@ const AI_DESIGN_CHECK = `
   const box = document.querySelector("#ask");
   await until(() => !box.disabled, 5000, "the chat box stayed off");
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-  set.call(box, "Add a title card that says “jovio” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
+  set.call(box, "Add a title card that says “jove” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
   box.dispatchEvent(new Event("input", { bubbles: true }));
   const before = document.querySelectorAll("[data-entry=eyeoh]").length;
   await sleep(50);
@@ -1415,7 +1447,7 @@ const HAND_DESIGN_CHECK = `
   h1 = doc.querySelector("h1");
   h1.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await until(() => h1.getAttribute("contenteditable") === "true", 2000, "double-clicking didn't start editing");
-  h1.textContent = "Hello jovio";
+  h1.textContent = "Hello jove";
   h1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(300);
   // Restyle it from the properties panel.
@@ -1431,7 +1463,7 @@ const HAND_DESIGN_CHECK = `
   // Place an image, through the same path a drop takes.
   const img = await window.eyeoh.importImage(__IMAGE__);
   const imageResult = img.url + " " + img.width + "×" + img.height;
-  // jovio's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
+  // jove's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
   const el = doc.createElement("img"); el.setAttribute("src", img.url); el.setAttribute("style", "position:absolute;left:40px;top:40px;width:200px;height:100px");
   doc.body.appendChild(el);
   pointer("pointerdown", el); pointer("pointermove", el, 3, 3); pointer("pointerup", el, 3, 3);
@@ -1452,7 +1484,7 @@ const HAND_DESIGN_CHECK = `
 
 // The tools and layout controls, by hand, on the thumbnail from step 9.
 const TOOLS_CHECK = `
-  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello jovio/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello jove/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
   card.querySelector("[role=button]").click();
   await sleep(200);
   const frame = card.querySelector("iframe");
@@ -1479,16 +1511,16 @@ const TOOLS_CHECK = `
   return { snapped, guide };
 `
 
-// Then a box to work on, placed by jovio between the two parts (so it
+// Then a box to work on, placed by jove between the two parts (so it
 // doesn't give the text something else to snap to).
 const TOOLS_BOX_CHECK = `
-  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello jovio/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello jove/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
   card.querySelector("[role=button]").click();
   await sleep(200);
   const frame = card.querySelector("iframe");
   const doc = frame.contentDocument;
   const at = (type, el, x, y, mods = {}) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y, ...mods }));
-  // A box to work on: the callout jovio placed. Picked from the layers.
+  // A box to work on: the callout jove placed. Picked from the layers.
   const shapeEl = () => frame.contentDocument.querySelector("eyeoh-component[data-component=callout]");
   const shape = await until(shapeEl, 3000, "the placed callout isn't on the design");
   if (!document.querySelector("[data-layers]")) document.querySelector("[data-layers-button]").click();
@@ -1584,7 +1616,7 @@ const PAGES_CHECK = `
   const pagesNow = [...(await open()).querySelectorAll("[data-page]")].map((x) => x.textContent);
   const undone = pagesNow.some((t) => t.includes("Covers")) && !document.querySelector("[data-inspector]"); // and the cover, gone back to its page, isn't still selected
   key("Escape");
-  // jovio's panel: the chat always shows in it; a chat picked from the
+  // jove's panel: the chat always shows in it; a chat picked from the
   // history takes its place, and esc in the box leaves the panel as it is.
   const anyDesign = document.querySelector("[data-design] [role=button]");
   if (anyDesign) { anyDesign.click(); await sleep(150); }
@@ -1661,7 +1693,7 @@ const CANVAS_CHECK = `
   const inside = card.hasAttribute("data-inside");
   key("Escape"); await sleep(150);
   const out = !card.hasAttribute("data-inside") && !!card.querySelector("[aria-pressed=true]");
-  // jovio's panel stays at the right, offering what it could do with what's
+  // jove's panel stays at the right, offering what it could do with what's
   // selected.
   await sleep(150);
   const bar = document.querySelector("[data-ask-panel]");

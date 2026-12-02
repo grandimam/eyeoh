@@ -40,7 +40,7 @@ interface Props {
   // A production in the chat: pick what to make, make it, show and mark
   // what's made.
   production?: ProductionHandlers
-  // Docked: jovio's panel at the right of the window, as jove's task panel:
+  // Docked: jove's panel at the right of the window, as jove's task panel:
   // the chat fills it, always open, the box at its foot.
   docked?: boolean
   onClose?: () => void // close the panel
@@ -219,7 +219,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 </button>
                 {docked ? (
                   onClose && (
-                    <button type="button" data-close-panel aria-label="Close jovio's panel" title="Close (⌘K opens it)" onClick={onClose} className="grid size-7 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
+                    <button type="button" data-close-panel aria-label="Close jove's panel" title="Close (⌘K opens it)" onClick={onClose} className="grid size-7 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
                       <Minus size={13} strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   )
@@ -238,11 +238,11 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                       <p className="max-w-[85%] rounded-[16px] rounded-br-[5px] btn-primary px-3 py-2 text-[13px] leading-[1.5] whitespace-pre-wrap">{e.text}</p>
                     </div>
                   ) : (
-                  // jovio's: on the left, under its mark and name.
+                  // jove's: on the left, under its mark and name.
                   <div key={e.id} data-entry={e.who} className="flex gap-2.5">
                     <Avatar />
                     <div className="min-w-0 flex-1">
-                    <div className="mb-0.5 text-[11.5px] font-medium text-fg2">jovio</div>
+                    <div className="mb-0.5 text-[11.5px] font-medium text-fg2">jove</div>
                     {e.text && <p className={`text-[13px] leading-[1.55] whitespace-pre-wrap ${e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>}
                     {e.production && <ProductionCard entryId={e.id} p={e.production} busy={!!working} on={production} />}
                     {e.plan && <Plan items={e.plan} />}
@@ -278,7 +278,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                   <div className="flex gap-2.5">
                   <Avatar />
                   <div data-run className="flex min-w-0 flex-1 flex-col gap-2">
-                    <div className="-mb-1.5 text-[11.5px] font-medium text-fg2">jovio</div>
+                    <div className="-mb-1.5 text-[11.5px] font-medium text-fg2">jove</div>
                     {run && run.plan.length > 0 && <Plan items={run.plan} live />}
                     {run && run.steps.length > 0 && (
                       <ul data-steps className="flex flex-col gap-0.5 text-[11.5px] text-fg3">
@@ -422,7 +422,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             })
           }}
         >
-          <p className="text-[12px] text-fg">jovio's AI runs on your OpenRouter key: paste it once and it's kept, encrypted, on this Mac.</p>
+          <p className="text-[12px] text-fg">jove's AI runs on your OpenRouter key: paste it once and it's kept, encrypted, on this Mac.</p>
           <div className="flex gap-1.5">
             <input aria-label="OpenRouter key" type="password" autoComplete="off" spellCheck={false} placeholder="sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} className="h-8 min-w-0 flex-1 rounded-md bg-raised px-2.5 text-[12px] text-fg outline-none" />
             <button type="submit" disabled={!key.trim() || savingKey} className="h-8 rounded-md btn-primary px-3 text-[12px] font-medium hover:brightness-110 disabled:opacity-50">
@@ -432,12 +432,12 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           {keyProblem ? <p className="text-[11.5px] text-lava">{keyProblem}</p> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="w-fit text-[11.5px] text-fg3 underline decoration-fg3/40 hover:text-fg2">Get a key at openrouter.ai/keys</a>}
         </form>
       )}
-      {/* Folded: a small "Ask jovio" pill that opens the bar (⌘K or / too). */}
+      {/* Folded: a small "Ask jove" pill that opens the bar (⌘K or / too). */}
       {!expanded && !docked && (
         <button
           type="button"
           data-ask-pill
-          title={needsKey ? "Ask jovio: connect the AI first" : "Ask jovio (⌘K)"}
+          title={needsKey ? "Ask jove: connect the AI first" : "Ask jove (⌘K)"}
           onClick={() => {
             if (needsKey) setKeyOpen(true)
             setActive(true)
@@ -445,7 +445,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           className="pointer-events-auto relative mx-auto flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-[12px] font-medium text-fg2 shadow-[0_4px_16px_rgb(0_0_0/0.10)] hover:text-fg"
         >
           <Sparkles size={12} strokeWidth={2} aria-hidden="true" className="flex-none text-sulfur-ink" />
-          Ask jovio
+          Ask jove
           {needsKey && <span aria-label="the AI isn't connected" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-sulfur ring-2 ring-panel" />}
         </button>
       )}
@@ -461,7 +461,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             </button>
           )}
           <label htmlFor="ask" className="sr-only">
-            Ask jovio
+            Ask jove
           </label>
           <textarea
             id="ask"
@@ -529,7 +529,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 box.current?.blur()
               }
             }}
-            placeholder={question ? "Answer jovio…" : canAsk ? placeholder : status}
+            placeholder={question ? "Answer jove…" : canAsk ? placeholder : status}
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />
@@ -548,7 +548,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
   )
 }
 
-// Avatar: jovio's mark, beside what it says.
+// Avatar: jove's mark, beside what it says.
 function Avatar() {
   return (
     <span aria-hidden="true" className="mt-0.5 grid size-6 flex-none place-items-center rounded-full bg-[linear-gradient(140deg,#8e97ff,#5a4bd4)] shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_2px_6px_-1px_rgb(90_75_212/0.55)]">
@@ -567,9 +567,9 @@ function RewindButton({ step, label, disabled, onClick }: { step: number; label:
   )
 }
 
-// ProductionCard: a production in the chat. The brief; jovio's plan, to
+// ProductionCard: a production in the chat. The brief; jove's plan, to
 // tick (nothing is made until "Make these"); then each deliverable as it's
-// made, with what jovio did, Show to see it and a mark when it looks good.
+// made, with what jove did, Show to see it and a mark when it looks good.
 function ProductionCard({ entryId, p, busy, on }: { entryId: number; p: Production; busy: boolean; on?: ProductionHandlers }) {
   const chosen = p.items.filter((i) => i.chosen)
   const made = chosen.filter((i) => i.status === "done")

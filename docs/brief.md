@@ -1,6 +1,6 @@
-# jovio: the brief
+# jove design: the brief
 
-What jovio is for, who it's for, and what working with it feels like.
+What jove design is for, who it's for, and what working with it feels like.
 Every other decision (in [design.md](design.md) and the code) should be
 checked against this page.
 
@@ -10,7 +10,7 @@ A YouTube creator who makes their own videos: talking head, tutorials,
 commentary, screen recordings. Usually alone. Nobody to tell them the intro
 drags, the best line is buried, or the thumbnail doesn't say anything.
 
-## What jovio is
+## What jove design is
 
 **A design studio built on AI, and built out by everyone.** A creative
 partner that does the work: you say what you want, and it carries the task
@@ -18,11 +18,11 @@ through in your project, showing its plan and what it does, checking its
 own work, asking you what's yours to decide. And a plugin platform: every
 capability (a look, a transition, a component, a recipe, a whole service)
 is a file or a tool that anyone can bring, and the agent uses it as soon as
-it's there. jovio is part of the jove family.
+it's there. jove design is part of the jove family.
 
 ## Like Claude Code
 
-| Claude Code | jovio |
+| Claude Code | jove design |
 |---|---|
 | A repo of code | A project folder: footage, logos, fonts, music, past thumbnails, notes |
 | CLAUDE.md | the notes: the channel, its audience, its style, its rules |
@@ -58,11 +58,11 @@ taste out of nowhere.
 
 ## Principles
 
-- **The creator controls; jovio makes.** Editing is by hand when the
+- **The creator controls; jove design makes.** Editing is by hand when the
   creator wants it: cut, trim, arrange, combine their own media, make
   Shorts, change what's there. Anything new (a title, a lower third, a
   thumbnail, a design, generated pictures or sound) comes from asking
-  jovio, in the chat or by pointing at the spot.
+  jove design, in the chat or by pointing at the spot.
 - **It does the work; the creator steers.** No blank canvas, no tool hunt.
 - **Context first.** the notes and the creator's files outrank generic taste.
 - **Everything visible, everything reversible.** The plan and every action
@@ -72,7 +72,7 @@ taste out of nowhere.
   layers or markup.
 - **Hand tools are for the last 5%.**
 
-## What jovio is not
+## What jove design is not
 
 Not a general design tool or a general video editor, and not an autopilot.
 The creator stays the author.

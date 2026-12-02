@@ -21,7 +21,7 @@ export const Source = z.object({
   fps: z.number().positive(),
   hasAudio: z.boolean(),
   // A picture made into a video so it can be a clip or go on top: the
-  // picture's path (the video is jovio's own, in .jovio/media/stills).
+  // picture's path (the video is jove's own, in .jovio/media/stills).
   still: z.string().optional(),
 })
 export type Source = z.infer<typeof Source>
@@ -223,6 +223,39 @@ export type DesignBoard = z.infer<typeof DesignBoard>
 export const Board = z.discriminatedUnion("kind", [VideoBoard, DesignBoard])
 export type Board = z.infer<typeof Board>
 
+// A piece: one thing made from a project (the main video, a Short, a
+// thumbnail, a design), as jove's task: planned (a brief, nothing made yet),
+// making, in review (made, waiting for the creator), done (approved). One
+// with a board is on the canvas; a planned one has none yet. The AI makes a
+// planned piece only when asked (Make).
+export const PIECE_STATUSES = ["planned", "making", "review", "done"] as const
+export const PieceStatus = z.enum(PIECE_STATUSES)
+export type PieceStatus = z.infer<typeof PieceStatus>
+export const PIECE_KINDS = ["video", "short", "thumbnail", "design"] as const
+export const PieceKind = z.enum(PIECE_KINDS)
+export type PieceKind = z.infer<typeof PieceKind>
+export const Piece = z.object({
+  id: z.string().min(1),
+  number: z.number().int().positive(),
+  title: z.string().min(1).max(200),
+  kind: PieceKind,
+  status: PieceStatus,
+  brief: z.string().max(4000).optional(), // what the creator wants, in their words
+  request: z.string().max(4000).optional(), // what the AI will do to make it
+  board: z.string().optional(), // its board on the canvas
+  by: z.enum(["ai", "hand"]).default("hand"), // who makes it
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+export type Piece = z.infer<typeof Piece>
+
+// pieceKindOf: what a board is, as a piece: a tall video is a Short, a
+// thumbnail-sized design a thumbnail.
+export function pieceKindOf(b: Board): PieceKind {
+  if (b.kind === "video") return b.output.height > b.output.width ? "short" : "video"
+  return b.width === DESIGN_SIZES.thumbnail.width && b.height === DESIGN_SIZES.thumbnail.height ? "thumbnail" : "design"
+}
+
 export const Project = z
   .object({
     format: z.literal(PROJECT_FORMAT),
@@ -230,8 +263,11 @@ export const Project = z
     sources: z.array(Source),
     boards: z.array(Board),
     pages: z.array(Page).default([]),
+    pieces: z.array(Piece).default([]),
+    nextPiece: z.number().int().positive().default(1), // numbers are never reused
   })
   .superRefine((p, ctx) => {
+    if (new Set(p.pieces.map((x) => x.id)).size !== p.pieces.length) ctx.addIssue({ code: "custom", path: ["pieces"], message: "piece ids must be unique" })
     const sources = new Map(p.sources.map((s) => [s.id, s]))
     if (sources.size !== p.sources.length) ctx.addIssue({ code: "custom", path: ["sources"], message: "source ids must be unique" })
     if (new Set(p.boards.map((b) => b.id)).size !== p.boards.length) ctx.addIssue({ code: "custom", path: ["boards"], message: "board ids must be unique" })
@@ -253,7 +289,7 @@ export const Project = z
 export type Project = z.infer<typeof Project>
 
 export function emptyProject(name: string): Project {
-  return { format: PROJECT_FORMAT, name, sources: [], boards: [], pages: [] }
+  return { format: PROJECT_FORMAT, name, sources: [], boards: [], pages: [], pieces: [], nextPiece: 1 }
 }
 
 // boardSize is how much canvas a board takes: a design its pixels, a video

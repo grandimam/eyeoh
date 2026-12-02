@@ -15,7 +15,7 @@ describe("uiFile", () => {
     // Encoded slashes would climb out once decoded: refused.
     expect(uiFile("eyeoh://app/..%2f..%2fsecret.txt", root)).toBeNull()
     expect(uiFile("eyeoh://app/%2e%2e%2f%2e%2e%2fsecret.txt", root)).toBeNull()
-    // The URL parser collapses these before jovio sees them, so they land
+    // The URL parser collapses these before jove sees them, so they land
     // inside the folder (and find nothing there).
     expect(uiFile("eyeoh://app/%2e%2e/%2e%2e/secret.txt", root)).toBe(path.join(root, "secret.txt"))
     expect(uiFile("eyeoh://app/%2Fetc%2Fpasswd", root)).toBe(path.join(root, "etc", "passwd"))

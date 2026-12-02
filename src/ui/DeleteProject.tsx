@@ -2,7 +2,7 @@ import { Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { RecentProject } from "../shared/ipc"
 
-// DeleteProject: asks before a project jovio made goes to the Trash, with
+// DeleteProject: asks before a project jove made goes to the Trash, with
 // what goes with it. Enter deletes, Esc keeps it.
 export function DeleteProject({ project, onDelete, onCancel }: { project: RecentProject; onDelete: () => Promise<void>; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)

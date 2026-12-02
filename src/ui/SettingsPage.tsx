@@ -13,7 +13,7 @@ interface Props {
   onTheme: (t: "io" | "paper") => void
 }
 
-// SettingsPage: what the creator decides about jovio itself, as jove keeps
+// SettingsPage: what the creator decides about jove itself, as jove keeps
 // its settings: the AI (which model, the OpenRouter key), where new projects
 // go, how it looks, and the services it can use.
 export function SettingsPage({ load, onModel, onKey, onProjectsDir, onShowProjectsDir, onEditServices, theme, onTheme }: Props) {
@@ -37,7 +37,7 @@ export function SettingsPage({ load, onModel, onKey, onProjectsDir, onShowProjec
         <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-fg">Settings</h1>
         {problem && <p className="rounded-md bg-lava/10 px-3 py-2 text-[12px] text-lava">{problem}</p>}
 
-        <Section title="AI" note="jovio's AI runs on your own OpenRouter key.">
+        <Section title="AI" note="jove's AI runs on your own OpenRouter key.">
           <div className="flex flex-col gap-1 p-2">
             {s.models.map((m) => (
               <button key={m.id} type="button" data-model={m.id} aria-pressed={s.model === m.id} onClick={() => run(onModel(m.id))} className={`flex items-start gap-3 rounded-lg px-3 py-2.5 text-left ${s.model === m.id ? "bg-sulfur-soft" : "hover:bg-raised"}`}>
@@ -112,7 +112,7 @@ export function SettingsPage({ load, onModel, onKey, onProjectsDir, onShowProjec
           </Row>
         </Section>
 
-        <Section title="Services" note="Services (MCP servers) give jovio more it can do: stock footage, voiceovers, music, generated pictures.">
+        <Section title="Services" note="Services (MCP servers) give jove more it can do: stock footage, voiceovers, music, generated pictures.">
           <Row label={s.services.count === 1 ? "1 connected" : `${s.services.count} connected`} detail={s.services.config}>
             <button type="button" onClick={onEditServices} className="h-8 rounded-md border border-line px-3 text-[12px] text-fg hover:bg-raised">
               Edit

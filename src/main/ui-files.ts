@@ -21,7 +21,7 @@ export const CSP = [
 ].join("; ")
 
 // originOf is scheme://host. Node's URL says "null" for the origin of a
-// custom scheme, so jovio compares these instead.
+// custom scheme, so jove compares these instead.
 export function originOf(url: string): string | null {
   try {
     const u = new URL(url)

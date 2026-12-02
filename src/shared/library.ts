@@ -20,7 +20,7 @@
 //
 // In ffmpeg, {from}, {to}, {mid} and {half} are the seconds it starts, ends,
 // peaks and lasts half of, in the cut's time (for a pulse's expression).
-// Built-ins ship with jovio; the creator's own live in the library folder
+// Built-ins ship with jove; the creator's own live in the library folder
 // (every project) and a project's in .jovio/effects/.
 
 export type EffectKind = "look" | "effect" | "transition"
@@ -64,7 +64,7 @@ const CSS_FN = /^(blur|brightness|contrast|grayscale|hue-rotate|invert|saturate|
 // checkCss keeps CSS filter functions with plain numbers, nothing else.
 export function checkCss(css: string): string {
   const parts = css.trim().split(/\s+(?![^(]*\))/).filter(Boolean)
-  for (const p of parts) if (!CSS_FN.test(p)) throw new Error(`"${p}" isn't a CSS filter jovio previews (blur, brightness, contrast, grayscale, hue-rotate, invert, saturate, sepia)`)
+  for (const p of parts) if (!CSS_FN.test(p)) throw new Error(`"${p}" isn't a CSS filter jove previews (blur, brightness, contrast, grayscale, hue-rotate, invert, saturate, sepia)`)
   return parts.join(" ")
 }
 
@@ -105,7 +105,7 @@ export function checkFfmpeg(chain: string): string {
   if (/[;[\]`\n\r]|\b(movie|amovie|sendcmd|zmq|file|filename|psfile)\b/i.test(c)) throw new Error("the ffmpeg filter can't name files, labels or commands")
   for (const f of splitChain(c)) {
     const name = /^([a-z0-9_]+)/i.exec(f)?.[1] ?? ""
-    if (!FILTERS.has(name)) throw new Error(`"${name || f}" isn't a filter jovio exports with (${[...FILTERS].join(", ")})`)
+    if (!FILTERS.has(name)) throw new Error(`"${name || f}" isn't a filter jove exports with (${[...FILTERS].join(", ")})`)
   }
   return c
 }

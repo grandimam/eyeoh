@@ -1,6 +1,6 @@
 // DesignSurface: a design board on the canvas, drawn the way export draws it
 // and, while its board is selected, edited by hand. The design is written
-// once into an iframe sandboxed with scripts off (same origin, so jovio can
+// once into an iframe sandboxed with scripts off (same origin, so jove can
 // reach its elements and it can load the bundled fonts); later changes patch
 // that document in place, so nothing flashes.
 //

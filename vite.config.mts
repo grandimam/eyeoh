@@ -12,6 +12,8 @@ const page = (name: string) => fileURLToPath(new URL(`src/ui/${name}`, import.me
 export default defineConfig({
   root: "src/ui",
   plugins: [react(), tailwindcss()],
+  // jove's components import from "@/…" (src/ui).
+  resolve: { alias: { "@": fileURLToPath(new URL("src/ui", import.meta.url)) } },
   build: {
     outDir: "../../dist/ui",
     emptyOutDir: true,

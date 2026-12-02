@@ -1,4 +1,4 @@
-// jovio's main process: the window, the eyeoh: and eyeoh-media: protocols,
+// jove's main process: the window, the eyeoh: and eyeoh-media: protocols,
 // file dialogs, and the worker that does heavy work. The UI reaches all of it
 // only through window.eyeoh (preload.ts), and every call is checked here.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
@@ -12,13 +12,13 @@ import { captionLines } from "../shared/captions"
 import { atBoardTime, Edit } from "../shared/edit"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
-import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
+import { IPC, type Channel, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
 import { cleanHtml } from "../shared/layer-doc"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, PIECE_KINDS, PIECE_STATUSES, type Aspect, type Board, type DesignSize, type Page, type Piece, type PieceKind, type PieceStatus, type Source, type VideoBoard } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { checkpointsOf, rewind, type TaskCheckpoints } from "./checkpoints"
 import { McpHub } from "./mcp"
@@ -44,15 +44,16 @@ const uiOrigin = (devURL && originOf(devURL)) || APP_ORIGIN
 const smoke = !!process.env.EYEOH_SMOKE
 const UI_ROOT = path.join(__dirname, "..", "..", "ui") // dist/app/main -> dist/ui
 
-// Its own data (recent projects, the key, the speech model) stays where it was when jovio was
+// Its own data (recent projects, the key, the speech model) stays where it was when jove was
 // called eyeoh.
+// (and as jovio: its settings, its key, its recent projects stay too).
 {
-  const before = path.join(app.getPath("appData"), "eyeoh")
-  if (fs.existsSync(before)) app.setPath("userData", before)
+  const before = ["eyeoh", "jovio"].map((n) => path.join(app.getPath("appData"), n)).find((d) => fs.existsSync(d))
+  if (before) app.setPath("userData", before)
 }
 
-// The self-check keeps its own app data, so it runs alongside an open jovio
-// (jovio is one copy at a time per app data folder) and leaves the real one
+// The self-check keeps its own app data, so it runs alongside an open jove
+// (jove is one copy at a time per app data folder) and leaves the real one
 // alone. It still uses the real speech model.
 if (smoke) {
   process.env.EYEOH_WHISPER_MODEL ??= path.join(app.getPath("userData"), "models", "ggml-base.en.bin")
@@ -81,17 +82,17 @@ if (!app.isPackaged) {
 const keyFromEnv = !!process.env.OPENROUTER_API_KEY
 
 // Files the person opened this session: the only ones the worker reads.
-// eyeoh-media: serves those, and what jovio made in the project folder.
+// eyeoh-media: serves those, and what jove made in the project folder.
 const granted = new Set<string>()
 const access = new Access()
-// Files jovio exported this session: the only ones showFile shows.
+// Files jove exported this session: the only ones showFile shows.
 const exported = new Set<string>()
 
 let win: BrowserWindow | undefined
 let worker: WorkerClient | undefined
 let projects: ProjectStore | undefined
 
-// What jovio knows about each imported recording (paths, not URLs), and
+// What jove knows about each imported recording (paths, not URLs), and
 // which recording each board was made from.
 const indexes = new Map<string, VideoIndex>()
 const boardSources = new Map<string, string>()
@@ -102,7 +103,7 @@ const asking = new Map<string, AbortController>()
 // The agent's questions, waiting on the creator's answers.
 const questions = new Map<string, (answer: string) => void>()
 let questionCount = 0
-// What the creator decided in Settings, kept in jovio's own folder: the
+// What the creator decided in Settings, kept in jove's own folder: the
 // model, where projects go.
 interface Saved {
   model?: string
@@ -135,8 +136,8 @@ function aiStatus(): AiStatus {
   return { ready: true, model: model() }
 }
 
-// The OpenRouter key the person entered in jovio, kept encrypted by the
-// system (the Keychain on a Mac) in jovio's own folder. A key in the
+// The OpenRouter key the person entered in jove, kept encrypted by the
+// system (the Keychain on a Mac) in jove's own folder. A key in the
 // environment (.env while developing) comes first.
 function keyFile(): string {
   return path.join(app.getPath("userData"), "openrouter.key")
@@ -166,7 +167,7 @@ const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"]
 // so eyeoh-media: serves it and moving the original breaks nothing.
 function copyImage(file: string): ImportedImage {
   const ext = path.extname(file).slice(1).toLowerCase()
-  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("jovio can place PNG, JPEG, GIF and WebP images")
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("jove can place PNG, JPEG, GIF and WebP images")
   const st = fs.statSync(file)
   if (!st.isFile() || st.size > 50 << 20) throw new Error("that image is too big (50 MB at most)")
   const data = fs.readFileSync(file)
@@ -199,7 +200,7 @@ function smallJpeg(img: Electron.NativeImage): string {
   return (k < 1 ? img.resize({ width: Math.round(width * k), quality: "good" }) : img).toJPEG(82).toString("base64")
 }
 
-// placeForSmoke puts a component on a board, as jovio would (the creator
+// placeForSmoke puts a component on a board, as jove would (the creator
 // never places them by hand: making things is the AI's): on a design, into
 // it where the component goes; on a video, over it from a moment, as a
 // layer. The window hears of it as of any change from outside. Only the
@@ -280,7 +281,7 @@ async function lookAtAsset(file: string): Promise<{ data?: string; text?: string
   const bytes = fs.statSync(full).size
   if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) {
     const img = nativeImage.createFromPath(full)
-    if (img.isEmpty()) return { about: `${file}: an image jovio can't read (${ext})` }
+    if (img.isEmpty()) return { about: `${file}: an image jove can't read (${ext})` }
     const { width, height } = img.getSize()
     return { data: smallJpeg(img), about: `${file}, ${width}×${height}. To use it in a design: use_asset.` }
   }
@@ -292,7 +293,7 @@ async function lookAtAsset(file: string): Promise<{ data?: string; text?: string
     const data = await worker!.call("frame", { file: full, atMs: 1000, width: 768 })
     return { data, about: `${file}: a video, ${bytes} bytes; its frame at one second. To edit it, open it in jovio.` }
   }
-  return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which jovio can't show you.` }
+  return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which jove can't show you.` }
 }
 
 // The open project: a folder, watched, its recordings read in the background
@@ -488,7 +489,7 @@ async function sourceFor(which: string, fit?: { width: number; height: number })
       if (known && indexes.has(known.id)) return known.id
       await readNow(file, dir)
       const read = projects?.project?.sources.find((x) => x.file === path.resolve(file!))
-      if (!read || !indexes.has(read.id)) throw new Error(`jovio couldn't read ${path.basename(file)}${failed.get(file) ? `: ${failed.get(file)}` : ""}`)
+      if (!read || !indexes.has(read.id)) throw new Error(`jove couldn't read ${path.basename(file)}${failed.get(file) ? `: ${failed.get(file)}` : ""}`)
       return read.id
     }
     if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error(`${path.basename(file)} isn't a video or a picture`)
@@ -503,7 +504,7 @@ async function sourceFor(which: string, fit?: { width: number; height: number })
   if (projects?.dir !== dir) throw new Error("the project closed")
   await readNow(dest, dir, label)
   const m = made()
-  if (!m || !indexes.has(m.id)) throw new Error(`jovio couldn't make ${path.basename(label)} into a clip`)
+  if (!m || !indexes.has(m.id)) throw new Error(`jove couldn't make ${path.basename(label)} into a clip`)
   return m.id
 }
 
@@ -550,27 +551,56 @@ async function prepareTool(name: string, board: Board, args: Record<string, unkn
   return a
 }
 
-// projectState is the open project, for the window// projectState is the open project, for the window: its boards, pages,
-// recordings (read, being read, or failed) and files.
+// projectState is the open project, for the window: its boards, pages,
+// pieces, recordings (read, being read, or failed) and files.
 function projectState(): ProjectState {
   const s = projects
-  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], recordings: [], files: [], recent: recentProjects(), brand: DEFAULT_BRAND, home: tildify(projectsHome()) }
+  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], pieces: [], recordings: [], files: [], recent: recentProjects(), brand: DEFAULT_BRAND, home: tildify(projectsHome()) }
   const known = s.project.sources.map((src) => recordingState(src))
   const waiting = [...reading, ...failed.keys()]
     .filter((f) => !known.some((r) => r.path === f))
     .map((f): RecordingState => ({ path: f, rel: s.inside(f) ? path.relative(s.dir!, f).split(path.sep).join("/") : f, name: path.basename(f), url: mediaURL(f), ...(failed.has(f) ? { error: failed.get(f) } : {}) }))
-  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects(), brand: brandOf(s.readNotes()), home: tildify(projectsHome()) }
+  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, pieces: s.pieces, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects(), brand: brandOf(s.readNotes()), home: tildify(projectsHome()) }
 }
 
-// Recent projects, newest first, kept in jovio's own folder.
+// Channels, kept in jove design's own folder: each a name and its projects'
+// folders. There's always one; a project in none is in the first.
+function channelsFile(): string {
+  return path.join(app.getPath("userData"), "channels.json")
+}
+function readChannels(): Channel[] {
+  try {
+    const list = (JSON.parse(fs.readFileSync(channelsFile(), "utf8")) as Channel[]).filter((c) => c && typeof c.id === "string" && typeof c.name === "string" && Array.isArray(c.projects))
+    if (list.length > 0) return list
+  } catch {
+    // none yet
+  }
+  return [{ id: "ch1", name: "My channel", projects: [] }]
+}
+function writeChannels(list: Channel[]) {
+  fs.mkdirSync(path.dirname(channelsFile()), { recursive: true })
+  fs.writeFileSync(channelsFile(), JSON.stringify(list, null, 2))
+}
+// putInChannel puts a project in a channel (the one asked for, else the one
+// it's in, else the first), and in no other.
+function putInChannel(dir: string, channel?: string): Channel[] {
+  const list = readChannels()
+  const target = list.find((c) => c.id === channel) ?? list.find((c) => c.projects.includes(dir)) ?? list[0]!
+  for (const c of list) c.projects = c.projects.filter((d) => d !== dir)
+  target.projects.push(dir)
+  writeChannels(list)
+  return list
+}
+
+// Recent projects, newest first, kept in jove's own folder.
 function recentFile(): string {
   return path.join(app.getPath("userData"), "recent.json")
 }
 
 // The creator's library: looks, effects and transitions for every project,
 // a file each, as skills are for Claude Code.
-// homeDir is jovio's folder in the creator's home (the library, services):
-// ~/.jovio, moved in from ~/.io once, from when jovio was io.
+// homeDir is jove's folder in the creator's home (the library, services):
+// ~/.jovio, moved in from ~/.io once, from when jove was io.
 function homeDir(): string {
   const dir = path.join(os.homedir(), ".jovio")
   const before = path.join(os.homedir(), ".io")
@@ -587,7 +617,7 @@ function homeDir(): string {
 function libraryDir(): string {
   if (process.env.EYEOH_LIBRARY_DIR) return process.env.EYEOH_LIBRARY_DIR
   const dir = path.join(homeDir(), "effects")
-  // From when jovio was eyeoh.
+  // From when jove was eyeoh.
   const before = path.join(os.homedir(), ".eyeoh", "effects")
   if (!fs.existsSync(dir) && fs.existsSync(before)) {
     try {
@@ -600,7 +630,7 @@ function libraryDir(): string {
   return dir
 }
 
-// allEffects is the library as jovio sees it: its own, then the creator's,
+// allEffects is the library as jove sees it: its own, then the creator's,
 // then the project's (a later one replaces an earlier of the same name).
 function allEffects(): EffectDef[] {
   const bySlug = new Map<string, EffectDef>()
@@ -608,7 +638,7 @@ function allEffects(): EffectDef[] {
   return [...bySlug.values()]
 }
 
-const LIBRARY_README = `# Your jovio library
+const LIBRARY_README = `# Your jove library
 
 Looks, effects and transitions for every project: one Markdown file each.
 Add a file here (or ask eyeoh: "make a VHS look") and it shows in the
@@ -625,7 +655,7 @@ library panel, ready for any video. A project can keep its own in
     shape: steady              # steady | pulse (rises to the middle, falls)
     duration: 2000             # ms, for effects and transitions
     ---
-    When jovio should reach for it.
+    When jove should reach for it.
 
 css previews it in the window (blur, brightness, contrast, grayscale,
 hue-rotate, invert, saturate, sepia); overlay is a colour or gradient drawn
@@ -641,10 +671,10 @@ function servicesFile(): string {
 }
 const mcp = new McpHub(servicesFile)
 
-const SERVICES_README = `# Services jovio can use
+const SERVICES_README = `# Services jove can use
 
-jovio connects to MCP servers, as Claude Code does: list them in mcp.json, and
-their tools join jovio's own (stock footage, voiceovers, music, generated
+jove connects to MCP servers, as Claude Code does: list them in mcp.json, and
+their tools join jove's own (stock footage, voiceovers, music, generated
 pictures, removing a background…). What they make lands in your project.
 
     {
@@ -660,7 +690,7 @@ The library rail's Tools panel shows what's connected, and reconnects.
 
 // callService runs a connected service's tool for the agent. Pictures,
 // sound and files it gives back are saved in the project folder (in a
-// folder named after the service), where jovio reads them; the agent gets
+// folder named after the service), where jove reads them; the agent gets
 // their paths, its text, and its pictures to look at.
 async function callService(name: string, input: unknown): Promise<{ content: Anthropic.ToolResultBlockParam["content"]; action: string }> {
   const r = await mcp.call(name, input)
@@ -705,7 +735,7 @@ async function callService(name: string, input: unknown): Promise<{ content: Ant
           const size = Number(res.headers.get("content-length") ?? 0)
           if (size > 2_000_000_000) throw new Error("it's over 2 GB")
           out.push({ type: "text", text: `Saved as @${save(withExt, Buffer.from(await res.arrayBuffer()))} in the project.` })
-        } else out.push({ type: "text", text: `(a resource jovio can't fetch: ${uri})` })
+        } else out.push({ type: "text", text: `(a resource jove can't fetch: ${uri})` })
       } catch (e) {
         out.push({ type: "text", text: `(couldn't bring ${uri} into the project: ${e instanceof Error ? e.message : String(e)})` })
       }
@@ -718,8 +748,10 @@ async function callService(name: string, input: unknown): Promise<{ content: Ant
 function recentProjects(): RecentProject[] {
   try {
     const list = JSON.parse(fs.readFileSync(recentFile(), "utf8")) as Array<{ dir: string; name: string; openedAt?: number }>
+    const channels = readChannels()
+    const channelOf = (dir: string) => (channels.find((c) => c.projects.includes(dir)) ?? channels[0]!).id
     // (A project from before a rename still has .io or .eyeoh until it's opened.)
-    return list.filter((p) => typeof p.dir === "string" && [EYEOH_DIR, ".io", ".eyeoh"].some((d) => fs.existsSync(path.join(p.dir, d)))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir), ...(typeof p.openedAt === "number" ? { openedAt: p.openedAt } : {}), ...aboutProject(p.dir) }))
+    return list.filter((p) => typeof p.dir === "string" && [EYEOH_DIR, ".io", ".eyeoh"].some((d) => fs.existsSync(path.join(p.dir, d)))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir), channel: channelOf(p.dir), ...(typeof p.openedAt === "number" ? { openedAt: p.openedAt } : {}), ...aboutProject(p.dir) }))
   } catch {
     return []
   }
@@ -731,11 +763,16 @@ function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "de
   return { ...whatsIn(dir), ...(madeByJovio(dir) ? { deletable: true } : {}) }
 }
 
-function whatsIn(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings" | "pictures" | "footageMs" | "exports"> {
+function whatsIn(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings" | "pictures" | "footageMs" | "exports" | "pieces" | "reviewing" | "doneAt"> {
   try {
     // Its hidden folder: a project not opened since a rename keeps its old one.
     const hidden = [EYEOH_DIR, ".io", ".eyeoh"].map((d) => path.join(dir, d)).find((d) => fs.existsSync(d)) ?? path.join(dir, EYEOH_DIR)
-    const p = JSON.parse(fs.readFileSync(path.join(hidden, "project.json"), "utf8")) as { boards?: Array<{ kind?: string }>; sources?: Array<{ id?: string; durationMs?: number }> }
+    const p = JSON.parse(fs.readFileSync(path.join(hidden, "project.json"), "utf8")) as { boards?: Array<{ kind?: string }>; sources?: Array<{ id?: string; durationMs?: number }>; pieces?: Array<{ number: number; title: string; kind: PieceKind; status: PieceStatus; updatedAt?: number }> }
+    // Its pieces by state (a project not opened since pieces came: each board is being made).
+    const counts: Record<PieceStatus, number> = { planned: 0, making: 0, review: 0, done: 0 }
+    if (Array.isArray(p.pieces)) for (const x of p.pieces) if (x && x.status in counts) counts[x.status]++
+    if (!Array.isArray(p.pieces)) counts.making = (p.boards ?? []).length
+    const reviewing = (p.pieces ?? []).filter((x) => x?.status === "review").slice(0, 6).map((x) => ({ number: x.number, title: String(x.title), kind: x.kind }))
     const boards = p.boards ?? []
     const sources = p.sources ?? []
     // Its pictures: each recording's first frame, then exported pictures.
@@ -754,7 +791,8 @@ function whatsIn(dir: string): Pick<RecentProject, "cover" | "videos" | "designs
           .sort((a, b) => b - a)
           .slice(0, 300)
       : []
-    return { videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: sources.length, footageMs, exports: made, ...(all[0] ? { cover: mediaURL(all[0]) } : {}), pictures: all.slice(1).map(mediaURL) }
+    const doneAt = (p.pieces ?? []).filter((x) => x?.status === "done" && typeof x.updatedAt === "number").map((x) => x.updatedAt!)
+    return { pieces: counts, reviewing, doneAt, videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: sources.length, footageMs, exports: made, ...(all[0] ? { cover: mediaURL(all[0]) } : {}), pictures: all.slice(1).map(mediaURL) }
   } catch {
     return {}
   }
@@ -800,7 +838,7 @@ function point(v: unknown): { x: number; y: number } | undefined {
 function openAny(file: string, page?: string, at?: { x: number; y: number }): OpenResult {
   const ext = path.extname(file).slice(1).toLowerCase()
   if (VIDEO_EXTENSIONS.includes(ext)) return { video: grant(file) }
-  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("jovio opens videos (mov, mp4, m4v, webm, mkv) and images (png, jpg, gif, webp)")
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("jove opens videos (mov, mp4, m4v, webm, mkv) and images (png, jpg, gif, webp)")
   const s = store()
   s.ensure(path.basename(file, path.extname(file)))
   access.allowDir(s.dir!)
@@ -832,7 +870,9 @@ const renderPage = () => (devURL ? new URL("render.html", devURL).toString() : `
 // A project is any folder; ones made before the rename stay where they are,
 // in ~/Movies/eyeoh (moving them would break the pictures their designs link).
 function projectsHome(): string {
-  return process.env.EYEOH_PROJECTS_DIR || readSettings().projectsDir || path.join(app.getPath("videos"), "jovio")
+  // (Projects made while it was called jovio stay where they were.)
+  const before = path.join(app.getPath("videos"), "jovio")
+  return process.env.EYEOH_PROJECTS_DIR || readSettings().projectsDir || (fs.existsSync(before) ? before : path.join(app.getPath("videos"), "jove design"))
 }
 
 // freshFolder is a new folder in the projects home, named for a hint
@@ -845,16 +885,16 @@ function freshFolder(hint: string): string {
   for (let n = 2; fs.existsSync(path.join(root, folder)); n++) folder = `${base} ${n}`
   const dir = path.join(root, folder)
   fs.mkdirSync(dir)
-  // jovio made it: it's jovio's to delete (what came in was copied in).
+  // jove made it: it's jove's to delete (what came in was copied in).
   fs.mkdirSync(path.join(dir, EYEOH_DIR), { recursive: true })
   fs.writeFileSync(path.join(dir, EYEOH_DIR, MADE_MARK), new Date().toISOString() + "\n")
   return dir
 }
 
-// madeByJovio: a project jovio made (New video, or recordings dropped on the
+// madeByJovio: a project jove made (New video, or recordings dropped on the
 // projects page, copied in), so its folder can go to the Trash; or one in
 // the projects folder from before the mark. A folder the creator opened as
-// a project is theirs, and jovio never deletes it.
+// a project is theirs, and jove never deletes it.
 const MADE_MARK = "made-by-jovio"
 function madeByJovio(dir: string): boolean {
   if (fs.existsSync(path.join(dir, EYEOH_DIR, MADE_MARK))) return true
@@ -907,11 +947,11 @@ function grant(file: string): OpenedVideo {
 function openedFile(file: unknown): string {
   if (typeof file !== "string") throw new Error("this needs a file path")
   const p = path.resolve(file)
-  if (!granted.has(p)) throw new Error("jovio can only read files you opened")
+  if (!granted.has(p)) throw new Error("jove can only read files you opened")
   return p
 }
 
-// checkSender refuses calls from anything but jovio's own UI, such as a page
+// checkSender refuses calls from anything but jove's own UI, such as a page
 // the window was somehow sent to.
 function checkSender(e: IpcMainInvokeEvent) {
   const url = e.senderFrame?.url
@@ -1056,12 +1096,46 @@ function start() {
     return recentProjects()
   })
 
-  // A project jovio made, deleted: closed if it's open, its folder to the
+  // Pieces: planned from a brief or added by hand, moved between columns,
+  // renamed, a planned one taken off. (The AI makes one through ask, with
+  // the piece in its context.)
+  ipcMain.handle(IPC.addPieces, (e, items: unknown, by: unknown): Piece[] => {
+    checkSender(e)
+    if (!projects?.project) throw new Error("open a project first")
+    if (!Array.isArray(items) || items.length === 0 || items.length > 20) throw new Error("that isn't a list of pieces")
+    const kinds = new Set<string>(PIECE_KINDS)
+    const list = items.map((it) => {
+      const x = (it ?? {}) as Record<string, unknown>
+      if (typeof x.title !== "string" || !x.title.trim()) throw new Error("a piece needs a title")
+      return { title: x.title, kind: (typeof x.kind === "string" && kinds.has(x.kind) ? x.kind : "video") as PieceKind, ...(typeof x.brief === "string" ? { brief: x.brief } : {}), ...(typeof x.request === "string" ? { request: x.request } : {}) }
+    })
+    return projects.addPieces(list, by === "hand" ? "hand" : "ai")
+  })
+  ipcMain.handle(IPC.updatePiece, (e, id: unknown, patch: unknown): Piece[] => {
+    checkSender(e)
+    if (!projects?.project || typeof id !== "string") throw new Error("open a project first")
+    const x = (patch ?? {}) as Record<string, unknown>
+    const statuses = new Set<string>(PIECE_STATUSES)
+    const kinds = new Set<string>(PIECE_KINDS)
+    return projects.updatePiece(id, {
+      ...(typeof x.status === "string" && statuses.has(x.status) ? { status: x.status as PieceStatus } : {}),
+      ...(typeof x.title === "string" ? { title: x.title } : {}),
+      ...(typeof x.brief === "string" ? { brief: x.brief } : {}),
+      ...(typeof x.kind === "string" && kinds.has(x.kind) ? { kind: x.kind as PieceKind } : {}),
+    })
+  })
+  ipcMain.handle(IPC.removePiece, (e, id: unknown): Piece[] => {
+    checkSender(e)
+    if (!projects?.project || typeof id !== "string") throw new Error("open a project first")
+    return projects.removePiece(id)
+  })
+
+  // A project jove made, deleted: closed if it's open, its folder to the
   // Trash (it can be put back from there), and off the list.
   ipcMain.handle(IPC.deleteProject, async (e, dir: unknown): Promise<RecentProject[]> => {
     checkSender(e)
     if (typeof dir !== "string" || !recentProjects().some((p) => p.dir === dir)) throw new Error("that isn't a recent project")
-    if (!madeByJovio(dir)) throw new Error("this folder is yours, not one jovio made, so it stays; Remove from list takes it off")
+    if (!madeByJovio(dir)) throw new Error("this folder is yours, not one jove made, so it stays; Remove from list takes it off")
     const open = projects?.dir === path.resolve(dir)
     if (open) {
       if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
@@ -1077,6 +1151,7 @@ function start() {
     else await shell.trashItem(dir)
     const list = recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name, openedAt }) => ({ dir: d, name, ...(openedAt ? { openedAt } : {}) }))
     fs.writeFileSync(recentFile(), JSON.stringify(list, null, 2))
+    writeChannels(readChannels().map((c) => ({ ...c, projects: c.projects.filter((d) => d !== dir) })))
     if (open) toUI(IPC.projectChanged)
     return recentProjects()
   })
@@ -1091,7 +1166,7 @@ function start() {
   // opens as the project; recordings (and pictures, music) get a project
   // of their own in the projects home, named for the brief, and come into
   // it (cloned, so it's instant and takes no space on a Mac's disk).
-  ipcMain.handle(IPC.start, (e, paths: unknown, name: unknown) => {
+  ipcMain.handle(IPC.start, (e, paths: unknown, name: unknown, channel: unknown) => {
     checkSender(e)
     if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
     const list = (Array.isArray(paths) ? paths : []).filter((p): p is string => typeof p === "string" && fs.existsSync(p))
@@ -1107,6 +1182,7 @@ function start() {
     projects?.close()
     const hint = typeof name === "string" && name.trim() ? name.trim() : path.basename(files[0]!, path.extname(files[0]!))
     const dir = freshFolder(hint)
+    putInChannel(dir, typeof channel === "string" ? channel : undefined)
     openProject(dir)
     for (const f of files) projects!.copyIn(f)
     scheduleScan(0)
@@ -1114,7 +1190,7 @@ function start() {
 
   // New video: a new, empty project in the projects home, open; its home
   // asks what we're making, and takes the recordings.
-  ipcMain.handle(IPC.newVideo, (e) => {
+  ipcMain.handle(IPC.newVideo, (e, channel: unknown) => {
     checkSender(e)
     if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
     watcher?.close()
@@ -1122,7 +1198,39 @@ function start() {
     reading.clear()
     readQueue.length = 0
     projects?.close()
-    openProject(freshFolder("New video"))
+    const dir = freshFolder("New video")
+    putInChannel(dir, typeof channel === "string" ? channel : undefined)
+    openProject(dir)
+  })
+
+  // Channels: a list in jove design's own folder; every project is in one.
+  ipcMain.handle(IPC.channels, (e): Channel[] => {
+    checkSender(e)
+    return readChannels()
+  })
+  ipcMain.handle(IPC.newChannel, (e, name: unknown): Channel[] => {
+    checkSender(e)
+    if (typeof name !== "string" || !name.trim()) throw new Error("a channel needs a name")
+    const list = readChannels()
+    list.push({ id: `ch${Date.now().toString(36)}`, name: name.trim().slice(0, 80), projects: [] })
+    writeChannels(list)
+    return list
+  })
+  ipcMain.handle(IPC.renameChannel, (e, id: unknown, name: unknown): Channel[] => {
+    checkSender(e)
+    if (typeof name !== "string" || !name.trim()) throw new Error("a channel needs a name")
+    const list = readChannels()
+    const c = list.find((x) => x.id === id)
+    if (!c) throw new Error("there's no such channel")
+    c.name = name.trim().slice(0, 80)
+    writeChannels(list)
+    return list
+  })
+  ipcMain.handle(IPC.moveProject, (e, dir: unknown, channel: unknown): Channel[] => {
+    checkSender(e)
+    if (typeof dir !== "string" || !recentProjects().some((p) => p.dir === dir)) throw new Error("that isn't a recent project")
+    if (typeof channel !== "string" || !readChannels().some((c) => c.id === channel)) throw new Error("there's no such channel")
+    return putInChannel(dir, channel)
   })
 
   // Settings.
@@ -1135,6 +1243,13 @@ function start() {
       keyFromEnv,
       projectsDir: tildify(projectsHome()),
       services: { config: tildify(servicesFile()), count: mcp.status().filter((x) => x.state === "connected").length },
+      user: (() => {
+        try {
+          return os.userInfo().username || "you"
+        } catch {
+          return "you"
+        }
+      })(),
     }
   }
   ipcMain.handle(IPC.settings, (e) => {
@@ -1224,7 +1339,7 @@ function start() {
     const s = store()
     const full = s.filePath(file)
     const img = nativeImage.createFromPath(full)
-    if (img.isEmpty()) throw new Error("only images can become boards; ask jovio to use the others")
+    if (img.isEmpty()) throw new Error("only images can become boards; ask jove to use the others")
     const size = img.getSize()
     const k = Math.min(1, 4096 / Math.max(size.width, size.height))
     const width = Math.max(16, Math.round(size.width * k))
@@ -1293,7 +1408,7 @@ function start() {
     const total = boardDurationMs(board)
     let r
     try {
-      // Layers and captions are drawn by jovio, the way the stage draws them.
+      // Layers and captions are drawn by jove, the way the stage draws them.
       const stills = []
       for (const l of board.layers) {
         if (l.atMs >= total) continue
@@ -1480,7 +1595,7 @@ function start() {
   })
 
   // Keep one of a task's options: the others go, as one step.
-  // The library: looks, effects and transitions, from jovio, the creator's
+  // The library: looks, effects and transitions, from jove, the creator's
   // library folder and the project.
   ipcMain.handle(IPC.effects, (e): EffectDef[] => {
     checkSender(e)
@@ -1553,7 +1668,7 @@ function start() {
     return r
   })
 
-  // What jovio can do: its own tools, and the connected services'.
+  // What jove can do: its own tools, and the connected services'.
   ipcMain.handle(IPC.toolsOverview, async (e): Promise<ToolsOverview> => {
     checkSender(e)
     await mcp.refresh().catch(() => {})
@@ -1600,7 +1715,7 @@ function start() {
     if (!projects?.project) throw new Error("open a project first")
     if (asking.size > 0) throw new Error("the AI is already working on something; wait, or stop it")
     const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id) && !s.still).map((s) => ({ source: s, index: indexes.get(s.id)! }))
-    if (recordings.length === 0) throw new Error(reading.size > 0 ? "jovio is still reading the recordings; plan once they're read" : "add your recordings to the project first")
+    if (recordings.length === 0) throw new Error(reading.size > 0 ? "jove is still reading the recordings; plan once they're read" : "add your recordings to the project first")
     const pageArg = (context as { page?: unknown } | null)?.page
     const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
     assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
@@ -1680,6 +1795,11 @@ function start() {
     const send = (ev: { step?: string; boards?: unknown; plan?: unknown; question?: unknown }) => {
       if (!sender.isDestroyed()) sender.send(IPC.aiProgress, { boardId, ...ev })
     }
+    // The piece it makes (a planned one, from Make), or the board it changes,
+    // whose piece goes back to making until it's done.
+    const pieceArg = (ctx as { piece?: unknown }).piece
+    const claim = typeof pieceArg === "string" && projects.pieces.some((x) => x.id === pieceArg && !x.board) ? pieceArg : undefined
+    projects.beginRun(claim, boardId ? [boardId] : [])
     const project = projects.project
     // The project as it was, for the task's checkpoints.
     const before = JSON.parse(JSON.stringify({ boards: project.boards, pages: project.pages })) as { boards: Board[]; pages: Page[] }
@@ -1799,10 +1919,13 @@ function start() {
           task = null // undo still takes back the whole task
         }
       }
-      return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan, task }
+      // What it made or changed is in review.
+      projects.endRun(result.boards.map((b) => b.id))
+      return { result: { ...result, pieces: projects.pieces }, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan, task }
     } catch (err) {
       throw new Error(aiError(err, controller.signal.aborted))
     } finally {
+      projects?.endRun()
       asking.delete(boardId)
     }
   })
@@ -1899,7 +2022,7 @@ function start() {
 
   ipcMain.handle(IPC.showFile, (e, file: unknown) => {
     checkSender(e)
-    if (typeof file !== "string" || !exported.has(file)) throw new Error("jovio can only show files it exported")
+    if (typeof file !== "string" || !exported.has(file)) throw new Error("jove can only show files it exported")
     shell.showItemInFolder(file)
   })
 
@@ -1910,8 +2033,8 @@ function start() {
   })
 
   if (smoke && process.platform === "darwin") app.dock?.hide()
-  // While developing, jovio runs inside Electron's own app, which puts
-  // Electron's icon in the Dock: show jovio's. A packaged app has its own.
+  // While developing, jove runs inside Electron's own app, which puts
+  // Electron's icon in the Dock: show jove's. A packaged app has its own.
   else if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "..", "resources", "icon.png"))
   createWindow()
   if (smoke) void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath(), place: placeForSmoke })
@@ -1954,7 +2077,7 @@ function createWindow() {
   w.webContents.on("did-start-loading", () => {
     uiListening = false
   })
-  // The window only ever shows jovio's UI. Web links open in the browser.
+  // The window only ever shows jove's UI. Web links open in the browser.
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
     return { action: "deny" }
@@ -1967,7 +2090,7 @@ function createWindow() {
   void w.loadURL(devURL ?? `${APP_ORIGIN}/index.html`)
 }
 
-// `jovio demo.mov` while jovio is open: the running copy opens the file.
+// `jove demo.mov` while jove is open: the running copy opens the file.
 app.on("second-instance", (_e, argv) => {
   const dir = projectFolderIn(argv.slice(1), app.getAppPath())
   if (dir && dir !== projects?.dir) openProject(dir)

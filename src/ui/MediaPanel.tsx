@@ -7,7 +7,7 @@ import type { Board } from "./types"
 
 export interface MediaProps {
   files: AssetEntry[] // the folder, as it is
-  recordings: Board[] // its videos, as jovio reads them: by their path
+  recordings: Board[] // its videos, as jove reads them: by their path
   dir: string // the folder, to match recordings to files
   video: string | null // the selected video's name, for music
   onUse: (asset: DraggedAsset) => void // on the canvas
@@ -19,12 +19,12 @@ export interface MediaProps {
 const ICONS: Record<AssetEntry["kind"], LucideIcon> = { image: ImageIcon, video: Video, audio: Music, font: Type, text: FileText, other: FileIcon }
 
 // MediaPanel: the project's media, all together: the recordings (their
-// first frame and length, or how far jovio is with reading them), the
+// first frame and length, or how far jove is with reading them), the
 // pictures, the music, as thumbnails to use. A click puts
 // a recording or a picture on the canvas, or music under the selected video;
 // anything drags onto the canvas, or into the ask box to mention it.
 export function MediaPanel({ files: all, recordings, dir, video, onUse, onMusic, onAdd, onShowFolder, onClose, page }: MediaProps & { onClose?: () => void; page?: boolean }) {
-  // jovio's own exports aren't media to make with (jovio doesn't read them).
+  // jove's own exports aren't media to make with (jove doesn't read them).
   const files = useMemo(() => all.filter((f) => !f.path.startsWith("exports/")), [all])
   const recordingOf = (rel: string) => recordings.find((r) => r.video.path === `${dir}/${rel}`)
   return (
@@ -56,7 +56,7 @@ export function MediaPanel({ files: all, recordings, dir, video, onUse, onMusic,
               const state = f.kind !== "video" ? undefined : rec?.importError ? "failed" : rec?.index ? "done" : "running"
               const picture = f.kind === "image" ? f.url : rec?.index?.shots[0]?.frame
               const usable = (f.kind === "video" && !!asset) || f.kind === "image" || (f.kind === "audio" && !!video)
-              const how = f.kind === "video" ? (asset ? "Put it on the canvas" : "jovio is reading it") : f.kind === "image" ? "Put it on the canvas" : f.kind === "audio" ? (video ? `Put it under “${video}” as music` : "Select a video to put it under as music") : `Mention it in a task with @${f.path}`
+              const how = f.kind === "video" ? (asset ? "Put it on the canvas" : "jove is reading it") : f.kind === "image" ? "Put it on the canvas" : f.kind === "audio" ? (video ? `Put it under “${video}” as music` : "Select a video to put it under as music") : `Mention it in a task with @${f.path}`
               const Icon = ICONS[f.kind]
               const name = f.path.split("/").pop() ?? f.path
               return (

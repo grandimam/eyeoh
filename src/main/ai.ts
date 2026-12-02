@@ -1,4 +1,4 @@
-// The agent: jovio's AI works on the whole project the way Claude Code works
+// The agent: jove's AI works on the whole project the way Claude Code works
 // on a repo. It reads the notes (what to know about the channel), sees every
 // board, recording and asset, and carries a task through: it plans (and
 // shows the plan), watches and searches footage, edits any board, makes
@@ -49,7 +49,7 @@ export interface Index {
   loudnessLufs: number | null
 }
 
-// A recording and what jovio knows about it.
+// A recording and what jove knows about it.
 export interface Recording {
   source: Source
   index: Index
@@ -105,7 +105,7 @@ export interface AskHooks {
   sourceFor?: (which: string, fit?: { width: number; height: number }) => Promise<Recording>
   soundMs?: (file: string) => Promise<number>
   // The chat's conversation, kept with the project, so it carries on after
-  // jovio is reopened (as Claude Code resumes a session).
+  // jove is reopened (as Claude Code resumes a session).
   loadChat?: () => SavedConversation | null
   saveChat?: (c: SavedConversation) => void
   signal: AbortSignal
@@ -145,7 +145,7 @@ export class Assistant {
   ) {}
 
   // propose plans a production from a brief: what to make, each with the
-  // task jovio will carry out to make it. One call, one tool; it reads the
+  // task jove will carry out to make it. One call, one tool; it reads the
   // recordings' transcripts and the notes, and makes nothing.
   async propose(brief: string, ctx: BoardContext, signal: AbortSignal): Promise<ProductionPlan> {
     const recordings = (ctx.recordings ?? []).filter((r) => !r.source.still)
@@ -166,9 +166,9 @@ export class Assistant {
       if (typeof more === "number") cost = (cost ?? 0) + more
     }
     const use = toolUse(res)
-    if (!use) throw new Error("jovio didn't come back with a plan")
+    if (!use) throw new Error("jove didn't come back with a plan")
     const plan = proposalInput.safeParse(use.input)
-    if (!plan.success) throw new Error(`jovio's plan didn't make sense: ${plan.error.issues.map((i) => i.message).join("; ")}`)
+    if (!plan.success) throw new Error(`jove's plan didn't make sense: ${plan.error.issues.map((i) => i.message).join("; ")}`)
     return { note: plan.data.note, items: plan.data.items, costUsd: typeof cost === "number" ? cost : null }
   }
 
@@ -265,7 +265,7 @@ export class Assistant {
     try {
       hooks.saveChat?.({ messages: withoutImages(messages), told: [...told] })
     } catch {
-      // kept in memory; it's lost only when jovio quits
+      // kept in memory; it's lost only when jove quits
     }
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
@@ -340,7 +340,7 @@ const PROPOSE_TOOL: Anthropic.Tool = {
     required: ["note", "items"],
   },
 }
-const PLAN_SYSTEM = `You are jovio, an AI production partner for a creator. They've given you a brief for a production (this week's video, a launch, a series of Shorts) and their recordings. Plan it: answer only by calling propose_plan with the deliverables to make. You make nothing now; the creator ticks what they want, then you make each one as its own task, in order, with your tools.
+const PLAN_SYSTEM = `You are jove, an AI production partner for a creator. They've given you a brief for a production (this week's video, a launch, a series of Shorts) and their recordings. Plan it: answer only by calling propose_plan with the deliverables to make. You make nothing now; the creator ticks what they want, then you make each one as its own task, in order, with your tools.
 
 - Make what the brief asks for. When it's open ("make this week's video"), propose what a channel like theirs needs, from the notes: usually the main cut, two or three Shorts from its strongest moments, and thumbnail options. Never more than 8 deliverables; fewer is better.
 - Order them so each can use what came before: the main cut first, then Shorts (from the main cut, by name), then thumbnails and designs.
@@ -348,7 +348,7 @@ const PLAN_SYSTEM = `You are jovio, an AI production partner for a creator. They
 - Each request is the instruction you'll follow later, complete on its own: name the recording and the boards to make, the moments, the tools (new_video_board, cut_words, cut, keep_only, arrange, set_captions, set_audio, make_version with from_ms and to_ms, create_design, add_component, grab_frame, apply_effect…), and the brief's wishes that apply. Each makes new boards, named for what they are, and changes nothing else.
 - Titles and details are for the creator: plain words, no tool names.`
 
-const SYSTEM = `You are jovio, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
+const SYSTEM = `You are jove, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
 
 How to work:
 - Change only what the task asks for. Never edit a board, the notes or the brand on your own initiative; suggest it instead, and let the creator ask.
@@ -380,9 +380,9 @@ Edit, transform, combine, generate:
 - Combine on top: add_overlay puts a recording or a picture over the video for a while: full frame for B-roll over what's being said, a corner for picture in picture, left or right for a split screen. The voice keeps playing underneath; turn the overlay's own sound up only when it should be heard. B-roll usually lasts 2 to 5 seconds, over the words it illustrates.
 - Sounds: add_sound plays a sound file at a moment over the voice: a voiceover, a sound effect, a sting. Music under the whole video is set_audio's music.
 - Transform: make_version makes a new board from one, in a shape, the whole video or a stretch of it (from_ms–to_ms of the cut): a Short is usually the strongest 20 to 60 seconds, in 9:16, captions on. Pick the stretch from the transcript: a moment that stands on its own, with a hook in its first seconds. The original stays as it is.
-- Generate: make what a task needs with a connected service (pictures, video, voice, music, sound effects), then use it: insert_clip or add_overlay for pictures and video, add_sound for voice and effects, set_audio for music. Title and end cards, lower thirds and thumbnails, jovio makes itself (components, layers, designs).
+- Generate: make what a task needs with a connected service (pictures, video, voice, music, sound effects), then use it: insert_clip or add_overlay for pictures and video, add_sound for voice and effects, set_audio for music. Title and end cards, lower thirds and thumbnails, jove makes itself (components, layers, designs).
 
-Connected services: tools named mcp__<service>__<tool> come from services the creator connected (stock footage, voiceovers, music, generated pictures…). Use them when the task needs material jovio doesn't have. What they make lands in the project folder, named in their result: an image is ready for use_asset at once; a recording jovio reads in the background (a moment), and music works with set_audio.
+Connected services: tools named mcp__<service>__<tool> come from services the creator connected (stock footage, voiceovers, music, generated pictures…). Use them when the task needs material jove doesn't have. What they make lands in the project folder, named in their result: an image is ready for use_asset at once; a recording jove reads in the background (a moment), and music works with set_audio.
 
 Looks, effects and transitions come from the library: apply_effect, by name. When the creator wants one it hasn't got, make it with save_effect (it joins their library for every project), then apply it. Never fake one with layers.
 
@@ -541,7 +541,7 @@ function asAgentTool(t: (typeof BOARD_TOOLS)[number]): Anthropic.Tool {
   return { name: t.name, description: t.description, input_schema: { type: "object", properties: { board: boardProp, ...t.properties }, required: t.required } }
 }
 
-// toolList is every tool jovio gives the agent, for the window to show.
+// toolList is every tool jove gives the agent, for the window to show.
 export function toolList(): Array<{ name: string; description: string }> {
   return [...Object.values(TOOL_DEFS), ...BOARD_TOOLS.map(asAgentTool)].map((t) => ({ name: t.name, description: t.description ?? "" }))
 }

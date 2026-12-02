@@ -36,7 +36,7 @@ describe("components", () => {
     expect(html).toContain("object-view-box:inset(0% 0% 0% 20%)")
     expect(html).toContain("brightness(80%)")
     expect(html).toContain("scale:-1 1")
-    // Nothing but jovio's own pictures.
+    // Nothing but jove's own pictures.
     expect(cleanProps(k, { src: "https://evil.example/x.jpg" }, DEFAULT_BRAND).src).toBe("")
   })
 })

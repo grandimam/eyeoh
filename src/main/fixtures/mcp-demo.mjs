@@ -1,4 +1,4 @@
-// A tiny MCP server for jovio's tests: an echo, a picture, a picture made from a
+// A tiny MCP server for jove's tests: an echo, a picture, a picture made from a
 // prompt (as a generation service makes them), and a tool that fails.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"

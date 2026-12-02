@@ -134,6 +134,65 @@ describe("ProjectStore", () => {
     expect(() => store.apply([{ id: "d1", after: { ...d1, id: "zz" } }], "x")).toThrow(/can't change its id/)
   })
 
+  it("keeps a piece for every board: by hand, it's being made; a board that goes takes its piece", () => {
+    const store = new ProjectStore(root)
+    store.addDesign("thumbnail")
+    const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    const pieces = read(store.dir!).pieces
+    expect(pieces.map((x) => [x.number, x.title, x.kind, x.status, x.by, x.board])).toEqual([
+      [1, "thumbnail", "thumbnail", "making", "hand", "d1"],
+      [2, "launch demo", "video", "making", "hand", a.boardId],
+    ])
+    // Renamed, a piece made by hand is called what its board is.
+    const d1 = store.board("d1")
+    store.apply([{ id: "d1", after: { ...d1, name: "cover" } }], "rename")
+    expect(store.pieces.find((x) => x.board === "d1")!.title).toBe("cover")
+    // Removed, its piece goes; numbers aren't reused.
+    store.apply([{ id: "d1", after: null }], "remove")
+    expect(store.pieces.map((x) => x.number)).toEqual([2])
+    store.addDesign("post")
+    expect(store.pieces.map((x) => [x.number, x.kind])).toEqual([[2, "video"], [3, "design"]])
+  })
+
+  it("plans pieces from a brief; Make gives a planned one the board the AI makes, in review when it's done", () => {
+    const store = new ProjectStore(root)
+    store.addVideo(path.join(videos, "launch demo.mov"), info)
+    const planned = store.addPieces([{ title: "60s Short", kind: "short", brief: "the best minute", request: "a vertical cut" }, { title: "Thumbnail", kind: "thumbnail" }])
+    const short = planned.find((x) => x.title === "60s Short")!
+    expect(short).toMatchObject({ status: "planned", by: "ai", brief: "the best minute", request: "a vertical cut" })
+    expect(short.board).toBeUndefined()
+    expect(() => store.updatePiece(short.id, { status: "review" })).toThrow(/Make it first/)
+
+    // The AI makes it: the first board it makes is the piece's; another is a piece of its own.
+    store.beginRun(short.id)
+    expect(store.pieces.find((x) => x.id === short.id)!.status).toBe("making")
+    store.addDesign("story")
+    store.addDesign("post")
+    store.endRun()
+    const made = store.pieces.find((x) => x.id === short.id)!
+    expect(made).toMatchObject({ status: "review", board: "d1" })
+    expect(store.pieces.find((x) => x.board === "d2")).toMatchObject({ status: "review", by: "ai" })
+    // Approved, it's done; the creator can move it back.
+    expect(store.updatePiece(made.id, { status: "done" }).find((x) => x.id === made.id)!.status).toBe("done")
+    // Asked to change it, it's being made again, then in review.
+    store.beginRun(undefined, ["d1"])
+    expect(store.pieces.find((x) => x.id === made.id)!.status).toBe("making")
+    store.endRun(["d1"])
+    expect(store.pieces.find((x) => x.id === made.id)!.status).toBe("review")
+    // Its board undone away, a piece planned from a brief is planned again.
+    store.apply([{ id: "d1", after: null }], "remove")
+    expect(store.pieces.find((x) => x.id === made.id)).toMatchObject({ status: "planned", board: undefined })
+
+    // A run that made nothing leaves its piece planned.
+    const thumb = store.pieces.find((x) => x.title === "Thumbnail")!
+    store.beginRun(thumb.id)
+    store.endRun()
+    expect(store.pieces.find((x) => x.id === thumb.id)!.status).toBe("planned")
+    // A planned piece can be taken off; one on the canvas goes with its board.
+    expect(store.removePiece(thumb.id).some((x) => x.id === thumb.id)).toBe(false)
+    expect(() => store.removePiece(store.pieces.find((x) => x.board === "d2")!.id)).toThrow(/delete its board/)
+  })
+
   it("adds versions of a video board in other shapes, as changes to undo", () => {
     const store = new ProjectStore(root)
     const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
@@ -223,7 +282,7 @@ describe("ProjectStore", () => {
     expect(dropped.at).toEqual({ x: 5000, y: 300 })
   })
 
-  it("keeps notes (hidden, jovio's own) and an assets folder in the project", () => {
+  it("keeps notes (hidden, jove's own) and an assets folder in the project", () => {
     const store = new ProjectStore(root)
     store.addDesign("thumbnail")
     expect(store.readNotes()).toBe(NOTES_TEMPLATE)
@@ -240,7 +299,7 @@ describe("ProjectStore", () => {
     fs.writeFileSync(path.join(dir, "logo.png"), "png")
     fs.writeFileSync(path.join(dir, "thumbs", "ep1.jpg"), "jpg")
     fs.writeFileSync(path.join(dir, ".DS_Store"), "")
-    expect(store.listFiles().map((f) => f.path)).toEqual(["logo.png", "thumbs/ep1.jpg"]) // the notes are jovio's own, hidden
+    expect(store.listFiles().map((f) => f.path)).toEqual(["logo.png", "thumbs/ep1.jpg"]) // the notes are jove's own, hidden
     expect(store.filePath("@thumbs/ep1.jpg")).toBe(path.join(dir, "thumbs", "ep1.jpg"))
     expect(() => store.filePath("../elsewhere.png")).toThrow(/isn't in the project folder/)
     expect(() => store.filePath(".jovio/project.json")).toThrow(/isn't in the project folder/)
@@ -306,7 +365,7 @@ describe("ProjectStore", () => {
     expect(fs.readFileSync(path.join(folder, ".jovio", "chats.json"), "utf8")).toContain(encodeURIComponent(path.join(folder, ".jovio", "media", "frames", "a.jpg")))
   })
 
-  it("brings a project from when jovio was io: .io becomes .jovio, with the paths saved in it", () => {
+  it("brings a project from when jove was io: .io becomes .jovio, with the paths saved in it", () => {
     const folder = path.join(root, "io one")
     fs.mkdirSync(path.join(folder, ".io", "media", "stills"), { recursive: true })
     const p = { ...emptyProject("io one"), sources: [{ id: "s1", file: ".io/media/stills/abc.mp4", durationMs: 30_000, width: 640, height: 360, fps: 10, hasAudio: false, still: path.join(folder, "pic.png") }] }

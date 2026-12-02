@@ -10,11 +10,11 @@ interface Props {
   displayDir: string
   dir: string
   files: AssetEntry[]
-  recordings: Board[] // the folder's videos, as jovio reads them
+  recordings: Board[] // the folder's videos, as jove reads them
   onUse: (asset: DraggedAsset) => void // put it on the canvas
   onShowFolder?: () => void
   onHome?: () => void // back to all the projects
-  // The brief: what to make, said once; jovio plans it (see Production).
+  // The brief: what to make, said once; jove plans it (see Production).
   onBrief?: (brief: string) => void
   pending?: string | null // a brief given on the projects page, planned once the recordings are read
 }
@@ -24,7 +24,7 @@ const MAX_CARDS = 12
 
 // ProjectHome: an open project with nothing on its canvas yet. It shows
 // what's in the folder, recordings and pictures first, and a click puts one
-// on the canvas; or the creator asks jovio below.
+// on the canvas; or the creator asks jove below.
 export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, onShowFolder, onHome, onBrief, pending }: Props) {
   const [brief, setBrief] = useState(pending ?? "")
   const read = recordings.some((r) => r.index && !r.still)
@@ -88,7 +88,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
                 <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
                 Plan it
               </button>
-              <span className="text-[11.5px] text-fg3">{pending ? "Reading your recordings; jovio plans as soon as they're read." : read ? "jovio reads your recordings and proposes what to make. Nothing is made until you say." : reading ? "jovio is still reading your recordings…" : "Add your recordings first: drop them on the window."}</span>
+              <span className="text-[11.5px] text-fg3">{pending ? "Reading your recordings; jove plans as soon as they're read." : read ? "jove reads your recordings and proposes what to make. Nothing is made until you say." : reading ? "jove is still reading your recordings…" : "Add your recordings first: drop them on the window."}</span>
             </div>
           </form>
         )}
@@ -96,7 +96,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
         {files.length === 0 ? (
           <div className="grid place-items-center rounded-xl border border-dashed border-line px-6 py-14 text-center">
             <p className="text-[13px] text-fg">The folder is empty</p>
-            <p className="mt-1.5 max-w-[360px] text-[12px] leading-[1.55] text-fg2">Drop recordings, pictures or music on the window, or put them in the folder with Finder. Or ask jovio below to make something from scratch.</p>
+            <p className="mt-1.5 max-w-[360px] text-[12px] leading-[1.55] text-fg2">Drop recordings, pictures or music on the window, or put them in the folder with Finder. Or ask jove below to make something from scratch.</p>
           </div>
         ) : (
           <>
@@ -122,7 +122,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
                         e.dataTransfer.setData("text/plain", `@${f.path}`)
                         e.dataTransfer.effectAllowed = "copy"
                       }}
-                      title={asset ? "Put it on the canvas" : "jovio is reading it"}
+                      title={asset ? "Put it on the canvas" : "jove is reading it"}
                       className="group flex flex-col overflow-hidden rounded-lg border border-line bg-panel text-left enabled:hover:border-fg3 disabled:cursor-progress"
                     >
                       <span className="grid aspect-video w-full place-items-center overflow-hidden bg-raised">
@@ -151,7 +151,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
                 {other.length + media.length - shown.length - Math.min(other.length, 10) > 0 && <span className="text-[11.5px] text-fg3">and {other.length + media.length - shown.length - Math.min(other.length, 10)} more in Files (⌘B)</span>}
               </div>
             )}
-            <p className="text-[12px] text-fg3">Click a recording or picture to put it on the canvas, or ask jovio below.</p>
+            <p className="text-[12px] text-fg3">Click a recording or picture to put it on the canvas, or ask jove below.</p>
           </>
         )}
       </div>

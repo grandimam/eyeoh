@@ -1,5 +1,5 @@
-// Which command-line arguments are videos to open: `jovio demo.mov`, Open
-// With on macOS, a second launch while jovio is running.
+// Which command-line arguments are videos to open: `jove demo.mov`, Open
+// With on macOS, a second launch while jove is running.
 import fs from "node:fs"
 import path from "node:path"
 
@@ -19,7 +19,7 @@ function isFile(p: string): boolean {
 }
 
 // projectFolderIn is the folder arguments ask to open as the project: a
-// folder named (not jovio's own), or the folder a named file is in, as
+// folder named (not jove's own), or the folder a named file is in, as
 // `claude` works in the folder it's started in.
 export function projectFolderIn(args: readonly string[], appDir: string): string | null {
   for (const a of args) {

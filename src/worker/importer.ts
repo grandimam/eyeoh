@@ -1,4 +1,4 @@
-// The importer turns a recording into something jovio can edit and the AI can
+// The importer turns a recording into something jove can edit and the AI can
 // read: a working copy (proxy), the transcript with word timings, shots with
 // a frame each, silences and loudness. Each step writes its output once it
 // succeeds, so an import that's run again only does what's missing.

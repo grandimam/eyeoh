@@ -1,9 +1,9 @@
-// The tool registry: jovio's capabilities as tools, each a name, what it does
+// The tool registry: jove's capabilities as tools, each a name, what it does
 // (for the agent), its input (checked) and what it does to a board. The
 // agent is given them as tools; the window's buttons call the same ones
 // (main's runBoardTool), so anything the creator can do by hand, the agent
 // can do, and the other way round. Tools from MCP servers join them in the
-// agent's list (main/mcp.ts); a capability jovio doesn't build is a server.
+// agent's list (main/mcp.ts); a capability jove doesn't build is a server.
 
 import { z } from "zod"
 import { applyEdit, clipStarts } from "./edit"
@@ -358,7 +358,7 @@ const addSound: BoardTool<{ file: string; at_ms: number; duration_ms?: number; f
     const b = video(board, "add_sound")
     const file = a.file.replace(/^@/, "")
     const len = env.fileMs?.(file)
-    if (len === undefined) throw new Error(`jovio can't read the sound "${file}"`)
+    if (len === undefined) throw new Error(`jove can't read the sound "${file}"`)
     const total = lengthOf(b)
     if (a.at_ms >= total) throw new Error(`${a.at_ms} ms is past the end of "${b.name}" (${total} ms)`)
     const inMs = Math.min(a.from_ms ?? 0, Math.max(0, len - 100))

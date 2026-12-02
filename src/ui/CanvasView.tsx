@@ -256,7 +256,9 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
   // zoom; H and V pick the hand and select tools.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null
+      // (Not while the canvas is out of sight: on the board, C is New piece.)
+      if (!viewport.current || viewport.current.offsetParent === null) return
+      const t = e.target instanceof HTMLElement ? e.target : null
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
       const mod = e.metaKey || e.ctrlKey
       const { items: all, selected: sel } = live.current
@@ -651,7 +653,7 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
   if (!onOpen) {
     return (
       <div className="grid h-full place-items-center">
-        <p className="text-fg2">Open jovio in its own window to begin.</p>
+        <p className="text-fg2">Open jove in its own window to begin.</p>
       </div>
     )
   }
@@ -662,7 +664,7 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
           <Clapperboard size={20} strokeWidth={1.75} aria-hidden="true" />
         </span>
         <p className="text-[14px] font-semibold tracking-[-0.01em] text-fg">Nothing on the canvas yet</p>
-        <p className="text-[12px] leading-[1.55] text-fg3">Drop your recordings here, or put them on from Media. Tell jovio what we're making on the right.</p>
+        <p className="text-[12px] leading-[1.55] text-fg3">Drop your recordings here, or put them on from Media. Tell jove what we're making on the right.</p>
       </div>
     </div>
   )
@@ -781,7 +783,7 @@ interface StageProps {
   camera: CameraSetup | null
   // What pressing on the stage does: drag to move a fill's crop, click to
   // add a zoom there, or nothing (the board is just selected).
-  // or point at something to ask jovio about it.
+  // or point at something to ask jove about it.
   interaction: "none" | "reframe" | "zoom" | "point"
   onPoint?: (p: StagePoint) => void
   onReframe: (x: number, y: number) => void

@@ -1,34 +1,34 @@
-# jovio design
+# jove design design
 
 This is the target design. Milestones 0 to 5 are built (import, the stage,
 cutting from the script, export, the AI, captions, title and end cards,
 design boards, versions in other shapes, zoom on click and export presets);
 the roadmap at the end says what's next.
 
-## What jovio is
+## What jove design is
 
 **Claude Code for YouTube videos and their assets.** A creator's project is a
 folder: their recordings, the boards on the canvas (cuts, thumbnails, title
 and end cards, Shorts), an assets folder (logos, fonts, music, past
-thumbnails, notes) and the notes, what jovio should know about the channel.
-jovio's agent works in it the way Claude Code works in a repo: it reads the
+thumbnails, notes) and the notes, what jove design should know about the channel.
+jove design's agent works in it the way Claude Code works in a repo: it reads the
 notes, explores what it needs, plans, does the work with its tools, checks
 what it made, asks when a decision is the creator's, and remembers what it's
 told. The canvas is where the results appear and where the creator touches
 them up. See [brief.md](brief.md) for who it's for and why.
 
-**What jovio isn't:**
+**What jove design isn't:**
 
 - **Not a pro editor.** No multi-track timeline, keyframe graphs or color
   wheels, at least at first.
-- **Not a video generator.** jovio edits footage you bring. Generated footage
+- **Not a video generator.** jove design edits footage you bring. Generated footage
   (B-roll, extended shots) may come later as an optional add-on from other
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
 ## The window: jove's shell
 
-jovio wears jove's interface, as the family shares it: jove's palette
+jove design wears jove's interface, as the family shares it: jove's palette
 (quiet neutrals, one indigo accent, red for what's cut or failed), Inter,
 and its shell. On the left the sidebar: the mark, New video (the start:
 what we're making and the recordings), the projects, and at its foot the
@@ -39,11 +39,11 @@ Export for the selected board; it moves the window), then the project's
 two views, Canvas and Media, with the canvas's tools at their right (the
 tools, the zoom, looks, effects, transitions, services, the library). The
 main content is the creative work: the canvas, and under it the selected
-video's timeline. On the right, jovio's panel: the chat (and a
+video's timeline. On the right, jove design's panel: the chat (and a
 production's plan and review list) with the box at its foot; it closes to
-an Ask jovio button in the header, and ⌘K opens it.
+an Ask jove design button in the header, and ⌘K opens it.
 
-## Tools: jovio's capabilities, and services plugged in
+## Tools: jove design's capabilities, and services plugged in
 
 Every capability is a tool the agent knows. The registry (shared/tools.ts)
 holds a tool as a name, what it does (for the agent), its checked input and
@@ -57,16 +57,16 @@ left or right, and Delete (⌫) act on it, each one step to undo. The tools
 from before the registry (cut, captions, zooms, designs, the library) are
 still given to the agent alongside, and move into it over time.
 
-What jovio doesn't build is a service: an MCP server, as Claude Code uses
+What jove design doesn't build is a service: an MCP server, as Claude Code uses
 them. The creator lists servers in ~/.jovio/mcp.json (Claude Code's shape: a
-command to run, or a URL with headers); jovio connects when a task starts
+command to run, or a URL with headers); jove design connects when a task starts
 (again when the file changes) and their tools join the agent's list as
 mcp__<service>__<tool>. What a tool gives back comes into the project:
 text to the agent; pictures, sound and files saved in a folder named after
-the service (pictures shown to the agent too), where jovio reads recordings
-on its own. The library rail's Tools panel shows what jovio can do: the
+the service (pictures shown to the agent too), where jove design reads recordings
+on its own. The library rail's Tools panel shows what jove design can do: the
 connected services, each with its state and tools (Reconnect, Add a
-service, which opens the config with a README), and jovio's own tools.
+service, which opens the config with a README), and jove design's own tools.
 
 ## The library: looks, effects and transitions, added like skills
 
@@ -76,7 +76,7 @@ frontmatter gives its name, kind (look, effect or transition), description,
 the CSS that previews it in the window, an optional overlay (a colour or
 gradient over the picture), the ffmpeg filter chain that exports it, and
 its shape (steady, or a pulse that rises to its middle and falls); the body
-says when to use it, for the agent. jovio ships a set (warm, cool, teal &
+says when to use it, for the agent. jove design ships a set (warm, cool, teal &
 orange, punchy, faded film, noir, vintage, vignette; blur, black & white,
 invert, film grain, glow, mirror; dip to black, dip to white, flash). The
 creator's own live in ~/.jovio/effects/, for every project (the folder
@@ -102,39 +102,63 @@ library folder. A tab opens cards that preview each on the selected
 video's picture at the playhead; a click puts it on. The timeline shows
 what's on as a lane, each removable.
 
-## The projects page
+## jove's design, for creative work
 
-With no project open (Projects in the header), the page shows the
-projects as jove shows a project's tasks, in three views that keep the
-projects' order (opening one doesn't move it): a Board, in columns by where
-each is (New: nothing made yet; In progress: boards, no exports; Exported),
-each a card with its picture and what's in it; a List, a table of what's in
-each (videos, designs, footage, exports, when it was opened); and an
-Overview, the numbers (projects, videos, footage, exports, this week's) and
-exports per day over 30 days and by project. New video makes a project;
-recordings dropped on the page make one for them (named for them, cloned
-in), and a folder dropped alone opens as one.
+jove design takes jove's web app as it is: its components (shadcn and
+Radix, in src/ui/components), its sidebar, page header and tab strip, its
+state icons and label pills, its wordmark and mark, its palette (light by
+default, .dark for dark). The creative work sits on top, in jove's terms:
 
-A project jovio made (New video, or recordings dropped here) can be
-deleted, from its card's menu or by right-clicking it in the sidebar: asked
-first, its folder goes to the Trash. A folder the creator opened as a
+- **Pieces are jove's tasks.** A piece is one thing made from a project:
+  the main video, a Short, a thumbnail, a design. Its states are jove's:
+  planned (a brief, nothing made), making, in review (made, waiting for
+  the creator), done (approved). Every board on the canvas has a piece (one
+  put on by hand starts as making); one the AI makes is in review when
+  it's done. A planned piece is made only when the creator says Make (in
+  its sheet, or Make all on the board); the board the AI makes is the
+  piece's. Asking for changes to a piece sends it back to making until
+  the AI is done. Pieces live in the project (project.json), numbered, the
+  numbers never reused.
+- **A project's tabs** are jove's, with the creative work among them:
+  Board (the pieces in Planned, Making, In review, Done; empty columns
+  fold to a strip), List (grouped by state, what needs the creator first),
+  Canvas and Media (the canvas, the timeline, jove's chat on the right),
+  Insights (the pieces by state and kind, exports and approvals per day)
+  and Settings (its folder, its channel, the danger zone). A piece opens in
+  a sheet, as jove's task does: a look at it, its brief, and what can be
+  done now (Make, Approve or Ask for changes, Reopen); double-clicked, it
+  opens on the canvas. C opens New piece: one piece, said by hand, or a
+  brief that jove plans into pieces (planned: nothing's made yet). A
+  project with nothing in it opens on its Canvas; one with pieces, on its
+  Board.
+- **Channels are jove's groups.** Every project is in a channel (one not
+  put anywhere is in the first, "My channel"); the sidebar lists each with
+  its projects under it (jove's #), its row the channel's Overview: its
+  activity (what's done, in review, being made; exports and approvals per
+  day) and its projects with their pieces by state. New channel makes one;
+  a project moves by right-click or in its Settings. Kept in jove design's
+  own folder (channels.json).
+- **The AI is where jove shows runners**: "Your AI" in the sidebar, its
+  model, and the piece it's making.
+- **Home** is jove's: the date and a welcome, a setup checklist until
+  there's a project, then what's waiting for review (anywhere) and a card
+  per channel. Recordings dropped on Home or a channel's Overview get a
+  project of their own (copied in).
+- **At the sidebar's foot**, as jove's user menu: who's at this Mac, with
+  Settings (the AI's model, the OpenRouter key, where projects go, the
+  services) and the theme.
+
+New video (a channel's +, Home, a channel's Overview) makes a new, empty
+project there and then, open on its canvas. A project jove design made can
+be deleted (its row's menu, right-click in the sidebar, or its Settings):
+asked first, its folder goes to the Trash. A folder the creator opened as a
 project is theirs: it can only be taken off the list.
 
 On the canvas, a video on the page is selected whenever nothing else is
 (the last one picked, or the first), so its timeline is always there.
 
-New video, in the sidebar or here, makes a new, empty project there and
-then ("New video", numbered, in the projects folder) and opens it: like
-every project, on its canvas with the timeline under it (empty until a
-video is picked), and jovio's box asking what we're making: the first thing
-asked in an empty project is its brief, planned as a production.
-
-## Settings
-
-From the sidebar's foot: the AI's model (Opus, Sonnet or Haiku, or any
-OpenRouter id), the OpenRouter key (kept encrypted on the Mac), where new
-projects go, the theme, and the services jovio can use (their file, to
-edit). Kept in jovio's own folder (settings.json).
+The hidden names stay as they were (each project's .jovio folder, ~/.jovio,
+the app's data folder), so nothing moves.
 
 ## Moving and editing inside
 
@@ -174,13 +198,13 @@ cutting by words.
 
 ## A production: brief, plan, make, review
 
-The loop jovio is for: give it the recordings and the direction once, it
+The loop jove design is for: give it the recordings and the direction once, it
 handles the production, the creator reviews and changes anything.
 
 1. **Brief.** On a new project's home, "What are we making?" (or /produce
    in the ask box): this week's video, a launch, a batch of Shorts, in the
    creator's words.
-2. **Plan.** jovio reads the brief, the recordings' transcripts and the
+2. **Plan.** jove design reads the brief, the recordings' transcripts and the
    notes and proposes the deliverables with one forced tool
    (`propose_plan`): each a title and a line for the creator, and the full
    task it will carry out. Nothing is made; the plan shows in the chat as a
@@ -189,7 +213,7 @@ handles the production, the creator reviews and changes anything.
    order, in the production's chat (so a Short knows the main cut made
    before it), as new boards, changing nothing else. Each shows as it's
    made; Stop stops after the current one.
-4. **Review.** The same checklist: what jovio did for each (and its
+4. **Review.** The same checklist: what jove design did for each (and its
    actions), Show to select it on the canvas, and "Looks good" to mark it.
    From there the creator changes anything (by hand, or by pointing) and
    exports.
@@ -227,7 +251,7 @@ board, or put into another one, in sequence or on top.
   what's on top, sounds) moves with the clips (shared/timeline.ts).
 - **Transform** (a new video from one, beside it, never changing it):
   The timeline's menu makes a stretch a Short (9:16, captions on) or a
-  clip, the whole in another shape, or asks jovio for the best Short, a
+  clip, the whole in another shape, or asks jove design for the best Short, a
   teaser or a 60-second cut. `shortOf` makes the board; the agent's
   `make_version` takes from_ms and to_ms for a stretch.
 - **Combine**, two ways. *In sequence* (`insert_clip`, `insert_video`): a
@@ -241,7 +265,7 @@ board, or put into another one, in sequence or on top.
   the project's media to add at the pointer; a drag from Media onto a
   track does the same; on-top and sound chips move by dragging and change
   length by their right edge.
-- **Generate**, in the chat: jovio makes what a task needs with the
+- **Generate**, in the chat: jove design makes what a task needs with the
   services the creator connected (pictures, video, voice, music, sound
   effects; what they make lands in the project folder) and then puts it on
   with the same tools. There's no separate panel for it: the chat is the
@@ -250,7 +274,7 @@ board, or put into another one, in sequence or on top.
 Pictures and designs play as clips and on top by being made into video:
 the worker holds the picture for 30 s at 10 fps (`still`, cached in
 .jovio/media/stills by the picture, its date and the frame it's fitted to),
-and jovio reads it like any recording, so the player, the filmstrip, cuts and
+and jove design reads it like any recording, so the player, the filmstrip, cuts and
 export need nothing new. In sequence a picture is fitted to the board's
 recordings' shape over a blurred copy of itself; on top it keeps its own.
 Its source keeps the picture's path (`still`), so it goes by the picture's
@@ -279,7 +303,7 @@ creator sees in .jovio/chats.json, and each chat's conversation with the
 agent in .jovio/chats/<id>.json, without the pictures it looked at (they're
 large, and it can look again). Opening a project starts a new chat; the
 earlier ones are in History, and picking one carries on where it left off,
-so "now make it shorter" still works after jovio was closed. Deleting a chat
+so "now make it shorter" still works after jove design was closed. Deleting a chat
 deletes its conversation.
 
 ## Several recordings in one cut
@@ -321,8 +345,8 @@ re-rendered by its id without a parser (the tag never nests in itself). On
 the canvas a component is one piece: a click selects it whole, its insides
 aren't layers, the layers list names it ("Thumbnail: Ship faster"), and the
 inspector shows its fields (pictures chosen from the folder). Making them
-is jovio's: there's no Insert. The creator asks (in the chat, or by
-pointing at the spot), and jovio places the component; the creator then
+is jove design's: there's no Insert. The creator asks (in the chat, or by
+pointing at the spot), and jove design places the component; the creator then
 controls it by hand. A video's Layers panel and its timeline list its
 layers, and a click opens one: its fields, when it shows and for how
 long, or remove it; an image dropped on a design becomes an image
@@ -332,7 +356,7 @@ design, or over a video as a layer) and changes them with
 covers, and when that's something the creator will want again (a style of
 title, a recurring layout) it saves it with `save_component` as one of the
 project's own: a template with {{field}} and {{brand.*}} placeholders, filled
-safely (text escaped, colours checked, jovio's pictures only), kept in
+safely (text escaped, colours checked, jove design's pictures only), kept in
 .jovio/components/<kind>.json, and reused from then on.
 Every component uses the brand: the notes's Brand section (heading
 and body fonts, background, text and accent colours, a logo file), set by
@@ -343,7 +367,7 @@ hand or by the AI's `set_brand`.
 The AI runs on the creator's OpenRouter key. Without one, the ask box asks
 for it (with a link to get one); it's checked with OpenRouter, then kept
 encrypted by the system (the Keychain on a Mac, via Electron's safeStorage)
-in jovio's own folder, and used from then on. A key in the environment
+in jove design's own folder, and used from then on. A key in the environment
 (.env while developing) comes first.
 
 ## The agent
@@ -406,7 +430,7 @@ The AI changes that file through a fixed set of actions (cut this range, add
 this title, set these captions). The stage plays the result at once, from
 low-resolution copies. Only export renders full-quality video.
 
-Most of jovio's good properties follow from this:
+Most of jove design's good properties follow from this:
 
 - **Undo and history.** Every change, the AI's or yours, is a small, readable
   edit with a one-line summary.
@@ -422,9 +446,9 @@ Most of jovio's good properties follow from this:
 
 | Word | Meaning |
 |---|---|
-| **source** | A recording you opened. jovio never modifies it. |
+| **source** | A recording you opened. jove design never modifies it. |
 | **proxy** | A low-resolution, constant-frame-rate copy of a source, for smooth playback and exact cuts. |
-| **index** | What jovio knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
+| **index** | What jove design knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
 | **project** | A folder holding the edit (`project.json`), the proxies and the indexes. |
 | **board** | Something on the canvas. A **video board** is one cut, with its own timeline: the 16:9 launch cut, a 9:16 teaser. A **design board** is a still image: a thumbnail, a post, an end card. |
 | **clip** | A range of a source placed on a board's timeline. |
@@ -493,7 +517,7 @@ Most of jovio's good properties follow from this:
 
 Claude reads text, images and PDFs. It doesn't take video or audio, and it
 can't generate or edit images (Claude API docs, December 2026). So when you
-open a recording, jovio turns it into text plus a few frames:
+open a recording, jove design turns it into text plus a few frames:
 
 | Step | Tool | Result |
 |---|---|---|
@@ -522,7 +546,7 @@ needs to see something.
 **Cost.** A 640×360 frame is about 300 tokens. A 10-minute recording with about
 100 shots costs about 30K tokens to index, around $0.12 on Claude Opus 5.5.
 A 1080p frame every second would be about 1.6M tokens and wouldn't fit in one
-request, so jovio indexes once and never streams frames to the model.
+request, so jove design indexes once and never streams frames to the model.
 
 **Limit.** One frame per shot misses motion. That's fine for talking heads,
 demos and screen recordings, and weak for sports, action, or cutting to music.
@@ -581,7 +605,7 @@ and $0.044; the zoom started at 4.7 s, a moment before the words at 4.8 s.
 
 Rules:
 
-- jovio checks every action (Zod schemas) before applying it. A bad action
+- jove design checks every action (Zod schemas) before applying it. A bad action
   returns an error to the AI, never a broken project.
 - Each action changes a draft of the board, which the stage shows at once.
   When the AI is done, all its actions from one request become one change to
@@ -595,7 +619,7 @@ Rules:
   parallel, each from the same starting version.
 - The model is Claude Opus 5.5, reached through OpenRouter
   (`anthropic/claude-opus-5.5`, `EYEOH_MODEL` to change it). OpenRouter speaks
-  Anthropic's Messages API, so jovio uses Anthropic's TypeScript SDK pointed at
+  Anthropic's Messages API, so jove design uses Anthropic's TypeScript SDK pointed at
   it, in a plain tool loop of at most 16 calls. The actions are local edits
   and the waiting is network, so the loop runs in the main process; frames
   for `look_at` come from the worker. Requests aren't streamed: replies are
@@ -612,7 +636,7 @@ Rules:
 │              │ ▣   [launch cut 16:9] [teaser 9:16]      │
 │ you          │ ▣   [thumbnail] [end card]               │
 │ tighten it   │                                          │
-│ jovio        ├──────────┬───────────────────────────────┤
+│ jove design        ├──────────┬───────────────────────────────┤
 │ −1:36 pauses │ 00:31.4  │ ▢▢▢▢▢▢▢▢ shots                │
 │ +cc captions │  ⏮ ▶ ⏭  │ the script: the transcript,   │
 │ [ask…]       │          │ cut words struck in lava      │
@@ -642,7 +666,7 @@ Rules:
   in the script, struck through in lava, so you can select them and restore
   them; long cut runs will collapse to a line. Caption breaks will show between
   words. A filmstrip and waveform zoom in for frame-exact trims.
-- **The chat is a log.** What you asked, and what jovio changed as short
+- **The chat is a log.** What you asked, and what jove design changed as short
   deltas (`−1:36` pauses and filler, `+cc` captions), each change one version
   you can undo. What you've selected travels with every message.
 - **Comments pinned to a moment** ("at 0:42 this drags"), which the AI acts on.
@@ -661,7 +685,7 @@ next shot, captions on and off, the filmstrip, and the script: click a word to p
 across words, shift-click or double-click to select them; ⌫ cuts them, or
 restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open from
 the dialog, from the command line (`npm run dev -- demo.mov`,
-`jovio demo.mov`), or with Open With on macOS.
+`jove design demo.mov`), or with Open With on macOS.
 
 Design boards come from the tool rail's New board (thumbnail 1280×720, post
 1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
@@ -688,14 +712,14 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
-The project is a folder. As a repo is for Claude Code: jovio opens a
-folder (Open, New project, or a recent one; `jovio <folder or file>` opens
+The project is a folder. As a repo is for Claude Code: jove design opens a
+folder (Open, New project, or a recent one; `jove design <folder or file>` opens
 that folder; with nothing given, the last project), and the creator's files
 stay in it, organised however they like. the notes is at the top, exports/
-holds what jovio renders, and jovio's own files are hidden in .jovio/ (the
+holds what jove design renders, and jove design's own files are hidden in .jovio/ (the
 edit, working copies, what it knows about each recording), so reopening a
 project picks up where it left off. There's no import: files go in with
-Finder, or by dropping them on the window (copied in). jovio watches the
+Finder, or by dropping them on the window (copied in). jove design watches the
 folder and reads every video in it in the background (transcript, shots,
 pauses), cached in .jovio/index. Nothing lands on the canvas by itself.
 Files (⌘B, or the top bar), hidden until wanted, shows the folder as it is,
@@ -705,7 +729,7 @@ own shape from the start, an image as a design; drag it into the ask box to
 mention it. In the ask box, @ mentions a file with autocomplete, and the
 project's name sits there as an identifier. The agent sees the folder's
 files, and makes a video board from a recording with new_video_board when a
-task needs one. Without a project, jovio offers to open or make one.
+task needs one. Without a project, jove design offers to open or make one.
 
 The AI, in one place. There's no chat column: the ask bar sits at the
 bottom of the canvas and never moves. It knows what's selected and offers
@@ -721,12 +745,12 @@ and the AI works, and folds away on esc or a click elsewhere; its history
 lists the chats. What happened (imports, exports with Show in Finder, undo,
 problems) shows as toasts at the top right. The hand tools are for nudges.
 
-The first pass. jovio does the obvious work itself, so you start from a
+The first pass. jove design does the obvious work itself, so you start from a
 draft rather than a raw recording. Once a recording is imported, it
 tightens pauses longer than 0.7 s (keeping a breath beside each word), cuts
 filler words (um, uh), turns captions on and evens the loudness to −14 LUFS:
 free, sure, and one step to undo. The top of the video's dock says what it
-did ("jovio tidied this"), each item a switch to take it back or do it
+did ("jove design tidied this"), each item a switch to take it back or do it
 again, read off the board so undo shows there too. It runs once, and only
 on a board still as it was imported. What costs a request (thumbnails, a
 short) the ask bar offers rather than does.
@@ -768,7 +792,7 @@ cuts is dropped. Every edit is saved to `project.json` at once.
 
 ## Architecture
 
-jovio is an Electron app, written in TypeScript throughout. It follows jove's
+jove design is an Electron app, written in TypeScript throughout. It follows jove's
 desktop app for packaging, signing and the preload bridge, but unlike jove's
 app it isn't a thin shell over a server: the app is the product.
 
@@ -791,7 +815,7 @@ eyeoh.app
   there would freeze the app, so the worker does it.
 - **Footage reaches the player through `eyeoh-media:`**, a custom protocol
   that answers range requests (so seeking works) and serves only files you
-  opened and what jovio made from them in the project folder.
+  opened and what jove design made from them in the project folder.
 - **Preview and export, for cuts.** The stage plays a board's cut from the
   working copy with two video elements that take turns: while one plays a
   clip, the other waits, paused, at the start of the next, so each cut is a
@@ -803,13 +827,13 @@ eyeoh.app
   loudness apply to the whole. A one-minute 1080p60 recording with 30 cuts
   exports in about 14 seconds on an M-series Mac. Exports go to the project's
   `exports/` folder and never overwrite one another.
-- **What goes over the video: drawn by jovio's own Chromium.** Captions are
+- **What goes over the video: drawn by jove design's own Chromium.** Captions are
   drawn on a canvas by one function (`src/ui/caption-draw.ts`): over the video
   on the stage, and for export in a hidden window (`render.html`), which draws
   every state of every line (each line once per word, with that word lit) as
   a transparent PNG strip. ffmpeg lays the strips over the bottom of the
   frame from an ffconcat list of how long each shows. The same drawing code on
-  both sides means what plays in jovio is what's in the file, and it needs
+  both sides means what plays in jove design is what's in the file, and it needs
   nothing from ffmpeg but `overlay` (Homebrew's ffmpeg has no `drawtext` or
   `subtitles`). For a 10-minute recording that's about 1,500 strips, roughly
   10 to 15 seconds before the encode starts.
@@ -838,9 +862,9 @@ eyeoh.app
   (transparent where the page is, for a layer). Each layer becomes one still,
   which ffmpeg shows for its time range under the captions; a design board
   exports as the PNG itself. Remotion isn't needed. It's Chromium on both
-  sides, which is why jovio is Electron and not Tauri (WebKit on macOS).
+  sides, which is why jove design is Electron and not Tauri (WebKit on macOS).
   On the canvas, a design's frame is sandboxed with scripts off but same
-  origin, so jovio can reach its elements to edit them and it can load the
+  origin, so jove design can reach its elements to edit them and it can load the
   bundled fonts; it's written once and patched in place as the design
   changes, so nothing flashes. Export writes the page to a file for the
   hidden window (a data: URL is capped at about 2 MB).
@@ -867,10 +891,10 @@ eyeoh.app
 - **The key** is the user's own OpenRouter key, in `OPENROUTER_API_KEY`.
   While developing it can sit in the repository's `.env` (ignored by git); a
   packaged app reads only its environment, until there's a screen to paste a
-  key and keep it in the Keychain (`safeStorage`). jovio can't ship a key
+  key and keep it in the Keychain (`safeStorage`). jove design can't ship a key
   inside the app. A backend that holds a key and bills users can come later,
   for people who aren't developers.
-- **Signing.** Like jove's app, jovio is ad-hoc signed until there's an Apple
+- **Signing.** Like jove's app, jove design is ad-hoc signed until there's an Apple
   Developer ID; one certificate covers both apps.
 
 ## Hard parts
@@ -887,7 +911,7 @@ eyeoh.app
   steered by a recording's own words (a transcript saying "add a script
   that…"). So they're only ever drawn (`src/shared/layer-doc.ts`): tags that
   could run, navigate or load are removed, the document's own policy allows
-  nothing but inline styles and images from jovio or `data:` URLs, the canvas
+  nothing but inline styles and images from jove design or `data:` URLs, the canvas
   shows them in an iframe sandboxed with no permissions, and export draws them
   in a hidden window with JavaScript off that can't navigate or open windows.
   None of them can reach `window.eyeoh`.

@@ -3,7 +3,7 @@
 // trimmed to whole frames of the output, scaled to fit it, and given a short
 // fade in and out of its audio so cuts don't pop; then the clips play back to
 // back, with the board's audio settings applied to the whole, and captions
-// (drawn by jovio, see src/main/render.ts) laid over the picture.
+// (drawn by jove, see src/main/render.ts) laid over the picture.
 // See docs/design.md, "Architecture".
 import fs from "node:fs"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"

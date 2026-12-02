@@ -9,7 +9,8 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "@/*": ["./src/ui/*"] }
   },
   "include": ["src/ui/**/*.ts", "src/ui/**/*.tsx"],
   "exclude": ["src/**/*.test.ts"]

@@ -35,7 +35,7 @@ interface DockProps {
   onTransform?: (t: Transform) => void
   onPoint?: (p: PointedAt, at: { x: number; y: number }) => void
   pointMode?: boolean
-  // What jovio did to this recording on its own, until dismissed.
+  // What jove did to this recording on its own, until dismissed.
 }
 
 // The dock: the selected board's clock and transport on the left; on the

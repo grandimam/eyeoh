@@ -15,7 +15,7 @@ function arg(name: string): string | undefined {
 
 const origin = arg("eyeoh-origin")
 
-// Only jovio's own pages get the bridge. The main process checks the sender
+// Only jove's own pages get the bridge. The main process checks the sender
 // again on every call.
 if (origin && `${window.location.protocol}//${window.location.host}` === origin) {
   const bridge: EyeohBridge = {
@@ -94,9 +94,13 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     showFile: (file: string): Promise<void> => ipcRenderer.invoke("eyeoh:file:show", String(file)),
     aiStatus: (): Promise<AiStatus> => ipcRenderer.invoke("eyeoh:ai:status"),
     ask: (boardId: string, request: string, context: AskContext): Promise<AskResult> => ipcRenderer.invoke("eyeoh:ai:ask", String(boardId), String(request), context),
-    start: (paths: string[], name: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:start", paths.map(String), String(name)),
+    start: (paths: string[], name: string, channel?: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:start", paths.map(String), String(name), channel),
     chooseRecordings: (): Promise<string[]> => ipcRenderer.invoke("eyeoh:project:choose"),
-    newVideo: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:new-video"),
+    newVideo: (channel?: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:new-video", channel),
+    channels: () => ipcRenderer.invoke("eyeoh:channels"),
+    newChannel: (name: string) => ipcRenderer.invoke("eyeoh:channels:new", String(name)),
+    renameChannel: (id: string, name: string) => ipcRenderer.invoke("eyeoh:channels:rename", String(id), String(name)),
+    moveProject: (dir: string, channel: string) => ipcRenderer.invoke("eyeoh:channels:move", String(dir), String(channel)),
     settings: () => ipcRenderer.invoke("eyeoh:settings:get"),
     setModel: (model: string) => ipcRenderer.invoke("eyeoh:settings:model", String(model)),
     chooseProjectsDir: () => ipcRenderer.invoke("eyeoh:settings:projects-dir"),
@@ -113,6 +117,9 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     showProject: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:show", String(dir)),
     forgetRecent: (dir: string) => ipcRenderer.invoke("eyeoh:project:forget-recent", String(dir)),
     deleteProject: (dir: string) => ipcRenderer.invoke("eyeoh:project:delete", String(dir)),
+    addPieces: (items: unknown, by?: string) => ipcRenderer.invoke("eyeoh:pieces:add", items, by),
+    updatePiece: (id: string, patch: unknown) => ipcRenderer.invoke("eyeoh:pieces:update", String(id), patch),
+    removePiece: (id: string) => ipcRenderer.invoke("eyeoh:pieces:remove", String(id)),
     openDroppedFolder: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-dropped", String(dir)),
     showProjectsHome: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:show-home"),
     runBoardTool: (boardId: string, name: string, args: Record<string, unknown>) => ipcRenderer.invoke("eyeoh:tools:run", String(boardId), String(name), args),

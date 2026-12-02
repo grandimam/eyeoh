@@ -13,9 +13,9 @@ interface Props {
   onOpenRecent?: (dir: string) => void
   onShowProject?: (dir: string) => void
   onForget?: (dir: string) => void
-  onDelete?: (p: RecentProject) => void // one jovio made: asked, then to the Trash
+  onDelete?: (p: RecentProject) => void // one jove made: asked, then to the Trash
   onDropFolder?: (dir: string) => void
-  home?: string // where jovio makes projects
+  home?: string // where jove makes projects
   onShowHome?: () => void
 }
 
@@ -49,7 +49,7 @@ export function ProjectsPage({ recent, onNewVideo, onStart, onOpenRecent, onShow
   if (!onOpenRecent) {
     return (
       <div className="grid h-full place-items-center">
-        <p className="text-fg2">Open jovio in its own window to begin.</p>
+        <p className="text-fg2">Open jove in its own window to begin.</p>
       </div>
     )
   }
@@ -119,7 +119,7 @@ export function ProjectsPage({ recent, onNewVideo, onStart, onOpenRecent, onShow
                 <Upload size={20} strokeWidth={1.75} aria-hidden="true" />
               </span>
               <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-fg">Make your first video</h1>
-              <p className="text-[12.5px] leading-[1.6] text-fg3">Start with New video, or drop your recordings anywhere here: jovio makes a project for them.</p>
+              <p className="text-[12.5px] leading-[1.6] text-fg3">Start with New video, or drop your recordings anywhere here: jove makes a project for them.</p>
             </div>
           </div>
         ) : view === "board" ? (

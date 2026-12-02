@@ -16,10 +16,10 @@ export interface Board {
   sourceId?: string // once imported
   cut?: VideoBoard // once imported: the board in the project, with its clips
   exporting?: number // 0 to 1 while it exports
-  still?: boolean // a picture jovio made into a video, for a clip or on top: not one of the folder's recordings
+  still?: boolean // a picture jove made into a video, for a clip or on top: not one of the folder's recordings
 }
 
-// One line in the chat's log: something someone, or jovio, did.
+// One line in the chat's log: something someone, or jove, did.
 export interface LogEntry {
   id: number
   who: "you" | "eyeoh"

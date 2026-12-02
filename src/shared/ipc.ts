@@ -7,7 +7,7 @@ import type { Brand, CustomComponent } from "./components"
 import type { Edit } from "./edit"
 import type { ImportProgress, VideoIndex } from "./media-index"
 import type { DesignExport, ExportPreset } from "./presets"
-import type { Aspect, Board, DesignSize, Page, VideoBoard } from "./project"
+import type { Aspect, Board, DesignSize, Page, Piece, PieceKind, PieceStatus, VideoBoard } from "./project"
 
 export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
@@ -95,6 +95,13 @@ export const IPC = {
   showProject: "eyeoh:project:show",
   forgetRecent: "eyeoh:project:forget-recent",
   deleteProject: "eyeoh:project:delete",
+  channels: "eyeoh:channels",
+  newChannel: "eyeoh:channels:new",
+  renameChannel: "eyeoh:channels:rename",
+  moveProject: "eyeoh:channels:move",
+  addPieces: "eyeoh:pieces:add",
+  updatePiece: "eyeoh:pieces:update",
+  removePiece: "eyeoh:pieces:remove",
   openDroppedFolder: "eyeoh:project:open-dropped",
   start: "eyeoh:project:start",
   newVideo: "eyeoh:project:new-video",
@@ -147,10 +154,10 @@ export interface RecordingState {
   info?: ProbeResult
   index?: VideoIndex // proxy and frames as eyeoh-media: URLs
   error?: string
-  still?: boolean // a picture made into a video, jovio's own: not one of the folder's recordings
+  still?: boolean // a picture made into a video, jove's own: not one of the folder's recordings
 }
 
-// Settings: what the creator decides about jovio itself.
+// Settings: what the creator decides about jove itself.
 export interface Settings {
   model: string // the AI's model, an OpenRouter id
   models: Array<{ id: string; label: string; about: string }> // the ones offered
@@ -158,6 +165,16 @@ export interface Settings {
   keyFromEnv: boolean // it comes from the environment (.env while developing)
   projectsDir: string // where new projects go, as the creator reads it
   services: { config: string; count: number } // connected services (MCP servers)
+  user: string // who's at this Mac (their login name), for the sidebar's foot
+}
+
+// A channel: a creator's channel (on YouTube, say), its projects under it,
+// as jove groups projects under an owner. Every project is in one; one not
+// put anywhere is in the first.
+export interface Channel {
+  id: string
+  name: string
+  projects: string[] // project folders
 }
 
 // ProjectState is everything the window shows of the open project.
@@ -165,6 +182,7 @@ export interface ProjectState {
   project: ProjectInfo | null
   boards: Board[]
   pages: Page[]
+  pieces: Piece[]
   recordings: RecordingState[]
   files: AssetEntry[]
   recent: RecentProject[]
@@ -193,7 +211,7 @@ export interface ProbeResult {
 }
 
 // ImportedVideo is a video once it's in the project: its board, and what
-// jovio knows about it. index's proxy and shot frames are eyeoh-media: URLs.
+// jove knows about it. index's proxy and shot frames are eyeoh-media: URLs.
 export interface ImportedVideo {
   project: { name: string; dir: string; displayDir: string }
   sourceId: string
@@ -209,6 +227,7 @@ export interface EditResult {
   boards: Board[]
   removed: string[]
   pages: Page[] // the project's pages, as they are now
+  pieces: Piece[] // the project's pieces, as they are now
   label: string
   changed: boolean
   canUndo: boolean
@@ -252,7 +271,7 @@ export interface AiStatus {
 
 // AskContext is what travels with a request: what's selected and where the
 // playhead is.
-// Something the creator pointed at to ask jovio about (Point and ask): on a
+// Something the creator pointed at to ask jove about (Point and ask): on a
 // video, a spot of its frame (or a box) at a moment, or a part of its
 // timeline. "This" and "here" in the request mean it.
 export interface PointedAt {
@@ -274,10 +293,11 @@ export interface AskContext {
   element?: { path: string; html: string } | null // selected in a design
   chat: string // the chat it's asked in: each chat is its own conversation
   page: string | null // the page on the canvas
+  piece?: string // the planned piece it's making (Make)
 }
 
 // A production: what the creator asked for in a brief, the deliverables
-// jovio planned for it, and how far it's got with them. It lives in the
+// jove planned for it, and how far it's got with them. It lives in the
 // chat, as an entry, so it's kept with the chat: brief, then plan (nothing
 // made yet; the creator picks), then made one by one, then reviewed.
 export type DeliverableKind = "main" | "short" | "thumbnail" | "design" | "other"
@@ -285,12 +305,12 @@ export interface Deliverable {
   id: string
   kind: DeliverableKind
   title: string // what it is, as the creator reads it
-  detail: string // what jovio will do to make it
-  request: string // the task jovio carries out to make it
+  detail: string // what jove will do to make it
+  request: string // the task jove carries out to make it
   chosen: boolean // ticked to be made
   status: "proposed" | "waiting" | "making" | "done" | "failed"
   boards?: string[] // the boards it made
-  summary?: string // what jovio said it did
+  summary?: string // what jove said it did
   steps?: string[]
   error?: string
   approved?: boolean // the creator marked it good
@@ -300,7 +320,7 @@ export interface Production {
   brief: string
   phase: "planning" | "proposed" | "making" | "done" | "failed"
   items: Deliverable[]
-  note?: string // jovio's line about the plan, or what went wrong
+  note?: string // jove's line about the plan, or what went wrong
 }
 // What planning gives back: the deliverables, before anything is made.
 export interface ProductionPlan {
@@ -327,7 +347,7 @@ export type LayerOp =
   | { op: "remove"; layerId: string }
 
 // A step of the agent's plan, as the creator sees it.
-// What jovio can do: its own tools, and the connected services (MCP servers).
+// What jove can do: its own tools, and the connected services (MCP servers).
 export interface ToolsOverview {
   builtIn: Array<{ name: string; description: string }>
   services: Array<{ name: string; state: "connected" | "failed"; error?: string; tools: Array<{ name: string; description: string }> }>
@@ -355,7 +375,11 @@ export interface RecentProject {
   pictures?: string[] // a few more pictures of it, for the projects page
   footageMs?: number // how long its recordings are, together
   exports?: number[] // when each of its exports was made (ms), newest first
-  deletable?: boolean // jovio made it (New video, or recordings dropped on the projects page): it can go to the Trash
+  channel?: string // the channel it's in
+  pieces?: Record<PieceStatus, number> // how many pieces are in each state
+  reviewing?: Array<{ number: number; title: string; kind: PieceKind }> // pieces waiting for the creator
+  doneAt?: number[] // when each done piece was approved (ms)
+  deletable?: boolean // jove made it (New video, or recordings dropped on the projects page): it can go to the Trash
 }
 
 export interface PlanItem {
@@ -388,7 +412,7 @@ export interface ImportProgressEvent {
   progress: ImportProgress
 }
 
-// EyeohBridge is window.eyeoh. It exists only on jovio's own pages.
+// EyeohBridge is window.eyeoh. It exists only on jove's own pages.
 export interface EyeohBridge {
   version: string
   platform: string
@@ -474,9 +498,9 @@ export interface EyeohBridge {
   stopAsking(boardId: string): Promise<void>
   // Starting in one step: a project made for the recordings (named for the
   // brief), with them in it, open; a folder dropped alone opens as one.
-  start(paths: string[], name: string): Promise<void>
+  start(paths: string[], name: string, channel?: string): Promise<void>
   // New video: a new, empty project, open (named New video, numbered).
-  newVideo(): Promise<void>
+  newVideo(channel?: string): Promise<void> // a new, empty project (in that channel), open
   // Settings: the AI's model, the key, where projects go, the services.
   settings(): Promise<Settings>
   setModel(model: string): Promise<Settings>
@@ -502,11 +526,21 @@ export interface EyeohBridge {
   closeProject(): Promise<void> // back to the projects page
   showProject(dir: string): Promise<void> // a recent project's folder, in Finder
   forgetRecent(dir: string): Promise<RecentProject[]> // off the projects page (the folder stays)
-  deleteProject(dir: string): Promise<RecentProject[]> // one jovio made, its folder to the Trash
+  deleteProject(dir: string): Promise<RecentProject[]> // one jove made, its folder to the Trash
+  // A project's pieces: planned (by the AI from a brief, or by hand), moved
+  // between columns, renamed, a planned one taken off.
+  addPieces(items: Array<{ title: string; kind: PieceKind; brief?: string; request?: string }>, by?: "ai" | "hand"): Promise<Piece[]>
+  updatePiece(id: string, patch: { status?: PieceStatus; title?: string; brief?: string; kind?: PieceKind }): Promise<Piece[]>
+  removePiece(id: string): Promise<Piece[]>
+  // Channels: the projects grouped, as jove's groups.
+  channels(): Promise<Channel[]>
+  newChannel(name: string): Promise<Channel[]>
+  renameChannel(id: string, name: string): Promise<Channel[]>
+  moveProject(dir: string, channel: string): Promise<Channel[]>
   openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
   showProjectsHome(): Promise<void> // where New project makes them, in Finder
   // Tools: one from the registry on a board (the agent uses the same);
-  // what jovio can do (its tools, the connected services'); the services'
+  // what jove can do (its tools, the connected services'); the services'
   // config; connecting to them again.
   runBoardTool(boardId: string, name: string, args: Record<string, unknown>): Promise<EditResult>
   addFiles(): Promise<string[]> // picked, copied into the folder: their paths there

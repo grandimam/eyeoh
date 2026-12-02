@@ -10,5 +10,7 @@ export function savedTheme(): Theme {
 
 export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme
+  // jove's dark: .dark on <html>.
+  document.documentElement.classList.toggle("dark", theme === "io")
   localStorage.setItem(KEY, theme)
 }

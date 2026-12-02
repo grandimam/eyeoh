@@ -1,10 +1,14 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
-/* jove's palette, as the jove family shares it: quiet neutrals, one indigo
-   accent (the playhead, the selection, the main button), red for what's cut
-   or failed. Dark ("io") and light ("paper"); the light one is jove's
-   default. Tokens: docs/brand.md. The page is a raised panel on the
-   sidebar's grey, as in jove. */
+@custom-variant dark (&:is(.dark *));
+
+/* jove design: jove's design as jove's web app sets it (Linear-flavoured:
+   quiet neutrals, one indigo accent, colour kept for state), with the
+   creative work's few tokens of its own on top: the canvas and its dots,
+   the kinds of things on a timeline, and depth for what sits on the
+   canvas. Light by default; .dark on <html> for dark (theme.ts). */
+
 /* Inter, bundled (public/fonts), for the interface as jove sets it. */
 @font-face {
   font-family: "Inter";
@@ -14,82 +18,234 @@
   font-display: swap;
 }
 
-@theme {
-  --color-sidebar: #0c0d0f;
-  --color-chrome: #151619;
-  --color-panel: #1b1c20;
-  --color-canvas: #0f1012;
-  --color-raised: #24252a;
-  --color-line: #26272b;
-  --color-boardline: #2c2d32;
-  --color-fg: #e6e6e8;
-  --color-fg2: #b4b6bc;
-  --color-fg3: #8a8f98;
-  --color-sulfur: #6e79e0; /* the accent: the playhead, the selected board */
-  --color-sulfur-ink: #9aa2f0; /* accent text */
-  --color-sulfur-soft: rgb(110 121 224 / 0.16);
-  --color-primary: #6e79e0; /* the primary button */
-  --color-on-primary: #ffffff;
-  --color-mark: #6e79e0;
-  --color-lava: #eb5757;
-  --color-dot: #262830; /* the canvas's grid */
-  --color-violet: #a084f0; /* effects */
-  --color-teal: #3dbfae; /* zooms */
-  --color-amber: #e3a63d;
-  --color-green: #3fae7a;
-
-  /* jove's face: Inter (bundled), then the system's. Mono is for time
-     alone: timecodes and durations. */
-  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono Variable", Menlo, monospace;
-  --font-display: "Space Grotesk Variable", "Instrument Sans Variable", sans-serif;
+/* The wordmark face: Audiowide (SIL OFL, see assets/fonts/OFL.txt), cut down
+   to the four glyphs of "jove" and renamed, as the license asks of modified
+   copies (jove's own). It loads only where those letters are set in it. */
+@font-face {
+  font-family: "Jove Wordmark";
+  src: url("./assets/fonts/jove-wordmark.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+  unicode-range: U+65, U+6A, U+6F, U+76;
 }
 
 :root {
-  color-scheme: dark;
-  /* Depth: how high each surface sits. A card (a project, a section), what
-     floats (menus, the player's controls), a board on the canvas, the page
-     on the sidebar, and the deck (the timeline) over the canvas. Each
-     carries its own hairline, so it needs no border. */
-  --elev-card: 0 0 0 1px rgb(255 255 255 / 0.055), 0 1px 2px rgb(0 0 0 / 0.4), 0 3px 10px -3px rgb(0 0 0 / 0.35);
-  --elev-float: 0 0 0 1px rgb(255 255 255 / 0.07), 0 14px 36px -10px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.45);
-  --elev-board: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.75);
-  --elev-page: 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 48px -20px rgb(0 0 0 / 0.8);
-  --elev-deck: 0 -1px 0 rgb(255 255 255 / 0.05), 0 -14px 30px -18px rgb(0 0 0 / 0.75);
-  /* A select's chevron, in the secondary text colour of each theme. */
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-
-:root[data-theme="paper"] {
   color-scheme: light;
+  --radius: 0.5rem;
+  --background: #fdfdfd;
+  --foreground: #1b1b1f;
+  --card: #ffffff;
+  --card-foreground: #1b1b1f;
+  --popover: #ffffff;
+  --popover-foreground: #1b1b1f;
+  --primary: #5e6ad2;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f1f3;
+  --secondary-foreground: #1b1b1f;
+  --muted: #f3f3f5;
+  --muted-foreground: #6b6f76;
+  --accent: #eeeef1;
+  --accent-foreground: #1b1b1f;
+  --destructive: #d64545;
+  --border: #e8e8ec;
+  --input: #e2e2e7;
+  --ring: #5e6ad2;
+
+  --sidebar: #f7f7f8;
+  --sidebar-foreground: #3c3f45;
+  --sidebar-primary: #5e6ad2;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ebebee;
+  --sidebar-accent-foreground: #1b1b1f;
+  --sidebar-border: #e8e8ec;
+  --sidebar-ring: #5e6ad2;
+
+  /* A piece's state, as jove's task states: planned (queued), making
+     (running), in review, done. */
+  --queued: #9a9ea6;
+  --running: #d4a017;
+  --review: #2f9e6b;
+  --done: #5e6ad2;
+  --failed: #d64545;
+  --high: #e07b25;
+
+  /* The creative work's own. */
+  --canvas: #f5f5f8;
+  --dot: #d3d4dd;
+  --fg2: #3c3f45;
+  --accent-ink: #4f5bc4;
+  --accent-soft: #ececfb;
+  --violet: #7c5fd9;
+  --teal: #1f9e8f;
+  --amber: #c98a1c;
+  --green: #2f9e6b;
+  /* A select's chevron, in the secondary text colour. */
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%236b6f76' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --color-sidebar: #f0f0f4;
-  --color-chrome: #ffffff;
-  --color-panel: #ffffff;
-  --color-canvas: #f5f5f8;
-  --color-raised: #f0f0f3;
-  --color-line: #e7e7ec;
-  --color-boardline: #e2e2e7;
-  --color-fg: #1b1b1f;
-  --color-fg2: #3c3f45;
-  --color-fg3: #6b6f76;
-  --color-sulfur: #5e6ad2;
-  --color-sulfur-ink: #4f5bc4;
-  --color-sulfur-soft: #ececfb;
-  --color-primary: #5e6ad2;
-  --color-on-primary: #ffffff;
-  --color-mark: #5e6ad2;
-  --color-lava: #d64545;
-  --color-dot: #d3d4dd;
-  --color-violet: #7c5fd9;
-  --color-teal: #1f9e8f;
-  --color-amber: #c98a1c;
-  --color-green: #2f9e6b;
+  /* Depth, for what sits on the canvas and floats over it. */
   --elev-card: 0 0 0 1px rgb(24 26 48 / 0.07), 0 1px 2px rgb(24 26 48 / 0.06), 0 3px 8px -2px rgb(24 26 48 / 0.07);
   --elev-float: 0 0 0 1px rgb(24 26 48 / 0.07), 0 14px 34px -10px rgb(24 26 48 / 0.22), 0 4px 10px -4px rgb(24 26 48 / 0.1);
   --elev-board: 0 0 0 1px rgb(24 26 48 / 0.07), 0 2px 4px rgb(24 26 48 / 0.05), 0 18px 40px -14px rgb(24 26 48 / 0.28);
   --elev-page: 0 0 0 1px rgb(24 26 48 / 0.075), 0 1px 2px rgb(24 26 48 / 0.05), 0 14px 36px -18px rgb(24 26 48 / 0.18);
   --elev-deck: 0 -1px 0 rgb(24 26 48 / 0.07), 0 -12px 26px -18px rgb(24 26 48 / 0.2);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #141517;
+  --foreground: #e6e6e8;
+  --card: #1b1c1f;
+  --card-foreground: #e6e6e8;
+  --popover: #1e1f23;
+  --popover-foreground: #e6e6e8;
+  --primary: #6e79e0;
+  --primary-foreground: #ffffff;
+  --secondary: #24252a;
+  --secondary-foreground: #e6e6e8;
+  --muted: #202125;
+  --muted-foreground: #8a8f98;
+  --accent: #26272c;
+  --accent-foreground: #e6e6e8;
+  --destructive: #eb5757;
+  --border: #26272b;
+  --input: #2c2d32;
+  --ring: #6e79e0;
+
+  --sidebar: #0f1012;
+  --sidebar-foreground: #c9cace;
+  --sidebar-primary: #6e79e0;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1d1e22;
+  --sidebar-accent-foreground: #f0f0f2;
+  --sidebar-border: #1f2024;
+  --sidebar-ring: #6e79e0;
+
+  --queued: #8a8f98;
+  --running: #f2c94c;
+  --review: #4cb782;
+  --done: #7c86e8;
+  --failed: #eb5757;
+  --high: #f2994a;
+
+  --canvas: #0f1012;
+  --dot: #262830;
+  --fg2: #b4b6bc;
+  --accent-ink: #9aa2f0;
+  --accent-soft: rgb(110 121 224 / 0.16);
+  --violet: #a084f0;
+  --teal: #3dbfae;
+  --amber: #e3a63d;
+  --green: #3fae7a;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --elev-card: 0 0 0 1px rgb(255 255 255 / 0.055), 0 1px 2px rgb(0 0 0 / 0.4), 0 3px 10px -3px rgb(0 0 0 / 0.35);
+  --elev-float: 0 0 0 1px rgb(255 255 255 / 0.07), 0 14px 36px -10px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.45);
+  --elev-board: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.75);
+  --elev-page: 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 48px -20px rgb(0 0 0 / 0.8);
+  --elev-deck: 0 -1px 0 rgb(255 255 255 / 0.05), 0 -14px 30px -18px rgb(0 0 0 / 0.75);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-brand: "Jove Wordmark", ui-sans-serif, system-ui, sans-serif;
+  /* Mono is for time alone: timecodes and durations. */
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono Variable", Menlo, monospace;
+  --font-display: "Space Grotesk Variable", "Instrument Sans Variable", sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-queued: var(--queued);
+  --color-running: var(--running);
+  --color-review: var(--review);
+  --color-done: var(--done);
+  --color-failed: var(--failed);
+  --color-high: var(--high);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+
+  /* The creative screens' names for the same colours. */
+  --color-chrome: var(--background);
+  --color-panel: var(--card);
+  --color-canvas: var(--canvas);
+  --color-raised: var(--secondary);
+  --color-line: var(--border);
+  --color-boardline: var(--input);
+  --color-fg: var(--foreground);
+  --color-fg2: var(--fg2);
+  --color-fg3: var(--muted-foreground);
+  --color-sulfur: var(--primary); /* the accent: the playhead, the selected board */
+  --color-sulfur-ink: var(--accent-ink); /* accent text */
+  --color-sulfur-soft: var(--accent-soft);
+  --color-on-primary: var(--primary-foreground);
+  --color-mark: var(--primary);
+  --color-lava: var(--destructive);
+  --color-dot: var(--dot);
+  --color-violet: var(--violet);
+  --color-teal: var(--teal);
+  --color-amber: var(--amber);
+  --color-green: var(--green);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
+
+/* A channel's mark: a soft tile in its own hue (ChannelMark sets --mark-hue). */
+@layer components {
+  .group-mark { background: hsl(var(--mark-hue) 75% 90%); color: hsl(var(--mark-hue) 55% 34%); }
+  .dark .group-mark { background: hsl(var(--mark-hue) 35% 22%); color: hsl(var(--mark-hue) 75% 74%); }
+}
+
+/* The macOS window hides its title bar. Its traffic lights sit over the
+   sidebar's top-left corner, so the sidebar starts below them, and the tops
+   of the window drag it: the sidebar's header, the page header, and the
+   strip above the page panel. Links and buttons in them stay clickable. */
+html[data-desktop="darwin"] [data-slot="sidebar-header"] {
+  padding-top: 2.5rem;
+}
+html[data-desktop="darwin"] :is([data-slot="sidebar-header"], [data-slot="page-header"]) {
+  -webkit-app-region: drag;
+}
+html[data-desktop="darwin"] :is([data-slot="sidebar-header"], [data-slot="page-header"]) :is(a, button, input, select, [role="button"], [role="menuitem"]) {
+  -webkit-app-region: no-drag;
+}
+html[data-desktop="darwin"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 0.5rem;
+  z-index: 60;
+  -webkit-app-region: drag;
+}
+/* With the sidebar folded to icons, the page header makes room for the lights. */
+html[data-desktop="darwin"] [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] [data-slot="page-header"] > div {
+  padding-left: 5rem;
 }
 
 html,
@@ -106,7 +262,7 @@ body {
   background: var(--color-chrome);
   color: var(--color-fg);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
@@ -276,4 +432,20 @@ pre {
     left: 32%;
     animation: blaze-glow 2.4s ease-in-out infinite;
   }
+}
+
+/* jove's motion: content that rises into place, and the orbits behind a
+   page's heading. Decoration only: with reduced motion nothing moves. */
+@keyframes jove-spin { to { transform: rotate(360deg); } }
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--delay, 0ms);
+}
+.reveal[data-visible="true"] { opacity: 1; transform: none; }
+.spin-slow { animation: jove-spin 60s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .spin-slow { animation: none; }
 }

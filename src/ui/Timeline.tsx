@@ -32,7 +32,7 @@ export interface TimelineMedia {
 }
 
 // Making a new video from this one: a shape (a stretch of it, or all of
-// it), or asking jovio to.
+// it), or asking jove to.
 export type Transform = { kind: "shape"; aspect: Aspect; range?: Span } | { kind: "ask"; request: string }
 
 // What a right-click is on, and which of the menu's lists it shows.
@@ -57,7 +57,7 @@ interface Props {
   media?: TimelineMedia
   onAdd?: (how: AddHow, ref: string, atMs: number, durationMs?: number) => Promise<void>
   onTransform?: (t: Transform) => void
-  // Point and ask: something on the timeline to ask jovio about, and where on
+  // Point and ask: something on the timeline to ask jove about, and where on
   // screen to ask. In point mode (the tool), a click on a clip, something
   // on top or a sound asks about it.
   onPoint?: (p: PointedAt, at: { x: number; y: number }) => void
@@ -1012,7 +1012,7 @@ function AddList({ how, media, onPick }: { how: AddHow; media: TimelineMedia; on
             ["Designs", media.designs],
           ]
   const Icon = how === "sound" ? Volume2 : how === "top" ? PictureInPicture2 : Film
-  if (sections.every(([, items]) => items.length === 0)) return <p className="px-2.5 py-3 text-[11.5px] leading-[1.5] text-fg3">{how === "sound" ? "No sounds in the project yet. Add some in Media, or ask jovio to make one." : "Nothing to put in yet. Add files in Media, or ask jovio to make something."}</p>
+  if (sections.every(([, items]) => items.length === 0)) return <p className="px-2.5 py-3 text-[11.5px] leading-[1.5] text-fg3">{how === "sound" ? "No sounds in the project yet. Add some in Media, or ask jove to make one." : "Nothing to put in yet. Add files in Media, or ask jove to make something."}</p>
   return (
     <div data-add={how}>
       {sections.map(([heading, items]) =>
@@ -1039,7 +1039,7 @@ const SHAPE_LABELS: Record<Aspect, string> = { "9:16": "Vertical, for Shorts", "
 
 // TransformList: a new video from this one, beside it, never changing it:
 // a stretch as a Short or a clip, the whole in another shape, or something
-// jovio works out (the best moment, a teaser, a shorter cut).
+// jove works out (the best moment, a teaser, a shorter cut).
 function TransformList({ cut, range, onTransform }: { cut: VideoBoard; range: Span | null; onTransform: (t: Transform) => void }) {
   const aspects = Object.keys(ASPECTS) as Aspect[]
   const own = aspects.find((a) => Math.abs(ASPECTS[a].width / ASPECTS[a].height - cut.output.width / cut.output.height) < 0.01)
@@ -1074,7 +1074,7 @@ function TransformList({ cut, range, onTransform }: { cut: VideoBoard; range: Sp
         ))}
       <div className="t-label flex items-center gap-1 px-2.5 pt-2.5 pb-1">
         <Sparkles size={10} strokeWidth={2} aria-hidden="true" />
-        With jovio
+        With jove
       </div>
       <button type="button" role="menuitem" data-transform-ask="best" onClick={() => onTransform({ kind: "ask", request: `Find the strongest 20 to 60 seconds of "${cut.name}" that stand on their own, with a hook in the first seconds, and make them a vertical Short beside it (make_version with from_ms and to_ms). Don't change "${cut.name}".` })} className={item}>
         Find the best Short in it

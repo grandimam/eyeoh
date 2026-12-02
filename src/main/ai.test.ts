@@ -122,7 +122,7 @@ describe("Assistant", () => {
     expect(JSON.stringify(kept)).not.toContain('"type":"image"')
     expect(JSON.stringify(kept)).toContain("not kept")
     expect(kept!.told).toEqual(["s"])
-    // jovio reopened: a new assistant, the same chat.
+    // jove reopened: a new assistant, the same chat.
     await new Assistant(call, "m").ask("and now?", ctx(), hooks({ loadChat: () => JSON.parse(JSON.stringify(kept)) }).h, "c1")
     const msgs = requests[2]!.messages
     expect(msgs).toHaveLength(5)
@@ -180,12 +180,12 @@ describe("Assistant", () => {
 describe("layers and designs", () => {
   it("adds a title card to a video, then changes and removes layers by id", async () => {
     const { call } = scripted([
-      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>jovio</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
+      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>jove</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
       { content: [tool("t3", "update_layer", { id: "l1", duration_ms: 3000 }), tool("t4", "remove_layer", { id: "l2" }), tool("t5", "remove_layer", { id: "l9" })], stop: "tool_use" },
       { content: [text("Added a title card.")], stop: "end_turn" },
     ])
     const r = await new Assistant(call, "m").ask("add a title", ctx(), hooks().h)
-    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>jovio</h1>", css: "h1{color:#fff}" }])
+    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>jove</h1>", css: "h1{color:#fff}" }])
     expect(r.actions).toEqual(["added a layer", "added a layer", "changed a layer", "removed a layer"])
   })
 
@@ -266,10 +266,10 @@ describe("chats and pages", () => {
   })
 
   it("plans a production from a brief with its one tool, making nothing", async () => {
-    const plan = { note: "A tight main cut, one Short, and three thumbnails.", items: [{ kind: "main", title: "Main cut", detail: "Cut the pauses and the um, captions on.", request: "Make a board from demo with new_video_board, cut word 1 and the pause at the end, captions on." }, { kind: "short", title: "Short: this is jovio", detail: "The line that sums it up, vertical.", request: "make_version 9:16 of Main cut, 700–1600 ms." }] }
+    const plan = { note: "A tight main cut, one Short, and three thumbnails.", items: [{ kind: "main", title: "Main cut", detail: "Cut the pauses and the um, captions on.", request: "Make a board from demo with new_video_board, cut word 1 and the pause at the end, captions on." }, { kind: "short", title: "Short: this is jove", detail: "The line that sums it up, vertical.", request: "make_version 9:16 of Main cut, 700–1600 ms." }] }
     const { call, requests } = scripted([{ content: [tool("t1", "propose_plan", plan)], stop: "tool_use" }])
     const r = await new Assistant(call, "m").propose("This week's video, one Short", ctx({ recordings: [{ source, index }], notes: "# The channel\nBeginners." }), new AbortController().signal)
-    expect(r.items.map((i) => i.title)).toEqual(["Main cut", "Short: this is jovio"])
+    expect(r.items.map((i) => i.title)).toEqual(["Main cut", "Short: this is jove"])
     expect(r.note).toMatch(/tight main cut/)
     const req = requests[0]!
     expect(req.tool_choice).toBeUndefined() // some models refuse a forced tool

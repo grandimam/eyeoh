@@ -1,4 +1,4 @@
-// Where jovio finds the tools it runs (ffmpeg, ffprobe, whisper-cli). A
+// Where jove finds the tools it runs (ffmpeg, ffprobe, whisper-cli). A
 // packaged app carries its own in Contents/Resources/bin; while developing,
 // they may be in resources/bin/<arch>. Failing both, the tool's name, for the
 // PATH to resolve.

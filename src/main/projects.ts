@@ -1,9 +1,9 @@
 // A project is a folder, as a repo is for Claude Code: the creator's files,
 // organised however they like (recordings, logos, music, notes), the notes
-// at the top (what jovio should know about the channel, read before every
-// task, as Claude Code reads CLAUDE.md), exports/ for what jovio renders, and
-// jovio's own working files hidden in .jovio/, as git keeps .git: the edit
-// (project.json), working copies (media/) and what jovio knows about each
+// at the top (what jove should know about the channel, read before every
+// task, as Claude Code reads CLAUDE.md), exports/ for what jove renders, and
+// jove's own working files hidden in .jovio/, as git keeps .git: the edit
+// (project.json), working copies (media/) and what jove knows about each
 // recording (index/). Recordings inside the folder are saved by their path
 // in it, so the folder can move.
 // Pure Node, so it's tested without Electron.
@@ -16,7 +16,7 @@ import { recipeFile, recipeName, recipeText, type Recipe } from "../shared/recip
 import { applyEdit, type Edit } from "../shared/edit"
 import { shortOf } from "../shared/timeline"
 import type { EditResult, ProbeResult } from "../shared/ipc"
-import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, Project, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Source, type VideoBoard } from "../shared/project"
+import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, pieceKindOf, Project, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Piece, type PieceKind, type PieceStatus, type Source, type VideoBoard } from "../shared/project"
 
 // A change, kept for undo and redo: each board it touched, before and after.
 // null means the board wasn't there (made, or removed, by the change).
@@ -50,7 +50,7 @@ export function readEffectDir(dir: string, origin: EffectDef["origin"]): EffectD
 }
 
 // migrateFolder brings a project from before the renames (eyeoh became io,
-// then jovio): its hidden folder, with the paths saved in its files
+// then jove): its hidden folder, with the paths saved in its files
 // (pictures in designs link to its media, recordings made from pictures live
 // in it), and its notes, once a visible EYEOH.md, moved inside.
 function migrateFolder(abs: string) {
@@ -90,6 +90,10 @@ const MAX_UNDO = 200
 
 export class ProjectStore {
   private current: { dir: string; project: Project } | null = null
+  // While the AI works (one run, from a request to its answer): the piece
+  // it's making (a planned one, which takes the first board it makes), and
+  // the pieces it made or changed, to be in review when it's done.
+  private run: { claim?: string; touched: Set<string> } | null = null
   private undone: Change[] = []
   private done: Change[] = []
 
@@ -142,7 +146,7 @@ export class ProjectStore {
     this.undone = []
   }
 
-  // The notes: the notes, what jovio should know about the channel.
+  // The notes: the notes, what jove should know about the channel.
   get notesPath(): string {
     return path.join(this.need(), NOTES_FILE)
   }
@@ -314,7 +318,7 @@ export class ProjectStore {
     const clean = rel.replace(/^@/, "").replace(/^\/+/, "")
     const full = path.resolve(root, clean)
     if (!full.startsWith(root + path.sep) || full.startsWith(path.join(root, EYEOH_DIR) + path.sep)) throw new Error(`"${rel}" isn't in the project folder`)
-    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("jovio writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
+    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("jove writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
     fs.mkdirSync(path.dirname(full), { recursive: true })
     fs.writeFileSync(full, text.endsWith("\n") ? text : `${text}\n`)
     return path.relative(root, full).split(path.sep).join("/")
@@ -347,7 +351,7 @@ export class ProjectStore {
   }
 
   // filePath is a file in the folder, by its path there, refusing anything
-  // outside it or in jovio's hidden files.
+  // outside it or in jove's hidden files.
   filePath(rel: string): string {
     const root = this.need()
     const full = path.resolve(root, rel.replace(/^@/, ""))
@@ -717,6 +721,7 @@ export class ProjectStore {
       boards: boards.flatMap((b) => (b.after ? [b.after] : [])),
       removed: boards.filter((b) => !b.after).map((b) => b.id),
       pages: this.pages,
+      pieces: this.pieces,
       label,
       changed,
       canUndo: this.done.length > 0,
@@ -739,7 +744,120 @@ export class ProjectStore {
 
   // save writes .jovio/project.json whole or not at all, with recordings in
   // the folder saved by their path in it.
+  // syncPieces keeps the pieces in step with the boards: every board has
+  // one (put on by hand, it's being made; made by the AI, it will be in
+  // review), and a piece whose board has gone goes too, unless it was
+  // planned from a brief, which goes back to planned.
+  private syncPieces() {
+    const p = this.current!.project
+    const now = Date.now()
+    const ids = new Set(p.boards.map((b) => b.id))
+    let next = p.nextPiece
+    const pieces: Piece[] = []
+    for (const x of p.pieces) {
+      if (!x.board || ids.has(x.board)) pieces.push(x)
+      else if (x.brief) pieces.push({ ...x, board: undefined, status: "planned", updatedAt: now })
+    }
+    for (const b of p.boards) {
+      const mine = pieces.find((x) => x.board === b.id)
+      if (mine) {
+        // A piece made by hand is called what its board is.
+        if (mine.by === "hand" && !mine.brief && mine.title !== b.name) Object.assign(mine, { title: b.name.slice(0, 200), updatedAt: now })
+        continue
+      }
+      const claimed = this.run?.claim ? pieces.find((x) => x.id === this.run!.claim && !x.board) : undefined
+      if (claimed) {
+        Object.assign(claimed, { board: b.id, status: "making" as const, updatedAt: now })
+        this.run!.touched.add(claimed.id)
+        continue
+      }
+      const piece: Piece = { id: `pc${now.toString(36)}${next}`, number: next++, title: b.name.slice(0, 200), kind: pieceKindOf(b), status: "making", board: b.id, by: this.run ? "ai" : "hand", createdAt: now, updatedAt: now }
+      this.run?.touched.add(piece.id)
+      pieces.push(piece)
+    }
+    p.pieces = pieces
+    p.nextPiece = next
+  }
+
+  get pieces(): Piece[] {
+    return this.current?.project.pieces ?? []
+  }
+
+  // A run of the AI starts: making a planned piece (claim), or changing the
+  // boards it's asked about (changing, whose pieces go back to making).
+  beginRun(claim?: string, changing: string[] = []) {
+    this.need()
+    this.run = { ...(claim ? { claim } : {}), touched: new Set() }
+    const p = this.current!.project
+    for (const x of p.pieces) {
+      if (x.id === claim) Object.assign(x, { status: "making", updatedAt: Date.now() })
+      else if (x.board && changing.includes(x.board) && (x.status === "review" || x.status === "done")) {
+        Object.assign(x, { status: "making", updatedAt: Date.now() })
+        this.run.touched.add(x.id)
+      }
+    }
+    this.save()
+  }
+
+  // The run ends: what it made or changed is in review; a planned piece it
+  // made nothing for is planned again.
+  endRun(changed: string[] = []) {
+    const run = this.run
+    this.run = null
+    if (!run || !this.current) return
+    const now = Date.now()
+    for (const x of this.current.project.pieces) {
+      if (x.id === run.claim && !x.board) Object.assign(x, { status: "planned", updatedAt: now })
+      else if (run.touched.has(x.id) || (x.board && changed.includes(x.board) && x.status === "making" && x.by === "ai")) Object.assign(x, { status: "review", updatedAt: now })
+    }
+    this.save()
+  }
+
+  // Pieces planned from a brief (by the AI, when asked) or added by hand.
+  addPieces(items: Array<{ title: string; kind: PieceKind; brief?: string; request?: string }>, by: "ai" | "hand" = "ai"): Piece[] {
+    const p = this.current!.project
+    const now = Date.now()
+    for (const it of items) {
+      const n = p.nextPiece++
+      p.pieces.push({ id: `pc${now.toString(36)}${n}`, number: n, title: it.title.trim().slice(0, 200) || "Untitled", kind: it.kind, status: "planned", by, createdAt: now, updatedAt: now, ...(it.brief?.trim() ? { brief: it.brief.trim().slice(0, 4000) } : {}), ...(it.request?.trim() ? { request: it.request.trim().slice(0, 4000) } : {}) })
+    }
+    this.save()
+    return this.pieces
+  }
+
+  // A piece changed by the creator: moved to another column, renamed, its
+  // brief rewritten.
+  updatePiece(id: string, patch: { status?: PieceStatus; title?: string; brief?: string; kind?: PieceKind }): Piece[] {
+    const x = this.current!.project.pieces.find((q) => q.id === id)
+    if (!x) throw new Error("there's no such piece")
+    if (patch.status === "making" || patch.status === "review") {
+      if (!x.board) throw new Error("it isn't made yet: Make it first")
+    }
+    if (patch.status === "planned" && x.board) throw new Error("it's on the canvas already")
+    Object.assign(x, {
+      ...(patch.status ? { status: patch.status } : {}),
+      ...(patch.title?.trim() ? { title: patch.title.trim().slice(0, 200) } : {}),
+      ...(patch.brief !== undefined ? { brief: patch.brief.trim().slice(0, 4000) || undefined } : {}),
+      ...(patch.kind ? { kind: patch.kind } : {}),
+      updatedAt: Date.now(),
+    })
+    this.save()
+    return this.pieces
+  }
+
+  // A planned piece, taken off (one with a board goes with its board).
+  removePiece(id: string): Piece[] {
+    const p = this.current!.project
+    const x = p.pieces.find((q) => q.id === id)
+    if (!x) throw new Error("there's no such piece")
+    if (x.board) throw new Error("it's on the canvas: delete its board")
+    p.pieces = p.pieces.filter((q) => q.id !== id)
+    this.save()
+    return this.pieces
+  }
+
   private save() {
+    this.syncPieces()
     const { dir, project } = this.current!
     const file = path.join(dir, EYEOH_DIR, "project.json")
     const portable = { ...project, sources: project.sources.map((s) => ({ ...s, file: this.inside(s.file) ? path.relative(dir, s.file).split(path.sep).join("/") : s.file })) }
@@ -749,18 +867,18 @@ export class ProjectStore {
   }
 }
 
-export const EYEOH_DIR = ".jovio" // jovio's own files in a project folder, hidden
-// The notes (what jovio knows about the channel): inside the hidden folder,
-// internal to jovio, never among the creator's files.
+export const EYEOH_DIR = ".jovio" // jove's own files in a project folder, hidden
+// The notes (what jove knows about the channel): inside the hidden folder,
+// internal to jove, never among the creator's files.
 export const NOTES_FILE = path.join(EYEOH_DIR, "notes.md")
 
 // What a new project's notes start as: headings to fill in, by hand or by
 // /init.
 export const NOTES_TEMPLATE = `# Notes
 
-What jovio should know about this channel. jovio reads this before every
+What jove should know about this channel. jove reads this before every
 task, and adds to it when you tell it to remember something. Write it
-yourself, or type /init and jovio drafts it with you.
+yourself, or type /init and jove drafts it with you.
 
 ## The channel
 <!-- What it's about, in a sentence or two. -->
@@ -775,7 +893,7 @@ yourself, or type /init and jovio drafts it with you.
 <!-- Always or never: "never cut the jokes", "captions always on". -->
 
 ## Brand
-<!-- What every design uses. Fonts from jovio's list; colours as background, text, accent. -->
+<!-- What every design uses. Fonts from jove's list; colours as background, text, accent. -->
 - Heading font: Archivo Black
 - Body font: Inter
 - Colours: #111111, #ffffff, #f2b33d (background, text, accent)
@@ -785,7 +903,7 @@ yourself, or type /init and jovio drafts it with you.
 
 // notesEmpty says whether the notes say anything beyond the template.
 export function notesEmpty(text: string): boolean {
-  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What jovio should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
+  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What jove should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
 }
 
 // An asset: a file in the project's assets folder.
