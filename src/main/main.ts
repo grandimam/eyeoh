@@ -12,7 +12,7 @@ import { captionLines } from "../shared/captions"
 import { Edit } from "../shared/edit"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent, upgradeComponents } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
-import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState } from "../shared/ipc"
+import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -21,8 +21,10 @@ import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Expo
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Page, type Source } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { checkpointsOf, rewind, type TaskCheckpoints } from "./checkpoints"
+import { McpHub } from "./mcp"
+import { runBoardTool } from "../shared/tools"
 import { BUILT_IN_EFFECTS, effectFile, exportChain, placeEffect, type EffectDef } from "../shared/library"
-import { Assistant, DEFAULT_MODEL, openRouter, type Recording, type SavedConversation } from "./ai"
+import { Assistant, DEFAULT_MODEL, openRouter, toolList, type Recording, type SavedConversation } from "./ai"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { EYEOH_DIR, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
@@ -387,6 +389,86 @@ noise, gblur, colortemperature and other filters that only change pixels).
 In ffmpeg, {from}, {to}, {mid} and {half} are its seconds in the cut, for a
 pulse's expression.
 `
+
+// Connected services (MCP servers), for every project, in ~/.io/mcp.json.
+function servicesFile(): string {
+  return process.env.EYEOH_MCP_CONFIG || path.join(os.homedir(), ".io", "mcp.json")
+}
+const mcp = new McpHub(servicesFile)
+
+const SERVICES_README = `# Services io can use
+
+io connects to MCP servers, as Claude Code does: list them in mcp.json, and
+their tools join io's own (stock footage, voiceovers, music, generated
+pictures, removing a background…). What they make lands in your project.
+
+    {
+      "mcpServers": {
+        "name": { "command": "npx", "args": ["-y", "package-name"], "env": { "API_KEY": "…" } },
+        "other": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer …" } }
+      }
+    }
+
+A command runs on your Mac (with your files); only add servers you trust.
+The library rail's Tools panel shows what's connected, and reconnects.
+`
+
+// callService runs a connected service's tool for the agent. Pictures,
+// sound and files it gives back are saved in the project folder (in a
+// folder named after the service), where io reads them; the agent gets
+// their paths, its text, and its pictures to look at.
+async function callService(name: string, input: unknown): Promise<{ content: Anthropic.ToolResultBlockParam["content"]; action: string }> {
+  const r = await mcp.call(name, input)
+  const s = projects
+  if (!s?.dir) throw new Error("no project is open")
+  const dir = path.join(s.dir, r.server.replace(/[^\w .-]+/g, "_"))
+  const save = (base: string, data: Buffer): string => {
+    fs.mkdirSync(dir, { recursive: true })
+    const ext = path.extname(base)
+    const stem = path.basename(base, ext).replace(/[^\w .-]+/g, "_").slice(0, 60) || "file"
+    let file = path.join(dir, `${stem}${ext}`)
+    for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `${stem} ${n}${ext}`)
+    fs.writeFileSync(file, data)
+    return path.relative(s.dir!, file).split(path.sep).join("/")
+  }
+  const extOf = (mime: string | undefined, fallback: string) => ({ "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mp4": ".m4a", "video/mp4": ".mp4", "video/quicktime": ".mov" } as Record<string, string>)[mime ?? ""] ?? fallback
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")
+  const out: Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> = []
+  for (const b of r.content) {
+    if (b.type === "text") out.push({ type: "text", text: b.text.slice(0, 20_000) })
+    else if (b.type === "image") {
+      const rel = save(`${r.tool} ${stamp}${extOf(b.mimeType, ".png")}`, Buffer.from(b.data, "base64"))
+      out.push({ type: "text", text: `Saved as @${rel} in the project.` })
+      if (["image/png", "image/jpeg", "image/webp", "image/gif"].includes(b.mimeType)) out.push({ type: "image", source: { type: "base64", media_type: b.mimeType as "image/png", data: b.data } })
+    } else if (b.type === "audio") {
+      const rel = save(`${r.tool} ${stamp}${extOf(b.mimeType, ".mp3")}`, Buffer.from(b.data, "base64"))
+      out.push({ type: "text", text: `Saved as @${rel} in the project.` })
+    } else if (b.type === "resource_link" || b.type === "resource") {
+      const uri = b.type === "resource" ? b.resource.uri : b.uri
+      const mime = b.type === "resource" ? b.resource.mimeType : b.mimeType
+      const named = (b.type === "resource_link" && b.name) || decodeURIComponent(uri.split(/[/?#]/).filter(Boolean).pop() ?? "file")
+      const withExt = path.extname(named) ? named : `${named}${extOf(mime, "")}`
+      try {
+        if (b.type === "resource" && typeof b.resource.text === "string") out.push({ type: "text", text: b.resource.text.slice(0, 20_000) })
+        else if (b.type === "resource" && typeof b.resource.blob === "string") out.push({ type: "text", text: `Saved as @${save(withExt, Buffer.from(b.resource.blob, "base64"))} in the project.` })
+        else if (uri.startsWith("file://")) {
+          const src = decodeURIComponent(new URL(uri).pathname)
+          out.push({ type: "text", text: `Saved as @${save(withExt, fs.readFileSync(src))} in the project.` })
+        } else if (/^https?:\/\//.test(uri)) {
+          const res = await net.fetch(uri)
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const size = Number(res.headers.get("content-length") ?? 0)
+          if (size > 2_000_000_000) throw new Error("it's over 2 GB")
+          out.push({ type: "text", text: `Saved as @${save(withExt, Buffer.from(await res.arrayBuffer()))} in the project.` })
+        } else out.push({ type: "text", text: `(a resource io can't fetch: ${uri})` })
+      } catch (e) {
+        out.push({ type: "text", text: `(couldn't bring ${uri} into the project: ${e instanceof Error ? e.message : String(e)})` })
+      }
+    }
+  }
+  if (out.length === 0) out.push({ type: "text", text: "Done (it gave back nothing)." })
+  return { content: out, action: `${r.server}: ${r.tool.replace(/_/g, " ")}` }
+}
 
 function recentProjects(): RecentProject[] {
   try {
@@ -1017,6 +1099,41 @@ function start() {
     await shell.openPath(dir)
   })
 
+  // A tool from the registry, from a button: the same one the agent uses,
+  // as one edit to undo.
+  ipcMain.handle(IPC.runBoardTool, (e, boardId: unknown, name: unknown, args: unknown): EditResult => {
+    checkSender(e)
+    if (typeof boardId !== "string" || typeof name !== "string" || !projects?.project) throw new Error("this needs a board and a tool")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    const s = projects
+    const out = runBoardTool(name, s.board(boardId), args, { sourceMs: (id) => s.source(id).durationMs })
+    return s.apply([{ id: boardId, after: out.board }], out.action)
+  })
+
+  // What io can do: its own tools, and the connected services'.
+  ipcMain.handle(IPC.toolsOverview, async (e): Promise<ToolsOverview> => {
+    checkSender(e)
+    await mcp.refresh().catch(() => {})
+    return { builtIn: toolList(), services: mcp.status(), config: tildify(servicesFile()) }
+  })
+
+  ipcMain.handle(IPC.editServices, async (e) => {
+    checkSender(e)
+    const file = servicesFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }, null, 2) + "\n")
+    const readme = path.join(path.dirname(file), "README-services.md")
+    if (!fs.existsSync(readme)) fs.writeFileSync(readme, SERVICES_README)
+    await shell.openPath(file)
+  })
+
+  ipcMain.handle(IPC.reconnectServices, async (e): Promise<ToolsOverview> => {
+    checkSender(e)
+    await mcp.close()
+    await mcp.refresh().catch(() => {})
+    return { builtIn: toolList(), services: mcp.status(), config: tildify(servicesFile()) }
+  })
+
   ipcMain.handle(IPC.keepOption, (e, keep: unknown, drop: unknown): EditResult => {
     checkSender(e)
     if (typeof keep !== "string" || !Array.isArray(drop) || !projects) throw new Error("this needs the option to keep")
@@ -1063,6 +1180,9 @@ function start() {
     const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
 
     assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
+    // The connected services, as they are now (the config may have changed).
+    await mcp.refresh().catch(() => {})
+    const extraTools = mcp.tools().map((t) => ({ name: t.agentName, description: `[${t.server}] ${t.description}`.slice(0, 1024), input_schema: t.inputSchema as Anthropic.Tool.InputSchema }))
     const controller = new AbortController()
     asking.set(boardId, controller)
     const sender = e.sender
@@ -1085,6 +1205,7 @@ function start() {
           assets: projects.listFiles(),
           brand: brandOf(projects.readNotes()),
           effects: allEffects(),
+          extraTools,
           selection,
           playheadMs,
           element,
@@ -1113,6 +1234,7 @@ function start() {
             registerComponents(projects!.listComponents())
           },
           writeTextFile: (file, text) => projects!.writeTextFile(file, text),
+          callExtra: (name, input) => callService(name, input),
           saveEffect: (d) => {
             fs.mkdirSync(libraryDir(), { recursive: true })
             fs.writeFileSync(path.join(libraryDir(), `${d.slug}.md`), effectFile(d))
@@ -1365,7 +1487,10 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit()
 })
 
-app.on("will-quit", () => worker?.stop())
+app.on("will-quit", () => {
+  worker?.stop()
+  void mcp.close()
+})
 
 // aiError says what went wrong with a request in words a person can act on.
 function aiError(err: unknown, stopped: boolean): string {

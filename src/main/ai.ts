@@ -16,6 +16,7 @@ import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/library"
+import { BOARD_TOOLS, boardTool, runBoardTool } from "../shared/tools"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
 import type { PlanItem } from "../shared/ipc"
@@ -65,6 +66,7 @@ export interface BoardContext {
   assets?: Asset[] // the files in the project folder
   brand?: Brand // from the notes' Brand section
   effects?: EffectDef[] // the library: looks, effects and transitions
+  extraTools?: Anthropic.Tool[] // from connected MCP servers
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
   element?: { path: string; html: string } | null // selected in a design
@@ -91,6 +93,9 @@ export interface AskHooks {
   writeTextFile?: (file: string, text: string) => string // its path in the folder
   saveComponent?: (c: CustomComponent) => void // a component of the project's own, saved and known
   saveEffect?: (d: EffectDef) => void // a look, effect or transition, into the creator's library (every project)
+  // A connected MCP server's tool: run, and what it gave back (files it
+  // made already in the project folder).
+  callExtra?: (name: string, input: unknown) => Promise<{ content: ToolResult["content"]; action: string }>
   // The chat's conversation, kept with the project, so it carries on after
   // io is reopened (as Claude Code resumes a session).
   loadChat?: () => SavedConversation | null
@@ -177,7 +182,7 @@ export class Assistant {
       told,
       brand: ctx.brand ?? DEFAULT_BRAND,
     }
-    const tools = Object.values(TOOL_DEFS)
+    const tools = [...Object.values(TOOL_DEFS), ...BOARD_TOOLS.map(asAgentTool), ...(ctx.extraTools ?? [])]
     const actions: string[] = []
     const checkpoints: AskResult["checkpoints"] = []
     let cost: number | null = null
@@ -281,6 +286,10 @@ Video boards:
 - A layer covers the whole output frame (its size is given) with a transparent background: place what you draw yourself, in pixels. A title card usually lasts 2 to 3 seconds at the start; an end card the last 3 to 5 seconds, often over a dimmed frame.
 - Versions in other shapes (make_version): a 9:16 version of a screen recording usually fills the frame around where the action is (focus as fractions of the recording, from the top left), or fits the whole recording with bars when everything on screen matters. Layers stay with the board they were made for.
 - Zoom on click: in screen recordings, when the speaker clicks, types or points at something ("click here", "this button"), zoom 1.8 to 2.5 times on it for 1.5 to 3 seconds. Find where it is with look_at; give the point as fractions of the recording's width and height, and times in the cut's time. Don't zoom more than every few seconds.
+
+Clips by hand: split_clip, trim_clip, move_clip and delete_clip edit a video's clips one at a time (the creator's timeline uses the same tools); clip numbers start at 1, in the board's clip list.
+
+Connected services: tools named mcp__<service>__<tool> come from services the creator connected (stock footage, voiceovers, music, generated pictures…). Use them when the task needs material io doesn't have. What they make lands in the project folder, named in their result: an image is ready for use_asset at once; a recording io reads in the background (a moment), and music works with set_audio.
 
 Looks, effects and transitions come from the library: apply_effect, by name. When the creator wants one it hasn't got, make it with save_effect (it joins their library for every project), then apply it. Never fake one with layers.
 
@@ -437,6 +446,17 @@ interface ToolResult {
   content: string | Anthropic.ToolResultBlockParam["content"]
 }
 
+// asAgentTool is a registry tool as the model sees it: its input, and the
+// board it acts on.
+function asAgentTool(t: (typeof BOARD_TOOLS)[number]): Anthropic.Tool {
+  return { name: t.name, description: t.description, input_schema: { type: "object", properties: { board: boardProp, ...t.properties }, required: t.required } }
+}
+
+// toolList is every tool io gives the agent, for the window to show.
+export function toolList(): Array<{ name: string; description: string }> {
+  return [...Object.values(TOOL_DEFS), ...BOARD_TOOLS.map(asAgentTool)].map((t) => ({ name: t.name, description: t.description ?? "" }))
+}
+
 async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolResult> {
   const names = () => [...st.drafts.values()].map((b) => `"${b.name}"`).join(", ") || "none"
   // pick finds a board by name (or id); without one, the selected board.
@@ -486,6 +506,22 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
     st.drafts.set(b.id, b)
     const source = b.kind === "video" ? (st.recordings.find((r) => r.source.id === (st.sourceOf[b.id] ?? b.clips[0]?.source))?.source ?? null) : null
     return { changed: true, action, content: `Done.${note ? ` ${note}` : ""} ${describe(b, source, Object.fromEntries(st.recordings.map((r) => [r.source.id, recordingName(r.source)])))}` }
+  }
+  // A tool from the registry: the same one the window's buttons call.
+  if (boardTool(name)) {
+    const args = (raw && typeof raw === "object" ? raw : {}) as { board?: unknown }
+    const t = boardTool(name)!
+    const board = t.on === "video" ? needVideo(typeof args.board === "string" ? args.board : undefined) : pick(typeof args.board === "string" ? args.board : undefined)
+    const { board: _b, ...rest } = args
+    const sourceMs = (id: string) => st.recordings.find((r) => r.source.id === id)?.source.durationMs ?? Number.MAX_SAFE_INTEGER
+    const out = runBoardTool(name, board, rest, { sourceMs })
+    return put(out.board, out.action, out.note)
+  }
+  // A connected MCP server's tool.
+  if (name.startsWith("mcp__")) {
+    if (!st.hooks.callExtra) throw new Error("no services are connected")
+    const r = await st.hooks.callExtra(name, raw)
+    return { action: r.action, content: r.content }
   }
   const newId = (prefix: string) => {
     let n = 1

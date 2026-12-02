@@ -27,6 +27,7 @@ interface DockProps {
   images: Array<{ path: string; url: string }>
   indexes: Record<string, VideoIndex> // every read recording, by source id, for a cut of several
   onRemoveEffect?: (id: string) => void
+  onTool?: (name: string, args: Record<string, unknown>) => void // a registry tool on this board
   names: Record<string, string> // their names
   // What io did to this recording on its own, until dismissed.
   pass?: { items: FirstPassItem[]; onToggle: (item: FirstPassItem) => void; onDismiss: () => void }
@@ -34,7 +35,7 @@ interface DockProps {
 
 // The dock: the selected board's clock and transport on the left; on the
 // right its shots and script once it's imported, its details until then.
-export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onRemoveEffect, onSeek, onSeekSource, pass, onLayer, images, indexes, names }: DockProps) {
+export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFraming, onRemoveZoom, onRemoveEffect, onTool, onSeek, onSeekSource, pass, onLayer, images, indexes, names }: DockProps) {
   const info = board.info
   const index = board.index
   const clips = board.cut?.clips ?? null
@@ -77,7 +78,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFra
             )}
             <span className="flex-none text-[11px] text-fg3">space plays{words.length > 0 && ` · ⌫ cuts · ${undoKey} undoes`}</span>
           </div>
-          {cut && <Timeline cut={cut} clock={clock} indexes={all} names={names} onSeek={onSeek} onRemoveZoom={onRemoveZoom} onRemoveEffect={onRemoveEffect} layers={onLayer && cut.layers.length > 0 ? <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} durationMs={Math.max(1, clock.durationMs)} /> : undefined} />}
+          {cut && <Timeline cut={cut} clock={clock} indexes={all} names={names} onSeek={onSeek} onRemoveZoom={onRemoveZoom} onRemoveEffect={onRemoveEffect} onTool={onTool} layers={onLayer && cut.layers.length > 0 ? <LayerChips cut={cut} images={images} onSeek={onSeek} onLayer={onLayer} durationMs={Math.max(1, clock.durationMs)} /> : undefined} />}
           {cut && new Set(cut.clips.map((c) => c.source)).size > 1 && <p data-several className="flex-none text-[11px] text-fg3">This cut plays {new Set(cut.clips.map((c) => c.source)).size} recordings; the script below is {board.video.name}'s.</p>}
           <Script index={index} clips={clips} source={source} clock={clock} selection={selection} onSelect={onSelect} onSeek={onSeek} onSeekSource={onSeekSource} />
         </>

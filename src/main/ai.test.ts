@@ -407,6 +407,22 @@ describe("checkpoints", () => {
   })
 })
 
+describe("tools", () => {
+  it("uses the registry's clip tools and a connected service's, in one task", async () => {
+    const extra = [{ name: "mcp__stock__search", description: "[stock] Find stock footage", input_schema: { type: "object" as const, properties: { query: { type: "string" } } } }]
+    const { call, requests } = scripted([
+      { content: [tool("t1", "split_clip", { at_ms: 1000 }), tool("t2", "mcp__stock__search", { query: "city at night" })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const called: unknown[] = []
+    const r = await new Assistant(call, "m").ask("split it and find b-roll", ctx({ extraTools: extra }), hooks({ callExtra: async (name, input) => (called.push([name, input]), { content: [{ type: "text", text: "Saved as @stock/city.mp4" }], action: "stock: search" }) }).h)
+    expect(video(r).clips.length).toBe(2)
+    expect(called).toEqual([["mcp__stock__search", { query: "city at night" }]])
+    expect(r.actions).toEqual(["split clip 1", "stock: search"])
+    expect(requests[0]!.tools!.map((t) => t.name)).toEqual(expect.arrayContaining(["split_clip", "trim_clip", "move_clip", "delete_clip", "mcp__stock__search"]))
+  })
+})
+
 describe("the library", () => {
   it("applies a look from the library, and adds one it hasn't got to the creator's library", async () => {
     const { BUILT_IN_EFFECTS } = await import("../shared/library")

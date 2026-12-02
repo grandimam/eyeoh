@@ -94,6 +94,10 @@ export const IPC = {
   forgetRecent: "eyeoh:project:forget-recent",
   openDroppedFolder: "eyeoh:project:open-dropped",
   showProjectsHome: "eyeoh:project:show-home",
+  runBoardTool: "eyeoh:tools:run",
+  toolsOverview: "eyeoh:tools:overview",
+  editServices: "eyeoh:tools:edit-services",
+  reconnectServices: "eyeoh:tools:reconnect",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
@@ -253,6 +257,13 @@ export type LayerOp =
   | { op: "remove"; layerId: string }
 
 // A step of the agent's plan, as the creator sees it.
+// What io can do: its own tools, and the connected services (MCP servers).
+export interface ToolsOverview {
+  builtIn: Array<{ name: string; description: string }>
+  services: Array<{ name: string; state: "connected" | "failed"; error?: string; tools: Array<{ name: string; description: string }> }>
+  config: string // where the services are listed
+}
+
 // A chat as the project keeps it: its title and log, as the window shows them.
 export interface SavedChat {
   id: string
@@ -405,6 +416,13 @@ export interface EyeohBridge {
   forgetRecent(dir: string): Promise<RecentProject[]> // off the projects page (the folder stays)
   openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
   showProjectsHome(): Promise<void> // where New project makes them, in Finder
+  // Tools: one from the registry on a board (the agent uses the same);
+  // what io can do (its tools, the connected services'); the services'
+  // config; connecting to them again.
+  runBoardTool(boardId: string, name: string, args: Record<string, unknown>): Promise<EditResult>
+  toolsOverview(): Promise<ToolsOverview>
+  editServices(): Promise<void>
+  reconnectServices(): Promise<ToolsOverview>
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>

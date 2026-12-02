@@ -1,5 +1,6 @@
-import { Blend, FolderOpen, Palette, Plus, Sparkles, X, type LucideIcon } from "lucide-react"
+import { Blend, FolderOpen, Palette, Plug, Plus, Sparkles, X, type LucideIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import type { ToolsOverview } from "../shared/ipc"
 import type { EffectDef, EffectKind } from "../shared/library"
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
   video: string | null // the selected video's name; null: none selected
   onApply: (slug: string) => void
   onShowLibrary: () => void
+  // What io can do: its tools and the connected services (MCP servers).
+  tools?: { load: () => Promise<ToolsOverview>; edit: () => void; reconnect: () => Promise<ToolsOverview> }
 }
 
 const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: string }> = [
@@ -20,8 +23,20 @@ const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: str
 // canvas, as CapCut keeps its effects; the tools stay on the left. Each is a
 // file, added like a skill: in the library folder, or by asking io. A
 // card previews it on the selected video's picture; a click puts it on.
-export function LibraryRail({ effects, frame, video, onApply, onShowLibrary }: Props) {
-  const [open, setOpen] = useState<EffectKind | null>(null)
+export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, tools }: Props) {
+  const [open, setOpen] = useState<EffectKind | "tools" | null>(null)
+  const [overview, setOverview] = useState<ToolsOverview | null>(null)
+  const [busy, setBusy] = useState(false)
+  // Loaded when the panel opens (tools is a new object each render: kept in
+  // a ref so it doesn't load again and again).
+  const toolsRef = useRef(tools)
+  toolsRef.current = tools
+  useEffect(() => {
+    const t = toolsRef.current
+    if (open !== "tools" || !t) return
+    setBusy(true)
+    void t.load().then(setOverview, () => {}).finally(() => setBusy(false))
+  }, [open])
   const root = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (!open) return
@@ -46,11 +61,69 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary }: P
           <k.icon size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ))}
+      {tools && (
+        <div className="mt-0.5 border-t border-line pt-0.5">
+          <button type="button" data-tools-button aria-label="Tools and services" aria-pressed={open === "tools"} title="What io can do: its tools and the services you've connected" onClick={() => setOpen((o) => (o === "tools" ? null : "tools"))} className={`grid size-8 place-items-center rounded-md ${open === "tools" ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+            <Plug size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <div className="mt-0.5 border-t border-line pt-0.5">
         <button type="button" aria-label="Your library folder" title="Your library: a file for each look, effect and transition, for every project" onClick={onShowLibrary} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
           <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
+
+      {open === "tools" && tools && (
+        <div role="dialog" aria-label="Tools and services" data-tools-panel className="absolute top-0 right-[calc(100%+8px)] flex max-h-[min(620px,calc(100vh-220px))] w-[320px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
+          <div className="flex h-10 flex-none items-center gap-2 border-b border-line pr-1.5 pl-3">
+            <span className="text-[12px] font-medium text-fg">What io can do</span>
+            <button type="button" aria-label="Close" onClick={() => setOpen(null)} className="ml-auto grid size-6 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
+              <X size={12} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="min-h-0 overflow-y-auto">
+            <section className="flex flex-col gap-2 border-b border-line p-3">
+              <div className="flex items-center gap-2">
+                <span className="t-label">Services</span>
+                {overview && <span className="text-[11px] text-fg3">{overview.services.length}</span>}
+                <button type="button" disabled={busy} onClick={() => (setBusy(true), void tools.reconnect().then(setOverview, () => {}).finally(() => setBusy(false)))} className="ml-auto text-[11px] text-fg3 hover:text-fg disabled:opacity-50">
+                  {busy ? "Connecting…" : "Reconnect"}
+                </button>
+              </div>
+              {overview && overview.services.length === 0 && <p className="text-[11.5px] leading-[1.5] text-fg3">None yet. A service (an MCP server: stock footage, voiceovers, music…) adds its tools to io's own.</p>}
+              {overview?.services.map((sv) => (
+                <div key={sv.name} data-service={sv.name} className="flex flex-col gap-1 rounded-lg bg-raised px-2.5 py-2">
+                  <div className="flex items-center gap-2 text-[12px] text-fg">
+                    <span className={`size-1.5 flex-none rounded-full ${sv.state === "connected" ? "bg-emerald-500" : "bg-lava"}`} />
+                    <span className="truncate font-medium">{sv.name}</span>
+                    <span className="ml-auto flex-none text-[10.5px] text-fg3">{sv.state === "connected" ? `${sv.tools.length} tool${sv.tools.length === 1 ? "" : "s"}` : "not connected"}</span>
+                  </div>
+                  {sv.error && <p className="text-[10.5px] leading-[1.45] text-lava">{sv.error}</p>}
+                  {sv.tools.length > 0 && <p className="text-[10.5px] leading-[1.45] text-fg3">{sv.tools.map((t) => t.name).join(", ")}</p>}
+                </div>
+              ))}
+              <button type="button" onClick={tools.edit} className="mt-0.5 flex h-7 w-fit items-center gap-1.5 rounded-md px-2 text-[11.5px] text-fg2 hover:bg-raised hover:text-fg">
+                <Plus size={12} strokeWidth={2} aria-hidden="true" />
+                Add a service
+              </button>
+              {overview && <p className="text-[10.5px] text-fg3">Listed in {overview.config}</p>}
+            </section>
+            <section className="flex flex-col gap-1.5 p-3">
+              <div className="flex items-center gap-2">
+                <span className="t-label">Built in</span>
+                {overview && <span className="text-[11px] text-fg3">{overview.builtIn.length}</span>}
+              </div>
+              {overview?.builtIn.map((t) => (
+                <div key={t.name} data-builtin-tool={t.name} className="flex flex-col gap-0.5">
+                  <span className="text-[11.5px] text-fg">{t.name.replace(/_/g, " ")}</span>
+                  <span className="line-clamp-2 text-[10.5px] leading-[1.4] text-fg3">{t.description}</span>
+                </div>
+              ))}
+            </section>
+          </div>
+        </div>
+      )}
 
       {kind && (
         <div role="dialog" aria-label={kind.label} data-library-panel={kind.kind} className="absolute top-0 right-[calc(100%+8px)] flex max-h-[min(620px,calc(100vh-220px))] w-[304px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">

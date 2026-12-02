@@ -1,5 +1,6 @@
-import { AudioLines, Film, Layers, Music, Sparkles, X, ZoomIn } from "lucide-react"
+import { AudioLines, ChevronLeft, ChevronRight, Film, Layers, Music, Scissors, Sparkles, Trash2, X, ZoomIn } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import type React from "react"
 import { clipStarts } from "../shared/edit"
 import type { VideoIndex } from "../shared/media-index"
 import type { VideoBoard } from "../shared/project"
@@ -14,6 +15,9 @@ interface Props {
   onSeek: (boardMs: number) => void
   onRemoveZoom: (id: string) => void
   onRemoveEffect?: (id: string) => void
+  // A registry tool on this board (split_clip, trim_clip, move_clip,
+  // delete_clip): the same ones the agent uses.
+  onTool?: (name: string, args: Record<string, unknown>) => void
   layers?: ReactNode // the layer chips, laid out in time
 }
 
@@ -40,7 +44,7 @@ const STEPS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000
 // Timeline: the cut as a video editor's tracks, in the cut's time: its clips
 // with their shots' frames, the sound of what plays (and music under it),
 // the layers and zooms over it, and a playhead to click or drag.
-export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onRemoveEffect, layers }: Props) {
+export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onRemoveEffect, onTool, layers }: Props) {
   const area = useRef<HTMLDivElement | null>(null)
   const wave = useRef<HTMLCanvasElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -107,6 +111,34 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
   }
   const dragging = useRef(false)
 
+  // A clip picked by hand, and an edge being dragged to trim it.
+  const [picked, setPicked] = useState<number | null>(null)
+  const [trim, setTrim] = useState<{ i: number; edge: "in" | "out"; delta: number } | null>(null)
+  useEffect(() => setPicked((p) => (p !== null && p < cut.clips.length ? p : null)), [cut.clips.length])
+  const msPerPx = width > 0 ? total / width : 0
+  const startTrim = (e: React.PointerEvent, i: number, edge: "in" | "out") => {
+    if (!onTool) return
+    e.stopPropagation()
+    e.preventDefault()
+    const x0 = e.clientX
+    let delta = 0
+    const move = (ev: PointerEvent) => {
+      delta = Math.round((ev.clientX - x0) * msPerPx)
+      setTrim({ i, edge, delta })
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      setTrim(null)
+      if (Math.abs(delta) < 20) return
+      const c = cut.clips[i]!
+      onTool("trim_clip", edge === "in" ? { clip: i + 1, in_ms: Math.max(0, c.inMs + delta) } : { clip: i + 1, out_ms: Math.max(0, c.outMs + delta) })
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+  const tool = (name: string, args: Record<string, unknown>) => onTool?.(name, args)
+
   const step = STEPS.find((s) => (s / total) * width >= 64) ?? STEPS[STEPS.length - 1]!
   const ticks = Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => i * step)
   const label = "grid w-7 flex-none place-items-center text-fg3"
@@ -116,6 +148,32 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
 
   return (
     <div data-timeline className="flex flex-none flex-col gap-1 select-none">
+      {onTool && (
+        <div data-clip-tools className="flex h-6 items-center gap-1 pl-7 text-[11px] text-fg2">
+          <button type="button" data-split onClick={() => tool("split_clip", { at_ms: Math.round(clock.ms) })} title="Split the clip at the playhead (S, with the timeline focused)" className="flex h-6 items-center gap-1 rounded-md px-2 hover:bg-raised hover:text-fg">
+            <Scissors size={12} strokeWidth={1.75} aria-hidden="true" />
+            Split
+          </button>
+          {picked !== null && (
+            <>
+              <span className="mx-1 text-fg3">
+                clip {picked + 1} of {cut.clips.length}
+              </span>
+              <button type="button" aria-label="Move the clip left" disabled={picked === 0} onClick={() => (tool("move_clip", { clip: picked + 1, to: picked }), setPicked(picked - 1))} className="grid size-6 place-items-center rounded-md hover:bg-raised hover:text-fg disabled:opacity-35">
+                <ChevronLeft size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Move the clip right" disabled={picked === cut.clips.length - 1} onClick={() => (tool("move_clip", { clip: picked + 1, to: picked + 2 }), setPicked(picked + 1))} className="grid size-6 place-items-center rounded-md hover:bg-raised hover:text-fg disabled:opacity-35">
+                <ChevronRight size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button type="button" data-delete-clip disabled={cut.clips.length === 1} onClick={() => (tool("delete_clip", { clip: picked + 1 }), setPicked(null))} className="flex h-6 items-center gap-1 rounded-md px-2 hover:bg-raised hover:text-lava disabled:opacity-35">
+                <Trash2 size={12} strokeWidth={1.75} aria-hidden="true" />
+                Delete
+              </button>
+              <span className="ml-1 text-fg3">drag its edges to trim</span>
+            </>
+          )}
+        </div>
+      )}
       <div className="flex">
         <span className={label} />
         <div
@@ -130,12 +188,28 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest("button, [data-layer-editor], input")) return
             dragging.current = true
-            e.currentTarget.setPointerCapture(e.pointerId)
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId)
+            } catch {
+              // a pointer the page doesn't know (a script's)
+            }
             seekAt(e.clientX)
           }}
           onPointerMove={(e) => dragging.current && seekAt(e.clientX)}
           onPointerUp={() => (dragging.current = false)}
           onKeyDown={(e) => {
+            if (onTool && e.key.toLowerCase() === "s" && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault()
+              e.stopPropagation()
+              tool("split_clip", { at_ms: Math.round(clock.ms) })
+              return
+            }
+            if (onTool && picked !== null && (e.key === "Backspace" || e.key === "Delete")) {
+              e.preventDefault()
+              e.stopPropagation()
+              tool("delete_clip", { clip: picked + 1 })
+              return
+            }
             if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
               e.preventDefault()
               onSeek(Math.min(Math.max(clock.ms + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5000 : 1000), 0), total))
@@ -161,8 +235,19 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
           {cut.clips.map((c, i) => {
             const shots = indexes[c.source]?.shots ?? []
             const len = c.outMs - c.inMs
+            // While an edge is dragged, the clip as it would be.
+            const t = trim?.i === i ? trim : null
+            const left = starts[i]! + (t?.edge === "in" ? t.delta : 0)
+            const shown = len + (t ? (t.edge === "in" ? -t.delta : t.delta) : 0)
             return (
-              <div key={`${i}-${c.inMs}`} data-clip={i} className="absolute inset-y-0 overflow-hidden rounded-[3px] bg-raised ring-1 ring-black/25 ring-inset" style={{ left: x(starts[i]!), width: `calc(${x(len)} - 1px)` }}>
+              <div
+                key={`${i}-${c.inMs}`}
+                data-clip={i}
+                data-picked={picked === i ? "" : undefined}
+                onPointerDown={() => onTool && setPicked(i)}
+                className={`absolute inset-y-0 overflow-hidden rounded-[3px] bg-raised ${picked === i ? "z-[5] ring-2 ring-sulfur" : "ring-1 ring-black/25 ring-inset"}`}
+                style={{ left: x(left), width: `calc(${x(Math.max(0, shown))} - 1px)` }}
+              >
                 <div className="flex h-full">
                   {shots
                     .map((s, si) => ({ s, si, from: Math.max(s.startMs, c.inMs), to: Math.min(s.endMs, c.outMs) }))
@@ -174,6 +259,12 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
                     ))}
                 </div>
                 {several && <span className="absolute top-0.5 left-1 max-w-[90%] truncate rounded-[3px] bg-black/55 px-1 text-[9.5px] text-white">{names[c.source] ?? "recording"}</span>}
+                {picked === i && onTool && (
+                  <>
+                    <span data-trim="in" onPointerDown={(e) => startTrim(e, i, "in")} title="Drag to trim its start" className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-sulfur/80" />
+                    <span data-trim="out" onPointerDown={(e) => startTrim(e, i, "out")} title="Drag to trim its end" className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-sulfur/80" />
+                  </>
+                )}
               </div>
             )
           })}

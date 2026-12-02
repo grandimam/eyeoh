@@ -53,6 +53,31 @@ dragged off. Deleting a part deletes its component. The inspector docks
 under the canvas with its sections side by side, as the timeline does for
 a video.
 
+## Tools: io's capabilities, and services plugged in
+
+Every capability is a tool the agent knows. The registry (shared/tools.ts)
+holds a tool as a name, what it does (for the agent), its checked input and
+what it does to a board; the agent is given every one, and the window's
+buttons call the same ones (runBoardTool), so anything done by hand the
+agent can do, and the other way round. The first tools there edit a
+video's clips: split_clip (at a moment of the cut), trim_clip (a clip's
+start or end in its recording), move_clip and delete_clip. On the
+timeline: a click picks a clip, its edges drag to trim, and Split (S), move
+left or right, and Delete (⌫) act on it, each one step to undo. The tools
+from before the registry (cut, captions, zooms, designs, the library) are
+still given to the agent alongside, and move into it over time.
+
+What io doesn't build is a service: an MCP server, as Claude Code uses
+them. The creator lists servers in ~/.io/mcp.json (Claude Code's shape: a
+command to run, or a URL with headers); io connects when a task starts
+(again when the file changes) and their tools join the agent's list as
+mcp__<service>__<tool>. What a tool gives back comes into the project:
+text to the agent; pictures, sound and files saved in a folder named after
+the service (pictures shown to the agent too), where io reads recordings
+on its own. The library rail's Tools panel shows what io can do: the
+connected services, each with its state and tools (Reconnect, Add a
+service, which opens the config with a README), and io's own tools.
+
 ## The library: looks, effects and transitions, added like skills
 
 Filters, effects and transitions shouldn't be rebuilt for each project, or

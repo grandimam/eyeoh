@@ -554,6 +554,25 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (problems.length === 0) done.push("made, switched, renamed and removed a page, moved a design onto it, undid; the ask bar stays one line when clicked into, and a chat from its history shows and folds")
     }
 
+    // The timeline's clip tools (the agent's split_clip and delete_clip):
+    // split at the playhead, pick a clip, delete it, undo both.
+    if (problems.length === 0) {
+      const count = () => savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video" && b.name === "smoke test")?.clips.length ?? -1
+      const before = count()
+      const split = await page<string>(CLIP_TOOLS_CHECK("split"))
+      const afterSplit = count()
+      const del = split === "ok" ? await page<string>(CLIP_TOOLS_CHECK("delete")) : ""
+      const afterDelete = count()
+      await page(`key("z", { metaKey: true }); await sleep(250); key("z", { metaKey: true }); await sleep(250); return true;`)
+      const undone = count()
+      if (split !== "ok") problems.push(split)
+      else if (afterSplit !== before + 1) problems.push(`Split on the timeline left ${afterSplit} clips (was ${before})`)
+      else if (del !== "ok") problems.push(del)
+      else if (afterDelete !== before) problems.push(`deleting the picked clip left ${afterDelete} clips (was ${afterSplit})`)
+      else if (undone !== before) problems.push(`undoing the split and the delete left ${undone} clips (was ${before})`)
+      else done.push(`on the timeline: split at the playhead (${before} → ${afterSplit} clips), picked a clip and deleted it, undid both; the same tools as the agent's`)
+    }
+
     // The library: the creator's own look in it; a look and a transition
     // from it on the video, on the timeline, exported; one taken off.
     if (problems.length === 0) {
@@ -812,6 +831,36 @@ const PROJECTS_PAGE_CHECK = `
   return "ok";
 `
 
+// The timeline's clip tools: Split at the playhead (put in the middle
+// first), or pick the first clip and Delete it.
+const CLIP_TOOLS_CHECK = (what: "split" | "delete") => `
+  key("Escape"); await sleep(80); key("Escape"); await sleep(80);
+  document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(300);
+  const tl = document.querySelector("[data-timeline]");
+  if (!tl) return "the video has no timeline";
+  if (${JSON.stringify(what)} === "split") {
+    const slider = tl.querySelector("[role=slider][aria-label=Timeline]");
+    const r = slider.getBoundingClientRect();
+    slider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 4, clientX: r.left + r.width * 0.5, clientY: r.top + 4 }));
+    slider.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 4, clientX: r.left + r.width * 0.5, clientY: r.top + 4 }));
+    await sleep(300);
+    const n = tl.querySelectorAll("[data-clip]").length;
+    const split = tl.querySelector("[data-split]");
+    if (!split) return "the timeline has no Split";
+    split.click();
+    await until(() => document.querySelectorAll("[data-timeline] [data-clip]").length === n + 1, 4000, "Split didn't add a clip on the timeline (" + ([...document.querySelectorAll("[data-toast] p")].pop()?.textContent ?? "") + ")");
+    return "ok";
+  }
+  const clip = tl.querySelector("[data-clip='0']");
+  clip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 5 }));
+  const del = await until(() => document.querySelector("[data-timeline] [data-delete-clip]"), 2000, "").catch(() => null);
+  if (!del) return "picking a clip didn't offer Delete";
+  const n = document.querySelectorAll("[data-timeline] [data-clip]").length;
+  del.click();
+  await until(() => document.querySelectorAll("[data-timeline] [data-clip]").length === n - 1, 4000, "Delete didn't take the clip off the timeline");
+  return "ok";
+`
+
 // The library rail: looks (the creator's own among them), then a transition.
 const LIBRARY_CHECK = `
   key("Escape"); await sleep(80); key("Escape"); await sleep(80);
@@ -888,12 +937,12 @@ const CHROME_CHECK = `
   const r0 = rail.getBoundingClientRect();
   const at = (dx, dy) => ({ bubbles: true, pointerId: 7, clientX: r0.left + 10 + dx, clientY: r0.top + 5 + dy });
   grip.dispatchEvent(new PointerEvent("pointerdown", at(0, 0)));
-  grip.dispatchEvent(new PointerEvent("pointermove", at(150, 10)));
-  grip.dispatchEvent(new PointerEvent("pointermove", at(300, 20)));
-  grip.dispatchEvent(new PointerEvent("pointerup", at(300, 20)));
+  grip.dispatchEvent(new PointerEvent("pointermove", at(150, 0)));
+  grip.dispatchEvent(new PointerEvent("pointermove", at(300, 0)));
+  grip.dispatchEvent(new PointerEvent("pointerup", at(300, 0)));
   await sleep(150);
   const r1 = rail.getBoundingClientRect();
-  if (Math.abs(r1.left - r0.left - 300) > 2 || Math.abs(r1.top - r0.top - 20) > 2) return "dragging the toolbar's grip moved it " + Math.round(r1.left - r0.left) + "×" + Math.round(r1.top - r0.top) + ", not 300×20";
+  if (Math.abs(r1.left - r0.left - 300) > 2 || Math.abs(r1.top - r0.top) > 2) return "dragging the toolbar's grip moved it " + Math.round(r1.left - r0.left) + "×" + Math.round(r1.top - r0.top) + ", not 300 across";
   if (!localStorage.getItem("eyeoh.toolbar")) return "where the toolbar was put wasn't kept";
   grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await sleep(150);

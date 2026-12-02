@@ -700,6 +700,20 @@ export function App() {
     [bridge, sel, applied, note],
   )
 
+  // boardTool runs a registry tool on the selected video, from a button: the
+  // same tool the agent uses.
+  const boardTool = useCallback(
+    async (name: string, args: Record<string, unknown>) => {
+      if (!bridge || !sel?.cut || working) return
+      try {
+        applied(await bridge.runBoardTool(sel.cut.id, name, args))
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't do that.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, sel, working, applied, note],
+  )
+
   // rewind goes back to a step of a task the agent did (-1: before it).
   const rewind = useCallback(
     async (task: string, step: number, label: string) => {
@@ -1079,6 +1093,7 @@ export function App() {
                     video: sel?.cut ? sel.cut.name : null,
                     onApply: (slug) => void applyEffect(slug),
                     onShowLibrary: () => void bridge?.showLibrary().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the library.", detail: cleanError(e), problem: true })),
+                    tools: bridge ? { load: () => bridge.toolsOverview(), edit: () => void bridge.editServices().catch(() => {}), reconnect: () => bridge.reconnectServices() } : undefined,
                   }
                 : null
             }
@@ -1259,6 +1274,7 @@ export function App() {
             onFraming={(mode) => void setFraming(mode)}
             onRemoveZoom={(id) => void removeZoom(id)}
             onRemoveEffect={(id) => void removeEffect(id)}
+            onTool={(name, args) => void boardTool(name, args)}
             onSeek={seek}
             onSeekSource={seekSource}
           />
