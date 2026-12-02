@@ -15,11 +15,11 @@ interface Props {
 export const LAYERS_WIDTH = 232
 
 // LayersPanel: the selected design's elements, outermost first, opening from
-// the toolbar's Layers button at its side, as Figma keeps layers by its tools.
+// the Layers button in the top bar.
 export function LayersPanel({ design, selected, onClose, onSelect }: Props) {
   const items = useMemo(() => tree(parseBody(design.html)), [design.html])
   return (
-    <div data-layers className="absolute top-0 left-[calc(100%+8px)] z-20 flex max-h-[min(560px,calc(100vh-220px))] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)] group-data-[flip]/rail:right-[calc(100%+8px)] group-data-[flip]/rail:left-auto" style={{ width: LAYERS_WIDTH }}>
+    <div data-layers className="absolute top-[calc(100%+8px)] left-0 z-30 flex max-h-[min(560px,calc(100vh-220px))] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]" style={{ width: LAYERS_WIDTH }}>
       <div className="flex h-9 flex-none items-center gap-2 pr-1.5 pl-3 text-[12px] text-fg">
         <Layers size={14} strokeWidth={1.75} aria-hidden="true" className="text-fg2" />
         <span className="font-medium">Layers</span>

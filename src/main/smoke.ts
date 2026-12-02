@@ -920,7 +920,8 @@ const CHROME_CHECK = `
   if (document.querySelector("header")) return "the window still has a header";
   if (!document.querySelector("[data-askbar] button[aria-label=Files]")) return "the ask bar has no Files button";
   if (!document.querySelector("[data-askbar] [data-export]")) return "the ask bar has no Export, with a board selected";
-  if (!document.querySelector("[data-traffic-lights].drag")) return "nothing moves the window (no space by the traffic lights)";
+  if (!document.querySelector("[data-topbar].drag")) return "nothing moves the window (no top bar)";
+  if (!document.querySelector("[data-topbar] [role=toolbar][aria-label=Tools]") || !document.querySelector("[data-topbar] [role=toolbar][aria-label=Library]")) return "the tools and the library aren't in the top bar";
   if (document.querySelectorAll("[role=toolbar][aria-label=Tools] button[aria-label=Pages], [role=toolbar][aria-label=Tools] [data-canvas-zoom]").length !== 2) return "the pages and the zoom aren't in the toolbar";
   const project = document.querySelector("[data-project]");
   project.click();
@@ -931,22 +932,6 @@ const CHROME_CHECK = `
   if (!notes) return "the project menu has no All projects";
   if (!theme) return "the toolbar has no theme switch";
   if (!document.querySelector("[role=toolbar][aria-label=Tools] [data-home]")) return "the toolbar has no way back to all the projects";
-  // The toolbar moves by its grip, stays where it's put, and goes back on a double-click.
-  const rail = document.querySelector("[role=toolbar][aria-label=Tools]");
-  const grip = rail.querySelector("[data-rail-grip]");
-  const r0 = rail.getBoundingClientRect();
-  const at = (dx, dy) => ({ bubbles: true, pointerId: 7, clientX: r0.left + 10 + dx, clientY: r0.top + 5 + dy });
-  grip.dispatchEvent(new PointerEvent("pointerdown", at(0, 0)));
-  grip.dispatchEvent(new PointerEvent("pointermove", at(150, 0)));
-  grip.dispatchEvent(new PointerEvent("pointermove", at(300, 0)));
-  grip.dispatchEvent(new PointerEvent("pointerup", at(300, 0)));
-  await sleep(150);
-  const r1 = rail.getBoundingClientRect();
-  if (Math.abs(r1.left - r0.left - 300) > 2 || Math.abs(r1.top - r0.top) > 2) return "dragging the toolbar's grip moved it " + Math.round(r1.left - r0.left) + "×" + Math.round(r1.top - r0.top) + ", not 300 across";
-  if (!localStorage.getItem("eyeoh.toolbar")) return "where the toolbar was put wasn't kept";
-  grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  await sleep(150);
-  if (Math.abs(rail.getBoundingClientRect().left - r0.left) > 2 || localStorage.getItem("eyeoh.toolbar")) return "double-clicking the grip didn't put the toolbar back";
   return "ok";
 `
 

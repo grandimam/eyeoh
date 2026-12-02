@@ -101,7 +101,7 @@ export function FilesDrawer({ files, recordings, dir, onUse, onShowFolder, onClo
 
   return (
     <aside data-files aria-label="Files" className="flex min-h-0 flex-none flex-col border-r border-line bg-panel" style={{ width: FILES_WIDTH }}>
-      <div className={`drag flex flex-none items-center gap-1 border-b border-line pr-1.5 ${chromeInset ? "h-12 pl-[80px]" : "h-10 pl-3"}`}>
+      <div className={`drag flex flex-none items-center gap-1 border-b border-line pr-1.5 ${chromeInset ? "h-11 pl-[80px]" : "h-11 pl-3"}`}>
         <span className="text-[12px] font-medium">Files</span>
         <span className="text-[11px] text-fg3">⌘B</span>
         {onShowFolder && (

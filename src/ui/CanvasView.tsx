@@ -1,6 +1,6 @@
 import type { RecentProject } from "../shared/ipc"
-import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, GripHorizontal, Layers as LayersIcon, Moon, Sun } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode, type PointerEvent as ReactPointerEvent } from "react"
+import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode  } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
@@ -444,10 +444,15 @@ export function CanvasView({ chromeInset, onHome, projectsPage, library, onBoard
         )}
       </div>
       {/* Where the traffic lights are: it moves the window, and shows nothing. */}
-      {chromeInset && <div data-traffic-lights className="drag absolute top-0 left-0 z-20 h-12 w-[80px]" />}
-      {project && library && <LibraryRail {...library} />}
+      {chromeInset && !project && <div data-traffic-lights className="drag absolute top-0 left-0 z-20 h-12 w-[80px]" />}
+      {/* The top bar: docked, not floating. It holds the traffic lights (and
+          moves the window): the tools on the left, the library on the right. */}
       {project && (
-      <ToolRail top={chromeInset ? 52 : 6} onHome={onHome} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+      <div data-topbar className={`drag absolute inset-x-0 top-0 z-30 flex h-11 items-center gap-2 border-b border-line bg-panel pr-2 ${chromeInset ? "pl-[80px]" : "pl-2"}`}>
+      <ToolRail onHome={onHome} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+      <div className="min-w-4 flex-1" />
+      {library && <LibraryRail {...library} />}
+      </div>
       )}
     </section>
   )
@@ -471,7 +476,6 @@ const TOOL_TITLE: Record<string, string> = { Select: "Select (V): click a board,
 const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }
 
 interface ToolRailProps {
-  top: number // below the traffic lights, when they show
   onHome?: () => void // back to all the projects
   pages?: ReactNode // the page picker, first
   zoom?: { k: number; onIn: () => void; onOut: () => void; onFit: () => void } // the canvas's zoom
@@ -487,65 +491,10 @@ interface ToolRailProps {
   onTool: (tool: Tool) => void
 }
 
-// ToolRail: the canvas's one floating bar: its pages, the tools, Insert,
-// the zoom and the theme. Its grip moves it anywhere on the canvas (and it
-// stays there); a double-click on the grip puts it back.
-function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesign, onNewVersion, onInsert, kinds, video, tool, onTool }: ToolRailProps) {
-  const bar = useRef<HTMLDivElement | null>(null)
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(savedRailPos)
-  const drag = useRef<{ dx: number; dy: number } | null>(null)
-  const dragged = useRef<{ x: number; y: number } | null>(null)
-  const [flip, setFlip] = useState(false)
-  // Kept on the canvas when the window shrinks; menus open on the side
-  // there's room.
-  useEffect(() => {
-    const keep = () => {
-      const el = bar.current
-      const parent = el?.offsetParent as HTMLElement | null
-      if (!el || !parent) return
-      setFlip(el.offsetLeft + el.offsetWidth / 2 > parent.clientWidth / 2)
-      // The same place stays the same object: a new one each time would
-      // render again, and again.
-      setPos((p) => {
-        if (!p) return p
-        const c = clampRail(p, el, parent)
-        return c.x === p.x && c.y === p.y ? p : c
-      })
-    }
-    keep()
-    window.addEventListener("resize", keep)
-    return () => window.removeEventListener("resize", keep)
-  }, [pos])
-  const grab = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const el = bar.current
-    if (!el) return
-    e.stopPropagation()
-    const r = el.getBoundingClientRect()
-    drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top }
-    dragged.current = null
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // a pointer the page doesn't know (a script's)
-    }
-  }
-  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const el = bar.current
-    const parent = el?.offsetParent as HTMLElement | null
-    if (!drag.current || !el || !parent) return
-    const p = parent.getBoundingClientRect()
-    dragged.current = clampRail({ x: e.clientX - p.left - drag.current.dx, y: e.clientY - p.top - drag.current.dy }, el, parent)
-    setPos(dragged.current)
-  }
-  const drop = () => {
-    if (!drag.current) return
-    drag.current = null
-    try {
-      if (dragged.current) localStorage.setItem(RAIL_KEY, JSON.stringify(dragged.current))
-    } catch {
-      // not kept
-    }
-  }
+// ToolRail: the left of the canvas's top bar: all projects, its pages, the
+// design's layers, the tools, Insert, the zoom and the theme. Menus open
+// below it.
+function ToolRail({ onHome, pages, zoom, theme, onTheme, layers, onNewDesign, onNewVersion, onInsert, kinds, video, tool, onTool }: ToolRailProps) {
   const [menu, setMenu] = useState(false)
   const [insert, setInsert] = useState(false)
   useEffect(() => {
@@ -577,34 +526,16 @@ function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesig
     }
   }, [menu])
   return (
-    <div ref={bar} role="toolbar" aria-label="Tools" aria-orientation="vertical" data-flip={flip ? "" : undefined} className="group/rail absolute z-20 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px] shadow-[0_2px_10px_rgb(0_0_0/0.06)]" style={pos ? { left: pos.x, top: pos.y } : { left: 6, top }}>
-      <div
-        data-rail-grip
-        title="Drag to move the toolbar (double-click to put it back)"
-        onPointerDown={grab}
-        onPointerMove={move}
-        onPointerUp={drop}
-        onDoubleClick={() => {
-          setPos(null)
-          try {
-            localStorage.removeItem(RAIL_KEY)
-          } catch {
-            // nothing kept
-          }
-        }}
-        className="grid h-3 cursor-grab place-items-center text-fg3 hover:text-fg2 active:cursor-grabbing"
-      >
-        <GripHorizontal size={12} strokeWidth={1.75} aria-hidden="true" />
-      </div>
+    <div role="toolbar" aria-label="Tools" aria-orientation="horizontal" className="group/rail relative flex min-w-0 items-center gap-0.5">
       {onHome && (
-        <div className="mb-0.5 border-b border-line pb-0.5">
+        <div className="mr-0.5 border-r border-line pr-0.5">
           <button type="button" data-home aria-label="All projects" title="All projects" onClick={onHome} className="group/home relative grid size-8 place-items-center rounded-md hover:bg-raised">
             <Mark size={18} />
-            <span className="pointer-events-none absolute top-1/2 left-[calc(100%+10px)] z-30 -translate-y-1/2 rounded-md bg-fg px-2 py-1 text-[11px] whitespace-nowrap text-chrome opacity-0 group-hover/home:opacity-100">All projects</span>
+            <span className="pointer-events-none absolute top-[calc(100%+8px)] left-0 z-30 rounded-md bg-fg px-2 py-1 text-[11px] whitespace-nowrap text-chrome opacity-0 group-hover/home:opacity-100">All projects</span>
           </button>
         </div>
       )}
-      {pages && <div className="mb-0.5 border-b border-line pb-0.5">{pages}</div>}
+      {pages && <div className="mr-0.5 border-r border-line pr-0.5">{pages}</div>}
       {layers && (
         <button type="button" data-layers-button aria-label="Layers" aria-pressed={layers.open && !!layers.panel} disabled={!layers.panel} title={layers.panel ? "The design's layers" : "Select a design to see its layers"} onClick={layers.onToggle} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${layers.open && layers.panel ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
           <LayersIcon size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -618,7 +549,7 @@ function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesig
               <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
             {menu && (
-              <div role="menu" aria-label="New board" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[230px] flex-col group-data-[flip]/rail:right-[calc(100%+8px)] group-data-[flip]/rail:left-auto rounded-lg border border-line bg-panel p-1">
+              <div role="menu" aria-label="New board" className="absolute top-[calc(100%+8px)] left-0 z-30 flex w-[230px] flex-col rounded-lg border border-line bg-panel p-1">
                 {video && onNewVersion && (
                   <>
                     <div className="t-label truncate px-2.5 pt-2 pb-1" title="A copy of the video in another shape, as a new board beside it">“{video.name}” in another shape</div>
@@ -686,12 +617,12 @@ function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesig
           </button>
         ),
       )}
-      <div data-insert className="relative mt-0.5 border-t border-line pt-0.5">
+      <div data-insert className="relative ml-0.5 border-l border-line pl-0.5">
         <button type="button" aria-label="Insert" aria-expanded={insert} aria-haspopup="menu" disabled={!onInsert} title={onInsert ? "Insert a component: on a design, or over a video at the playhead" : "Select a design or a video to insert into"} onClick={() => setInsert((m) => !m)} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${insert ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
           <Blocks size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {insert && onInsert && (
-          <div role="menu" aria-label="Insert" className="absolute top-0 left-[calc(100%+8px)] z-10 flex w-[210px] flex-col group-data-[flip]/rail:right-[calc(100%+8px)] group-data-[flip]/rail:left-auto rounded-lg border border-line bg-panel p-1">
+          <div role="menu" aria-label="Insert" className="absolute top-[calc(100%+8px)] left-0 z-30 flex w-[210px] flex-col rounded-lg border border-line bg-panel p-1">
             <div className="t-label px-2.5 pt-2 pb-1">Insert</div>
             {kinds.map((c) => (
               <button key={c.kind} type="button" role="menuitem" data-insert-kind={c.kind} onClick={() => (onInsert(c.kind), setInsert(false))} className="flex h-7 items-center rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised">
@@ -702,19 +633,19 @@ function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesig
         )}
       </div>
       {zoom && (
-        <div className="mt-0.5 flex flex-col items-center border-t border-line pt-0.5 text-[10.5px] text-fg2">
-          <button type="button" aria-label="Zoom in" title="Zoom in (⌘+)" onClick={zoom.onIn} className="grid size-8 place-items-center rounded-md text-[14px] hover:bg-raised hover:text-fg">
-            +
-          </button>
-          <button type="button" data-canvas-zoom={zoom.k.toFixed(3)} title="Zoom to fit (⇧1)" onClick={zoom.onFit} className="t-tc h-6 w-8 rounded-md hover:bg-raised hover:text-fg">
-            {Math.round(zoom.k * 100)}%
-          </button>
+        <div className="ml-0.5 flex items-center border-l border-line pl-0.5 text-[10.5px] text-fg2">
           <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={zoom.onOut} className="grid size-8 place-items-center rounded-md text-[14px] hover:bg-raised hover:text-fg">
             −
           </button>
+          <button type="button" data-canvas-zoom={zoom.k.toFixed(3)} title="Zoom to fit (⇧1)" onClick={zoom.onFit} className="t-tc h-7 min-w-10 rounded-md px-1 hover:bg-raised hover:text-fg">
+            {Math.round(zoom.k * 100)}%
+          </button>
+          <button type="button" aria-label="Zoom in" title="Zoom in (⌘+)" onClick={zoom.onIn} className="grid size-8 place-items-center rounded-md text-[14px] hover:bg-raised hover:text-fg">
+            +
+          </button>
         </div>
       )}
-      <div className="mt-0.5 border-t border-line pt-0.5">
+      <div className="ml-0.5 border-l border-line pl-0.5">
         <button type="button" data-theme-toggle aria-label={theme === "paper" ? "Dark theme" : "Light theme"} title={theme === "paper" ? "Dark theme" : "Light theme"} onClick={() => onTheme(theme === "paper" ? "io" : "paper")} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
           {theme === "paper" ? <Moon size={15} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={15} strokeWidth={1.75} aria-hidden="true" />}
         </button>
@@ -723,19 +654,6 @@ function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesig
   )
 }
 
-// Where the toolbar was moved to, kept between sessions.
-const RAIL_KEY = "eyeoh.toolbar"
-function savedRailPos(): { x: number; y: number } | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(RAIL_KEY) ?? "null") as { x?: unknown; y?: unknown } | null
-    return v && typeof v.x === "number" && typeof v.y === "number" ? { x: v.x, y: v.y } : null
-  } catch {
-    return null
-  }
-}
-function clampRail(p: { x: number; y: number }, el: HTMLElement, parent: HTMLElement): { x: number; y: number } {
-  return { x: Math.round(Math.min(Math.max(p.x, 0), Math.max(0, parent.clientWidth - el.offsetWidth))), y: Math.round(Math.min(Math.max(p.y, 0), Math.max(0, parent.clientHeight - el.offsetHeight))) }
-}
 
 
 // Empty: a page with nothing on it yet: the same workspace, a clean area to

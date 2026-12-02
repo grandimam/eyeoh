@@ -28,15 +28,13 @@ them up. See [brief.md](brief.md) for who it's for and why.
 
 ## The window: no header
 
-There's no header, and the canvas has one floating toolbar, at the left
-under the traffic lights (the space around them moves the window): all
-projects (back to the projects page), its pages, the selected design's layers (a list that opens beside it), the
-tools, Insert, the zoom and the theme. Its grip moves it anywhere on the
-canvas, where it stays; a double-click on the grip puts it back, and its
-menus open on whichever side has room. The ask bar carries the rest: the
-project (its menu opens another, makes a new one, opens the notes), Files,
-and Export for the selected board. While the agent works, a flame of light runs back and forth
-along the chat's top edge (a gentle pulse with reduced motion).
+The canvas has one bar, docked along its top (it holds the traffic lights
+and moves the window); only the ask bar floats. On its left: all projects
+(the logo), the pages, the selected design's layers, the tools, Insert, the
+zoom and the theme; on its right, the library: looks, effects,
+transitions, tools and services, the library folder. Menus and panels open
+below it. The ask bar carries the rest: the project (its menu opens another
+or makes a new one), Files, and Export for the selected board.
 
 An open project with nothing on any page shows its home on the canvas: the
 project's name and folder, its recordings and pictures as cards (a click

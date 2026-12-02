@@ -20,7 +20,7 @@ const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: str
 ]
 
 // LibraryRail: the library (looks, effects, transitions) on the right of the
-// canvas, as CapCut keeps its effects; the tools stay on the left. Each is a
+// top bar, as CapCut keeps its effects; the tools are on the left. Each is a
 // file, added like a skill: in the library folder, or by asking io. A
 // card previews it on the selected video's picture; a click puts it on.
 export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, tools }: Props) {
@@ -55,27 +55,27 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
   const kind = KINDS.find((k) => k.kind === open)
   const items = effects.filter((e) => e.kind === open)
   return (
-    <div ref={root} role="toolbar" aria-label="Library" aria-orientation="vertical" className="absolute top-[52px] right-1.5 z-20 flex flex-col gap-0.5 rounded-lg border border-line bg-panel p-[3px] shadow-[0_2px_10px_rgb(0_0_0/0.06)]">
+    <div ref={root} role="toolbar" aria-label="Library" aria-orientation="horizontal" className="relative flex items-center gap-0.5">
       {KINDS.map((k) => (
         <button key={k.kind} type="button" data-library-kind={k.kind} aria-label={k.label} aria-pressed={open === k.kind} title={`${k.label}: ${effects.filter((e) => e.kind === k.kind).length}`} onClick={() => setOpen((o) => (o === k.kind ? null : k.kind))} className={`grid size-8 place-items-center rounded-md ${open === k.kind ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
           <k.icon size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ))}
       {tools && (
-        <div className="mt-0.5 border-t border-line pt-0.5">
+        <div className="ml-0.5 border-l border-line pl-0.5">
           <button type="button" data-tools-button aria-label="Tools and services" aria-pressed={open === "tools"} title="What io can do: its tools and the services you've connected" onClick={() => setOpen((o) => (o === "tools" ? null : "tools"))} className={`grid size-8 place-items-center rounded-md ${open === "tools" ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
             <Plug size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       )}
-      <div className="mt-0.5 border-t border-line pt-0.5">
+      <div className="ml-0.5 border-l border-line pl-0.5">
         <button type="button" aria-label="Your library folder" title="Your library: a file for each look, effect and transition, for every project" onClick={onShowLibrary} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
           <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
       {open === "tools" && tools && (
-        <div role="dialog" aria-label="Tools and services" data-tools-panel className="absolute top-0 right-[calc(100%+8px)] flex max-h-[min(620px,calc(100vh-220px))] w-[320px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
+        <div role="dialog" aria-label="Tools and services" data-tools-panel className="absolute top-[calc(100%+8px)] right-0 z-30 flex max-h-[min(620px,calc(100vh-220px))] w-[320px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
           <div className="flex h-10 flex-none items-center gap-2 border-b border-line pr-1.5 pl-3">
             <span className="text-[12px] font-medium text-fg">What io can do</span>
             <button type="button" aria-label="Close" onClick={() => setOpen(null)} className="ml-auto grid size-6 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
@@ -126,7 +126,7 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
       )}
 
       {kind && (
-        <div role="dialog" aria-label={kind.label} data-library-panel={kind.kind} className="absolute top-0 right-[calc(100%+8px)] flex max-h-[min(620px,calc(100vh-220px))] w-[304px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
+        <div role="dialog" aria-label={kind.label} data-library-panel={kind.kind} className="absolute top-[calc(100%+8px)] right-0 z-30 flex max-h-[min(620px,calc(100vh-220px))] w-[304px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
           <div className="flex h-10 flex-none items-center gap-2 border-b border-line pr-1.5 pl-3">
             <span className="text-[12px] font-medium text-fg">{kind.label}</span>
             <span className="text-[11px] text-fg3">{items.length}</span>

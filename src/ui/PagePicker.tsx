@@ -1,4 +1,4 @@
-import { Check, Files, Pencil, Plus, Trash2 } from "lucide-react"
+import { Check, ChevronDown, Files, Pencil, Plus, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { Page } from "../shared/project"
 
@@ -13,7 +13,7 @@ interface Props {
   onMove: (boardId: string, pageId: string) => void
 }
 
-// PagePicker: the project's pages, the first button of the canvas's toolbar.
+// PagePicker: the project's pages, in the top bar.
 // Its menu switches pages, makes, renames and removes them, and moves the
 // selected board to another.
 export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onRemove, onMove }: Props) {
@@ -42,15 +42,15 @@ export function PagePicker({ pages, page, selected, onPage, onNew, onRename, onR
   const row = "group flex h-7 items-center gap-2 rounded-md px-2 text-left text-[12px]"
   return (
     <div ref={root} data-pages className="relative">
-      <button type="button" aria-label="Pages" aria-haspopup="menu" aria-expanded={open} title={`Page: ${current.name}`} onClick={() => setOpen((o) => !o)} className={`relative grid size-8 place-items-center rounded-md ${open ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
-        <Files size={16} strokeWidth={1.75} aria-hidden="true" />
-        {pages.length > 1 && <span className="t-tc absolute right-0.5 bottom-0.5 text-[8.5px] leading-none text-fg3">{pages.findIndex((p) => p.id === current.id) + 1}</span>}
-        <span data-current-page className="sr-only">
+      <button type="button" aria-label="Pages" aria-haspopup="menu" aria-expanded={open} title="The project's pages" onClick={() => setOpen((o) => !o)} className={`flex h-8 max-w-[180px] items-center gap-1.5 rounded-md px-2 text-[12px] ${open ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+        <Files size={14} strokeWidth={1.75} aria-hidden="true" className="flex-none" />
+        <span data-current-page className="truncate">
           {current.name}
         </span>
+        <ChevronDown size={12} strokeWidth={2} aria-hidden="true" className="flex-none text-fg3" />
       </button>
       {open && (
-        <div role="menu" aria-label="Pages" className="absolute top-0 left-[calc(100%+8px)] z-20 group-data-[flip]/rail:right-[calc(100%+8px)] group-data-[flip]/rail:left-auto flex w-[240px] flex-col rounded-lg border border-line bg-panel p-1">
+        <div role="menu" aria-label="Pages" className="absolute top-[calc(100%+8px)] left-0 z-30 flex w-[240px] flex-col rounded-lg border border-line bg-panel p-1">
           <div className="t-label px-2 pt-1.5 pb-1">Pages</div>
           {pages.map((p) =>
             renaming === p.id ? (

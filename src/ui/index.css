@@ -130,7 +130,12 @@ pre {
 .drag {
   -webkit-app-region: drag;
 }
-.no-drag {
+.no-drag,
+.drag button,
+.drag input,
+.drag [role="menu"],
+.drag [role="dialog"],
+.drag [role="tree"] {
   -webkit-app-region: no-drag;
 }
 
