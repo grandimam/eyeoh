@@ -45,10 +45,10 @@ interface SurfaceProps {
   design: DesignBoard
   scale: number
   active: boolean // its board is selected: it can be edited
-  // Not active, a press on an element picks it (and its board), and the
-  // press carries on as a drag of that element: elements move freely,
-  // without going inside first. A press on the background picks the board.
-  onPick?: (path: string | null) => void
+  // Not active, it tells the canvas what a press is on (see below), so an
+  // element moves freely without going inside first, and the board moves
+  // as a whole from its background.
+  onPicker?: (pick: ((clientX: number, clientY: number) => string | null) | null) => void
   tool: DesignTool
   selected: string | null // the selected element's path
   onSelect: (path: string | null) => void
@@ -78,13 +78,21 @@ function pressedOn(t: EventTarget | null, d: Document): HTMLElement | null {
   return part && comp.contains(part) ? part : comp
 }
 
+// isBackdrop: something that covers (nearly) the whole design, such as a
+// thumbnail component or a background: it isn't moved on its own.
+function isBackdrop(el: HTMLElement, width: number, height: number): boolean {
+  if (el.closest("[data-part]") === el) return false
+  const r = el.getBoundingClientRect()
+  return r.width >= width * 0.95 && r.height >= height * 0.95
+}
+
 // componentAt is the component an element is, or is a part of.
 function componentAt(e: Element | null): HTMLElement | null {
   if (!e) return null
   return (e.tagName === "EYEOH-COMPONENT" ? e : e.closest("eyeoh-component")) as HTMLElement | null
 }
 
-export function DesignSurface({ design, scale, active, onPick, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel, brand = DEFAULT_BRAND }: SurfaceProps) {
+export function DesignSurface({ design, scale, active, onPicker, tool, selected, onSelect, onChange, onEditor, onToolDone, onDropImage, onWheel, brand = DEFAULT_BRAND }: SurfaceProps) {
   // A press that picked an element while not active, to carry on as a drag.
   const pending = useRef<{ path: string; x: number; y: number } | null>(null)
   const frame = useRef<HTMLIFrameElement | null>(null)
@@ -94,8 +102,8 @@ export function DesignSurface({ design, scale, active, onPick, tool, selected, o
   const [guides, setGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] })
   // The design as the document has it now, as last written or saved by us.
   const shown = useRef({ html: design.html, css: design.css, width: design.width, height: design.height })
-  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, onPick, selected, active, tool, scale, width: design.width, height: design.height, brand })
-  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, onPick, selected, active, tool, scale, width: design.width, height: design.height, brand }
+  const live = useRef({ onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height, brand })
+  live.current = { onSelect, onChange, onDropImage, onToolDone, onWheel, selected, active, tool, scale, width: design.width, height: design.height, brand }
 
   // The document is written once per board; changes are patched in below.
   const doc = useMemo(() => layerDocument(design.html, design.css, design.width, design.height, false, CANVAS_FONTS), [design.id])
@@ -305,37 +313,29 @@ export function DesignSurface({ design, scale, active, onPick, tool, selected, o
     return () => onEditor(null)
   }, [ready, active])
 
-  // Not active: a press picks what's under it (a component as a whole), and
-  // the wheel still moves the canvas.
-  const pickable = !!onPick
+  // Not active, the canvas asks what a press is on: an element that moves
+  // on its own (picked, and the press carries on as its drag), or null: the
+  // page, or a backdrop (something covering the whole design, such as a
+  // thumbnail's picture), and the press moves the board as a whole.
   useEffect(() => {
-    const d = frame.current?.contentDocument
-    if (!ready || !d || active || !pickable) return
-    const onDown = (e: PointerEvent) => {
-      if (e.button !== 0) return
-      const el = pressedOn(e.target, d)
-      const path = el ? pathOf(el, d.body) : null
-      if (path) {
-        pending.current = { path, x: e.clientX, y: e.clientY }
-        e.preventDefault()
-      }
-      live.current.onPick?.(path)
-    }
-    const onWheelIn = (e: WheelEvent) => {
+    if (!onPicker) return
+    onPicker((clientX, clientY) => {
       const f = frame.current
-      if (!f || !live.current.onWheel) return
-      e.preventDefault()
+      const d = f?.contentDocument
+      if (!f || !d || live.current.active) return null
       const r = f.getBoundingClientRect()
-      const k = live.current.scale
-      live.current.onWheel({ deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, metaKey: e.metaKey, clientX: r.left + e.clientX * k, clientY: r.top + e.clientY * k })
-    }
-    d.addEventListener("pointerdown", onDown)
-    d.addEventListener("wheel", onWheelIn, { passive: false })
-    return () => {
-      d.removeEventListener("pointerdown", onDown)
-      d.removeEventListener("wheel", onWheelIn)
-    }
-  }, [ready, active, pickable])
+      const k = live.current.scale || 1
+      const x = (clientX - r.left) / k
+      const y = (clientY - r.top) / k
+      const el = pressedOn(d.elementFromPoint(x, y), d)
+      if (!el || isBackdrop(el, live.current.width, live.current.height)) return null
+      const path = pathOf(el, d.body)
+      if (!path) return null
+      pending.current = { path, x, y }
+      return path
+    })
+    return () => onPicker(null)
+  }, [onPicker])
 
   // Pointer, keyboard and drop handling inside the design.
   useEffect(() => {
@@ -399,6 +399,9 @@ export function DesignSurface({ design, scale, active, onPick, tool, selected, o
       }
       if (!el) return select(null)
       select(el)
+      // A backdrop (it covers the whole design) is picked for its fields,
+      // never dragged off the board.
+      if (isBackdrop(el, live.current.width, live.current.height)) return
       // What a move can snap to: the other elements, outside this one.
       const others = Array.from(d.body.querySelectorAll("*"))
         .filter((o) => o !== el && !o.contains(el) && !el.contains(o))
@@ -600,7 +603,7 @@ export function DesignSurface({ design, scale, active, onPick, tool, selected, o
         srcDoc={doc}
         onLoad={() => setReady(true)}
         tabIndex={active ? 0 : -1}
-        className={`absolute top-0 left-0 origin-top-left border-0 ${active || pickable ? "" : "pointer-events-none"}`}
+        className={`absolute top-0 left-0 origin-top-left border-0 ${active ? "" : "pointer-events-none"}`}
         style={{ width: design.width, height: design.height, transform: `scale(${scale})`, colorScheme: "normal" }}
       />
       {box.hover && <div data-outline="hover" className="pointer-events-none absolute outline-1 outline-sulfur/60 outline-dashed" style={at(box.hover)} />}

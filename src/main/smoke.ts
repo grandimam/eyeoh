@@ -848,7 +848,10 @@ const FREE_MOVE_CHECK = `
   const r = el.getBoundingClientRect();
   const otherBefore = other ? other.getBoundingClientRect().left : 0;
   const at = (dx) => ({ bubbles: true, pointerId: 3, button: 0, buttons: 1, altKey: true, clientX: r.left + 5 + dx, clientY: r.top + 5 }); // alt: no snapping
-  el.dispatchEvent(new PointerEvent("pointerdown", at(0)));
+  // The press lands on the canvas, at the text's place on screen; the
+  // design says it's a free element, and the press carries on as its drag.
+  const fr = frame.getBoundingClientRect(), k = fr.width / frame.offsetWidth;
+  card.querySelector("[role=button]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 3, button: 0, buttons: 1, clientX: fr.left + (r.left + 5) * k, clientY: fr.top + (r.top + 5) * k }));
   await until(() => card.hasAttribute("data-inside"), 2000, "a press on the design's text didn't pick it");
   await sleep(120);
   const live = frame.contentDocument;

@@ -111,7 +111,7 @@ export const COMPONENTS: ComponentKind[] = [
       const dark = Math.min(0.95, Math.max(0, num(p.darken, 60) / 100))
       const size = Math.round(height * 0.17)
       return [
-        url(p.image) ? `<img src="${url(p.image)}" alt="" data-part="picture" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : `<div style="position:absolute;inset:0;background:${b.colors.background}"></div>`,
+        url(p.image) ? `<img src="${url(p.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : `<div style="position:absolute;inset:0;background:${b.colors.background}"></div>`,
         `<div style="pointer-events:none;position:absolute;inset:0;background:linear-gradient(to ${side === "left" ? "right" : "left"},rgba(0,0,0,${dark}) 0%,rgba(0,0,0,${dark * 0.6}) 45%,rgba(0,0,0,0) 75%)"></div>`,
         `<div style="pointer-events:none;position:absolute;top:0;bottom:0;${side}:${Math.round(width * 0.05)}px;width:${Math.round(width * 0.5)}px;display:flex;flex-direction:column;justify-content:center;gap:${Math.round(height * 0.02)}px;text-align:${side}">`,
         p.kicker ? `<div data-part="kicker" style="pointer-events:auto;font:700 ${Math.round(size * 0.32)}px ${font(b.body)};color:${color(p.accent, b.colors.accent)};text-transform:uppercase;letter-spacing:.06em">${esc(p.kicker)}</div>` : "",
@@ -359,16 +359,21 @@ export function updateComponent(html: string, id: string, props: Props, brand: B
   return html.replace(found.markup, () => markup)
 }
 
-// upgradeComponents redraws, with their own fields, components saved before
-// their parts could move on their own (markup without data-part, a kind
-// that has parts now), so their headline and picture can be picked and
-// moved. Where each sits stays. It returns the html as it was if none needed it.
+// upgradeComponents redraws, with their own fields, components whose parts
+// aren't the ones their kind draws now (saved before parts could move on
+// their own, or with a part since dropped, such as a thumbnail's picture),
+// so their headline can be picked and moved and nothing stays out of place. Where each sits stays. It returns the html as it was if none needed it.
 export function upgradeComponents(html: string, brand: Brand, frame: { width: number; height: number }): string {
   let out = html
+  const partsIn = (h: string) => new Set([...h.matchAll(/data-part="([a-z-]+)"/g)].map((m) => m[1]!))
   for (const c of findComponents(html)) {
-    if (c.markup.includes("data-part=")) continue
     const k = componentKind(c.kind)
-    if (!k || !k.render(cleanProps(k, c.props, brand), brand, frame).includes("data-part=")) continue
+    if (!k) continue
+    const want = partsIn(k.render(cleanProps(k, c.props, brand), brand, frame))
+    const have = partsIn(c.markup)
+    // Up to date: the parts it has are the parts it's drawn with now.
+    if (have.size === want.size && [...have].every((p) => want.has(p))) continue
+    if (want.size === 0 && have.size === 0) continue
     try {
       out = updateComponent(out, c.id, c.props, brand, frame)
     } catch {

@@ -279,6 +279,8 @@ export function CanvasView({ chromeInset, library, onBoard, layers, theme, onThe
   // click there lets go of the selection; on a board it moves the board once
   // dragged, and a click selects it.
   const swallowClick = useRef(false)
+  // Each design's picker: what a press at a point is on (see DesignSurface).
+  const pickers = useRef(new Map<string, (clientX: number, clientY: number) => string | null>())
   const press = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return
     const v = live.current.view
@@ -287,6 +289,18 @@ export function CanvasView({ chromeInset, library, onBoard, layers, theme, onThe
     const empty = target === e.currentTarget || target.dataset.world !== undefined
     const itemEl = target.closest<HTMLElement>("[data-item]")
     const it = itemEl ? live.current.items.find((i) => i.id === itemEl.dataset.item) : undefined
+    // On a design (not by its name, not already inside it): an element that
+    // moves on its own is picked, and the press drags it; on its background
+    // (or a backdrop, like a thumbnail's picture) the board moves whole.
+    if (it?.kind === "design" && e.button === 0 && tool === "select" && !target.closest("[data-label]") && !(inside && it.id === live.current.selected)) {
+      const path = pickers.current.get(it.id)?.(e.clientX, e.clientY)
+      if (path) {
+        e.preventDefault()
+        onEnter(it.id)
+        onDesignElement(path)
+        return
+      }
+    }
     const pan = e.button === 1 || tool === "hand" || empty
     if (!pan && (!it || !it.boardId || tool !== "select")) return
     const x0 = e.clientX
@@ -426,6 +440,10 @@ export function CanvasView({ chromeInset, library, onBoard, layers, theme, onThe
                     onSelect={() => onSelect(d.id)}
                     onEnter={() => onEnter(d.id)}
                     onBoard={() => onBoard(d.id)}
+                    onPicker={(pick) => {
+                      if (pick) pickers.current.set(d.id, pick)
+                      else pickers.current.delete(d.id)
+                    }}
                     onElement={onDesignElement}
                     onChange={(change, label) => onDesignChange(d.id, change, label)}
                     onEditor={onDesignEditor}
@@ -1173,6 +1191,7 @@ interface DesignBoardProps {
   onSelect: () => void
   onEnter: () => void
   onBoard: () => void // the board as a whole
+  onPicker: (pick: ((clientX: number, clientY: number) => string | null) | null) => void
   onElement: (path: string | null) => void
   onChange: (change: { html?: string; css?: string }, label: string) => void
   onEditor: (editor: DesignEditor | null) => void
@@ -1187,7 +1206,7 @@ interface DesignBoardProps {
 // A press on one of its elements picks that element and drags it, free of
 // the rest (the board moves by its name); inside it, its layers are edited
 // by hand. The Text and Shape tools go straight inside.
-function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onBoard, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep }: DesignBoardProps) {
+function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onBoard, onPicker, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep }: DesignBoardProps) {
   const direct = tool === "text" || tool === "shape"
   return (
     <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
@@ -1229,17 +1248,7 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
             design={design}
             scale={box.width / design.width}
             active={inside}
-            onPick={
-              tool === "select" && !inside
-                ? (path) => {
-                    onSelect()
-                    if (path) {
-                      onEnter()
-                      onElement(path)
-                    }
-                  }
-                : undefined
-            }
+            onPicker={onPicker}
             tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} brand={brand} />
         </div>
       </div>
