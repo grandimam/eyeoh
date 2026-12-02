@@ -5,7 +5,8 @@
 // it's applied, so a bad action can't leave a broken project.
 // See docs/design.md, "The project file".
 import { z } from "zod"
-import { TARGET_IDS, type TargetId } from "./targets"
+import { CAPTION_LIFT } from "./captions"
+import { TARGET_IDS, targetFor, type TargetId } from "./targets"
 
 // PROJECT_FORMAT says which version of this schema a file uses. Bump it when
 // old files can't be read as they are, and migrate them on open.
@@ -61,6 +62,7 @@ export type Output = z.infer<typeof Output>
 export const Captions = z.object({
   enabled: z.boolean(),
   style: z.string().min(1),
+  lift: z.number().min(0).max(0.6).optional(), // the captions' bottom above the frame's, a fraction of the height (0.07 unless said)
 })
 
 // Music: a track from the project folder under the voice, looped to the
@@ -360,7 +362,8 @@ export type Aspect = keyof typeof ASPECTS
 // they're laid out for the old shape.
 export function versionOf(b: VideoBoard, id: string, name: string, aspect: Aspect): VideoBoard {
   const size = ASPECTS[aspect]
-  return { ...b, id, name, output: { ...b.output, width: size.width, height: size.height }, layers: [], zooms: b.zooms.map((z) => ({ ...z })), framing: { mode: "fill", x: 0.5, y: 0.5 } }
+  const { target: _, ...rest } = b
+  return captionsClear({ ...rest, id, name, output: { ...b.output, width: size.width, height: size.height }, layers: [], zooms: b.zooms.map((z) => ({ ...z })), framing: { mode: "fill", x: 0.5, y: 0.5 }, captions: { enabled: b.captions.enabled, style: b.captions.style } })
 }
 
 // boardDurationMs is how long a board plays: its clips, back to back.
@@ -393,4 +396,15 @@ export function designBoardFor(id: string, name: string, width: number, height: 
       `p { margin: ${Math.round(unit * 0.3)}px 0 0; font-size: ${Math.round(unit * 0.45)}px; color: #f2b33d; }`,
     ].join("\n"),
   }
+}
+
+// captionsClear lifts a board's captions above the part of the frame its
+// target covers (a vertical feed's buttons and caption), written into the
+// board; captions already higher stay where they are.
+export function captionsClear(b: VideoBoard): VideoBoard {
+  const t = targetFor(b)
+  if (!t) return b
+  const needs = Math.round((t.safeArea.bottom + 0.03) * 100) / 100
+  const now = b.captions.lift ?? CAPTION_LIFT
+  return t.safeArea.bottom > CAPTION_LIFT && now < needs ? { ...b, captions: { ...b.captions, lift: needs } } : b
 }

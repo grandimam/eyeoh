@@ -4,7 +4,7 @@
 // so a title stays over the words it was over. Pure: the window and the
 // agent use the same ones (see tools.ts).
 import { clipStarts, MIN_CLIP_MS } from "./edit"
-import { ASPECTS, versionOf, type Aspect, type Clip, type VideoBoard } from "./project"
+import { ASPECTS, versionOf, type Aspect, type Clip, type VideoBoard, captionsClear } from "./project"
 
 // A timed thing, as these edits see it: where it starts and how long it is.
 interface Span {
@@ -167,7 +167,7 @@ export function insertAt(board: VideoBoard, atMs: number, clips: Clip[], timed?:
 export function shortOf(board: VideoBoard, id: string, name: string, aspect: Aspect, range?: { fromMs: number; toMs: number }): VideoBoard {
   const shaped = sameShape(board, aspect) ? { ...board, id, name } : versionOf(board, id, name, aspect)
   const cut = range ? keepSpan(shaped, range.fromMs, range.toMs) : shaped
-  return { ...cut, captions: { ...cut.captions, enabled: true } }
+  return captionsClear({ ...cut, captions: { ...cut.captions, enabled: true } })
 }
 
 // sameShape: the board is already that shape.

@@ -10,6 +10,7 @@ export interface CaptionJob {
   width: number // of the output
   height: number
   strip: number // the height of the strip at the bottom to draw
+  lift?: number // where the captions sit (captions.lift)
   lines: CaptionLine[]
   states: Array<{ line: number; lit: number } | null> // null: nothing showing
 }
@@ -32,7 +33,7 @@ window.renderCaptions = async (job) => {
     if (s) {
       ctx.save()
       ctx.translate(0, job.strip - job.height)
-      drawCaption(ctx, job.lines[s.line]!, s.lit, job.width, job.height)
+      drawCaption(ctx, job.lines[s.line]!, s.lit, job.width, job.height, job.lift)
       ctx.restore()
     }
     return canvas.toDataURL("image/png")

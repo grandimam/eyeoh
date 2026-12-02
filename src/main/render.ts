@@ -7,9 +7,8 @@ import { BrowserWindow, nativeImage, screen } from "electron"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { captionStates, type CaptionLine } from "../shared/captions"
+import { CAPTION_LIFT, captionStrip, captionStates, type CaptionLine } from "../shared/captions"
 
-const STRIP = 0.3 // of the height: as src/ui/caption-draw.ts
 const BATCH = 60 // states drawn per round trip to the window
 
 export interface CaptionTrack {
@@ -19,8 +18,8 @@ export interface CaptionTrack {
 
 // renderCaptionTrack draws a board's caption lines into dir, which it fills
 // with PNGs and list.ffconcat. totalMs is the board's length.
-export async function renderCaptionTrack(pageURL: string, lines: CaptionLine[], width: number, height: number, totalMs: number, dir: string): Promise<CaptionTrack> {
-  const strip = Math.min(height, Math.round((height * STRIP) / 2) * 2)
+export async function renderCaptionTrack(pageURL: string, lines: CaptionLine[], width: number, height: number, totalMs: number, dir: string, lift: number = CAPTION_LIFT): Promise<CaptionTrack> {
+  const strip = Math.min(height, Math.round((height * captionStrip(lift)) / 2) * 2)
   // What shows when: each state of each line, and nothing in between.
   const shown = captionStates(lines)
   const segments: Array<{ state: number | null; ms: number }> = []
@@ -40,7 +39,7 @@ export async function renderCaptionTrack(pageURL: string, lines: CaptionLine[], 
     await win.loadURL(pageURL)
     const files: string[] = []
     const draw = async (states: Array<{ line: number; lit: number } | null>) => {
-      const urls = (await win.webContents.executeJavaScript(`window.renderCaptions(${JSON.stringify({ width, height, strip, lines, states })})`)) as string[]
+      const urls = (await win.webContents.executeJavaScript(`window.renderCaptions(${JSON.stringify({ width, height, strip, lift, lines, states })})`)) as string[]
       for (const url of urls) {
         const file = path.join(dir, `c${String(files.length).padStart(5, "0")}.png`)
         fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"))

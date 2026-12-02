@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { designBoardFor, videoBoardFor, type Source } from "./project"
+import { captionsClear, designBoardFor, versionOf, videoBoardFor, type Source } from "./project"
+import { shortOf } from "./timeline"
 import { describeTarget, fits, targetFor, TARGETS } from "./targets"
 
 const source: Source = { id: "s", file: "/tmp/a.mov", durationMs: 60_000, width: 1920, height: 1080, fps: 30, hasAudio: true }
@@ -33,5 +34,15 @@ describe("targets", () => {
       expect(t.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/)
       expect(t.sources.length).toBeGreaterThan(0)
     }
+  })
+  it("lifts a vertical version's captions above what its platform covers, written into the board", () => {
+    const wide = { ...videoBoardFor("b1", "cut", source), captions: { enabled: true, style: "current-word" } }
+    expect(versionOf(wide, "b2", "v", "16:9").captions.lift).toBeUndefined()
+    const tall = versionOf(wide, "b2", "v", "9:16")
+    expect(tall.captions.lift).toBe(0.25) // the bottom 22% Shorts covers, and a little more
+    expect(shortOf(wide, "b3", "s", "9:16", { fromMs: 0, toMs: 5000 }).captions).toMatchObject({ enabled: true, lift: 0.25 })
+    // Made for TikTok, which covers more: higher; already higher: kept.
+    expect(captionsClear({ ...tall, target: "tiktok" }).captions.lift).toBe(0.28)
+    expect(captionsClear({ ...tall, captions: { ...tall.captions, lift: 0.4 } }).captions.lift).toBe(0.4)
   })
 })

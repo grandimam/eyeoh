@@ -6,6 +6,17 @@
 import type { Word } from "./media-index"
 import type { Clip } from "./project"
 
+// Where captions sit: their bottom this far above the frame's (a fraction
+// of the height), unless a board lifts them (captions.lift), say above the
+// part of a vertical feed its buttons cover (targets.ts).
+export const CAPTION_LIFT = 0.07
+
+// captionStrip is how much of the bottom of the frame captions can reach,
+// as a fraction of the height, at a lift: export draws only that strip.
+export function captionStrip(lift: number = CAPTION_LIFT): number {
+  return Math.min(1, Math.max(0.3, lift + 0.23))
+}
+
 export const LINE_MAX_CHARS = 32
 export const LINE_MAX_MS = 3200
 const PAUSE_MS = 700 // a pause this long starts a new line

@@ -18,7 +18,7 @@ import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/library"
 import { BOARD_TOOLS, boardTool, RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, type ToolEnv } from "../shared/tools"
 import { shortOf } from "../shared/timeline"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
+import { ASPECTS, boardDurationMs, captionsClear, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import { describeLanes, faceFocus, facesSummary, lanesOf, type Lane } from "../shared/lanes"
 import { describeTarget, TARGET_IDS, targetFor, type TargetId } from "../shared/targets"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
@@ -528,7 +528,7 @@ const inputs = {
   restore_words: z.object({ board: boardArg, recording: recordingArg, spans: z.array(span).min(1) }),
   keep_only: z.object({ board: boardArg, recording: recordingArg, ranges: z.array(range).min(1) }),
   arrange: z.object({ board: boardArg, clips: z.array(z.object({ recording: z.string().min(1), from_ms: z.number().int().nonnegative(), to_ms: z.number().int().nonnegative() })).min(1).max(500) }),
-  set_captions: z.object({ board: boardArg, on: z.boolean() }),
+  set_captions: z.object({ board: boardArg, on: z.boolean(), lift: z.number().min(0).max(0.6).optional() }),
   set_target: z.object({ board: boardArg, target: z.enum(["none", ...TARGET_IDS]) }),
   set_audio: z.object({ board: boardArg, denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional(), volume: z.number().min(0).max(400).optional(), music: z.object({ file: z.string().min(1), volume: z.number().min(0).max(200).optional(), duck: z.boolean().optional() }).nullable().optional() }),
   set_fades: z.object({ board: boardArg, in_ms: z.number().int().min(0).max(10_000).optional(), out_ms: z.number().int().min(0).max(10_000).optional() }),
@@ -577,7 +577,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   restore_words: { name: "restore_words", description: "Video: bring back spans of words that were cut.", input_schema: obj({ board: boardProp, recording: recordingProp, spans: spansSchema }, ["spans"]) },
   restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
   keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
-  set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit.", input_schema: obj({ board: boardProp, on: { type: "boolean" } }, ["on"]) },
+  set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit. lift says where they sit: their bottom above the frame's, as a fraction of its height (0.07 unless said; a vertical version lifts them above what its platform covers on its own).", input_schema: obj({ board: boardProp, on: { type: "boolean" }, lift: { type: "number" } }, ["on"]) },
   set_target: { name: "set_target", description: `Say where a board is going, so it's made and checked for that platform's rules (its shape, how long it may be, how loud, the part of the frame the platform covers): ${TARGET_IDS.join(", ")}, or none to go back to what its shape says. A wide video is for YouTube and a vertical one for Shorts unless you say; set it when it's for Reels or TikTok.`, input_schema: obj({ board: boardProp, target: { type: "string", enum: [...TARGET_IDS, "none"] } }, ["target"]) },
   set_audio: {
     name: "set_audio",
@@ -829,11 +829,14 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       if (a.target === "none") delete next.target
       else next.target = a.target as TargetId
       const t = targetFor(next)
-      return put(next, t ? `set ${b.name} for ${t.name}` : `took ${b.name}'s target off`)
+      // A video's captions move above what its new target covers (unless it says where they sit).
+      return put(next.kind === "video" ? captionsClear(next) : next, t ? `set ${b.name} for ${t.name}` : `took ${b.name}'s target off`)
     }
     case "set_captions": {
       const a = parse(inputs.set_captions, raw)
-      return put(edit(needVideo(a.board), { kind: "captions", enabled: a.on }, null), a.on ? "turned captions on" : "turned captions off")
+      const b = edit(needVideo(a.board), { kind: "captions", enabled: a.on }, null)
+      const lifted = a.lift !== undefined ? { ...b, captions: { ...b.captions, lift: a.lift } } : b
+      return put(lifted, a.on ? `turned captions on${a.lift !== undefined ? `, ${Math.round(a.lift * 100)}% up` : ""}` : "turned captions off")
     }
     case "set_audio": {
       const a = parse(inputs.set_audio, raw)
@@ -1248,7 +1251,7 @@ export function describeBoard(b: VideoBoard, s: Source | null, names: Record<str
   const box = (o: VideoBoard["overlays"][number]) => (o.box.w === 1 && o.box.h === 1 ? "full frame" : `box (${o.box.x}, ${o.box.y}, ${o.box.w}×${o.box.h})`)
   const onTop = b.overlays.length === 0 ? "" : ` On top (ms of the cut): ${b.overlays.map((o) => `${o.id} "${names[o.source] ?? o.source}" ${o.atMs}–${o.atMs + o.durationMs} from ${o.inMs} ms, ${box(o)}${o.volume > 0 ? `, sound ${o.volume}%` : ""}`).join("; ")}.`
   const sounds = b.sounds.length === 0 ? "" : ` Sounds (ms of the cut): ${b.sounds.map((x) => `${x.id} ${x.file} ${x.atMs}–${x.atMs + x.durationMs} at ${x.volume}%`).join("; ")}.`
-  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? "on" : "off"}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}${onTop}${sounds} ${targetLine(b)}`
+  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? `on${b.captions.lift !== undefined ? `, ${Math.round(b.captions.lift * 100)}% up from the bottom` : ""}` : "off"}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}${onTop}${sounds} ${targetLine(b)}`
 }
 
 // describeLibrary lists the looks, effects and transitions there are.

@@ -1422,7 +1422,7 @@ function start() {
         const lines = [...new Set(board.clips.map((c) => c.source))]
           .flatMap((id) => captionLines(indexes.get(id)?.words ?? [], board.clips, id))
           .sort((a, b) => a.startMs - b.startMs)
-        if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch)
+        if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch, board.captions.lift)
       }
       // The music and the sounds: files in the folder (gone, and export says so).
       const musicFile = board.audio.music ? projects!.filePath(board.audio.music.file) : undefined

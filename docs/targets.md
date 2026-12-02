@@ -11,7 +11,7 @@ be. jove is told each board's target and its rules; checks read them
 
 | Target | Shapes | Length | Loudness | Covered by the platform (top, bottom, left, right) | File |
 |---|---|---|---|---|---|
-| YouTube | 16:9 (1920×1080) | none | −14 LUFS | 6%, 10%, 3%, 3% (title and controls, while paused) | mp4 |
+| YouTube | 16:9 (1920×1080) | none | −14 LUFS | 6%, 6%, 3%, 3% (the edges; title and controls cover more only while paused) | mp4 |
 | YouTube Shorts | 9:16, or square | **at most 3 minutes** (hard: longer isn't a Short) | −14 LUFS | 12%, 22%, 6%, 16% | mp4 |
 | Instagram Reels | 9:16 | best under 3 minutes (soft: longer isn't shown to people who don't follow you) | −14 LUFS | 14%, 25%, 6%, 16% | mp4 |
 | TikTok | 9:16 | best under 10 minutes (soft: longer uploads aren't open everywhere) | −14 LUFS | 12%, 25%, 6%, 16% | mp4 |

@@ -693,6 +693,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool
           src={board.index?.proxy ?? board.video.url}
           clips={board.cut?.clips ?? null}
           captions={captions}
+          captionLift={cut?.captions.lift}
           layers={board.cut?.layers ?? []}
           output={board.cut?.output ?? null}
           camera={camera}
@@ -719,6 +720,7 @@ interface StageProps {
   src: string
   clips: Clip[] | null
   captions: CaptionLine[] | null
+  captionLift?: number // where they sit (captions.lift)
   layers: Layer[]
   output: Output | null
   camera: CameraSetup | null
@@ -739,7 +741,7 @@ interface StageProps {
 
 // Stage plays a board's cut: two video elements of the same file, which the
 // player switches between at each cut, with the captions drawn over them.
-function Stage({ src, clips, captions, layers, output, camera, interaction, onPoint, onPlayer, onPlaybackError, sound, sources, effects, onTop }: StageProps) {
+function Stage({ src, clips, captions, captionLift, layers, output, camera, interaction, onPoint, onPlayer, onPlaybackError, sound, sources, effects, onTop }: StageProps) {
   const fadeEl = useRef<HTMLDivElement | null>(null)
   const fxEls = useRef(new Map<string, HTMLDivElement>())
   const effectsRef = useRef(effects ?? [])
@@ -974,7 +976,7 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onPo
         ))}
       {onTop && <OnTop {...onTop} player={player} />}
       {output && layers.length > 0 && <LayerFrames layers={layers} output={output} player={player} />}
-      {captions && <CaptionCanvas lines={captions} player={player} />}
+      {captions && <CaptionCanvas lines={captions} lift={captionLift} player={player} />}
       <div ref={fadeEl} data-fade className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: 0 }} />
       {sound?.music && <audio ref={musicEl} src={sound.music.url} preload="auto" />}
     </div>
@@ -1061,7 +1063,7 @@ function contentArea(c: CameraSetup, width: number, height: number): { x: number
 
 // CaptionCanvas draws the caption showing at the player's moment, redrawing
 // only when the line, the lit word or the size changes.
-function CaptionCanvas({ lines, player }: { lines: CaptionLine[]; player: RefObject<CutPlayer | null> }) {
+function CaptionCanvas({ lines, lift, player }: { lines: CaptionLine[]; lift?: number; player: RefObject<CutPlayer | null> }) {
   const ref = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => {
     let frame = 0
@@ -1073,7 +1075,7 @@ function CaptionCanvas({ lines, player }: { lines: CaptionLine[]; player: RefObj
         const w = Math.round(c.clientWidth * devicePixelRatio)
         const h = Math.round(c.clientHeight * devicePixelRatio)
         const at = captionAt(lines, p.state().boardMs)
-        const key = `${w}×${h} ${at?.line} ${at?.word}`
+        const key = `${w}×${h} ${at?.line} ${at?.word} ${lift}`
         if (key !== last && w > 0 && h > 0) {
           last = key
           if (c.width !== w) c.width = w
@@ -1081,7 +1083,7 @@ function CaptionCanvas({ lines, player }: { lines: CaptionLine[]; player: RefObj
           const ctx = c.getContext("2d")!
           ctx.clearRect(0, 0, w, h)
           const line = at ? lines[at.line]! : null
-          if (line && at) drawCaption(ctx, line, at.word, w, h)
+          if (line && at) drawCaption(ctx, line, at.word, w, h, lift)
           c.dataset.showing = line ? line.words.map((x) => x.text).join(" ") : ""
         }
       }
@@ -1092,7 +1094,7 @@ function CaptionCanvas({ lines, player }: { lines: CaptionLine[]; player: RefObj
     })
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [lines, player])
+  }, [lines, lift, player])
   return <canvas ref={ref} data-captions className="pointer-events-none absolute inset-0 size-full" />
 }
 

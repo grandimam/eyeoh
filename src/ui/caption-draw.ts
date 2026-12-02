@@ -3,12 +3,11 @@
 // line with it in a hidden window (render.ts), so what plays in jove is what
 // ends up in the file. Sizes are fractions of the frame's height, so a small
 // board and a 4K export look alike.
-import type { CaptionLine } from "../shared/captions"
+import { CAPTION_LIFT, captionStrip, type CaptionLine } from "../shared/captions"
 
 export const CAPTION_FONT = '"Instrument Sans Variable", "Helvetica Neue", Arial, sans-serif'
 const WEIGHT = 620
 const SIZE = 0.056 // of the frame's height
-const MARGIN = 0.07 // below the captions, of the height
 const MAX_WIDTH = 0.86 // of the width
 const LINE_HEIGHT = 1.22
 const TEXT = "#ffffff"
@@ -16,8 +15,9 @@ const LIT = "#f2b33d" // sulfur: the word being said
 const OUTLINE = "rgba(0, 0, 0, 0.62)"
 
 // STRIP is how much of the bottom of the frame captions can reach, as a
-// fraction of the height: export draws only that strip.
-export const STRIP = 0.3
+// fraction of the height, where they usually sit: export draws only that
+// strip (captionStrip says how much at another lift).
+export const STRIP = captionStrip()
 
 // captionFontReady waits for the caption font, so the first caption isn't
 // drawn in a fallback.
@@ -25,7 +25,7 @@ export function captionFontReady(height = 100): Promise<unknown> {
   return document.fonts.load(`${WEIGHT} ${Math.round(height * SIZE)}px ${CAPTION_FONT}`)
 }
 
-export function drawCaption(ctx: CanvasRenderingContext2D, line: CaptionLine, lit: number, width: number, height: number) {
+export function drawCaption(ctx: CanvasRenderingContext2D, line: CaptionLine, lit: number, width: number, height: number, lift: number = CAPTION_LIFT) {
   const size = height * SIZE
   ctx.font = `${WEIGHT} ${size}px ${CAPTION_FONT}`
   ctx.textBaseline = "alphabetic"
@@ -50,7 +50,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, line: CaptionLine, li
   ctx.lineJoin = "round"
   ctx.lineWidth = size * 0.16
   ctx.strokeStyle = OUTLINE
-  const bottom = height * (1 - MARGIN)
+  const bottom = height * (1 - lift)
   rows.forEach((row, r) => {
     const y = bottom - (rows.length - 1 - r) * size * LINE_HEIGHT
     const total = row.reduce((n, w, k) => n + w.width + (k > 0 ? space : 0), 0)
