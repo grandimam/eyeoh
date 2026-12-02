@@ -25,6 +25,7 @@ import { stem, type Board } from "./types"
 
 interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
+  projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onShowProject" | "onForget" | "onDropFolder" | "home" | "onShowHome">
   library: ComponentProps<typeof LibraryRail> | null // looks, effects and transitions, on the right
   onBoard: (id: string) => void // a board as a whole: selected, nothing in it picked
   layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null }
@@ -105,7 +106,7 @@ const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, projectsPage, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -379,7 +380,7 @@ export function CanvasView({ chromeInset, library, onBoard, layers, theme, onThe
         }}
       >
         {!project ? (
-          <ProjectsPage onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} />
+          <ProjectsPage onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} {...projectsPage} />
         ) : items.length === 0 ? (
           // The project's home while it has nothing on any page (App says);
           // an empty page of a project that does is just more canvas.
@@ -501,7 +502,13 @@ function ToolRail({ top, pages, zoom, theme, onTheme, layers, onNewDesign, onNew
       const parent = el?.offsetParent as HTMLElement | null
       if (!el || !parent) return
       setFlip(el.offsetLeft + el.offsetWidth / 2 > parent.clientWidth / 2)
-      setPos((p) => (p ? clampRail(p, el, parent) : p))
+      // The same place stays the same object: a new one each time would
+      // render again, and again.
+      setPos((p) => {
+        if (!p) return p
+        const c = clampRail(p, el, parent)
+        return c.x === p.x && c.y === p.y ? p : c
+      })
     }
     keep()
     window.addEventListener("resize", keep)

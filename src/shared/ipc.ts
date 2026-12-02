@@ -90,6 +90,10 @@ export const IPC = {
   removeEffect: "eyeoh:library:remove",
   showLibrary: "eyeoh:library:show",
   closeProject: "eyeoh:project:close",
+  showProject: "eyeoh:project:show",
+  forgetRecent: "eyeoh:project:forget-recent",
+  openDroppedFolder: "eyeoh:project:open-dropped",
+  showProjectsHome: "eyeoh:project:show-home",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
@@ -140,6 +144,7 @@ export interface ProjectState {
   files: AssetEntry[]
   recent: RecentProject[]
   brand: Brand
+  home: string // where New project makes them, for the creator to read
 }
 
 // AssetEntry is a file in the project folder: an image comes with a URL for
@@ -266,6 +271,8 @@ export interface RecentProject {
   videos?: number // video boards
   designs?: number // design boards
   recordings?: number
+  pictures?: string[] // a few more pictures of it, for the projects page
+  footageMs?: number // how long its recordings are, together
 }
 
 export interface PlanItem {
@@ -394,6 +401,10 @@ export interface EyeohBridge {
   removeEffect(boardId: string, id: string): Promise<EditResult>
   showLibrary(): Promise<void>
   closeProject(): Promise<void> // back to the projects page
+  showProject(dir: string): Promise<void> // a recent project's folder, in Finder
+  forgetRecent(dir: string): Promise<RecentProject[]> // off the projects page (the folder stays)
+  openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
+  showProjectsHome(): Promise<void> // where New project makes them, in Finder
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>

@@ -108,6 +108,7 @@ export function App() {
   const pendingInsert = useRef<string | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [recent, setRecent] = useState<RecentProject[]>([])
+  const [home, setHome] = useState("")
   // What io did on its own to each recording it imported, by board, until
   // dismissed.
   const [firstPasses, setFirstPasses] = useState<Record<string, FirstPassItem[]>>({})
@@ -207,6 +208,7 @@ export function App() {
     for (const v of videos) passed.current.add(v.id)
     setProject(st.project)
     setRecent(st.recent)
+    setHome(st.home)
     setBrand(st.brand)
     void bridge.recipes().then(setRecipes, () => {})
     void refreshComponents()
@@ -1057,6 +1059,17 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
+            projectsPage={
+              bridge
+                ? {
+                    home,
+                    onShowHome: () => void bridge.showProjectsHome().catch(() => {}),
+                    onShowProject: (dir) => void bridge.showProject(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show that folder.", detail: cleanError(e), problem: true })),
+                    onForget: (dir) => void bridge.forgetRecent(dir).then(setRecent, (e: unknown) => note({ who: "eyeoh", text: "Couldn't take it off the list.", detail: cleanError(e), problem: true })),
+                    onDropFolder: (dir) => void bridge.openDroppedFolder(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that as a project.", detail: cleanError(e), problem: true })),
+                  }
+                : undefined
+            }
             library={
               project?.dir
                 ? {

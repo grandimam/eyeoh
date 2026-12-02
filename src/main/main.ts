@@ -322,12 +322,12 @@ function recordingState(src: Source): RecordingState {
 // recordings (read, being read, or failed) and files.
 function projectState(): ProjectState {
   const s = projects
-  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], recordings: [], files: [], recent: recentProjects(), brand: DEFAULT_BRAND }
+  if (!s?.project || !s.dir) return { project: null, boards: [], pages: [], recordings: [], files: [], recent: recentProjects(), brand: DEFAULT_BRAND, home: tildify(projectsHome()) }
   const known = s.project.sources.map((src) => recordingState(src))
   const waiting = [...reading, ...failed.keys()]
     .filter((f) => !known.some((r) => r.path === f))
     .map((f): RecordingState => ({ path: f, rel: s.inside(f) ? path.relative(s.dir!, f).split(path.sep).join("/") : f, name: path.basename(f), url: mediaURL(f), ...(failed.has(f) ? { error: failed.get(f) } : {}) }))
-  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects(), brand: brandOf(s.readNotes()) }
+  return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects(), brand: brandOf(s.readNotes()), home: tildify(projectsHome()) }
 }
 
 // Recent projects, newest first, kept in io's own folder.
@@ -391,7 +391,8 @@ pulse's expression.
 function recentProjects(): RecentProject[] {
   try {
     const list = JSON.parse(fs.readFileSync(recentFile(), "utf8")) as Array<{ dir: string; name: string; openedAt?: number }>
-    return list.filter((p) => typeof p.dir === "string" && fs.existsSync(path.join(p.dir, EYEOH_DIR))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir), ...(typeof p.openedAt === "number" ? { openedAt: p.openedAt } : {}), ...aboutProject(p.dir) }))
+    // (A project from before the rename still has .eyeoh until it's opened.)
+    return list.filter((p) => typeof p.dir === "string" && (fs.existsSync(path.join(p.dir, EYEOH_DIR)) || fs.existsSync(path.join(p.dir, ".eyeoh")))).map((p) => ({ dir: p.dir, name: p.name, displayDir: tildify(p.dir), ...(typeof p.openedAt === "number" ? { openedAt: p.openedAt } : {}), ...aboutProject(p.dir) }))
   } catch {
     return []
   }
@@ -399,19 +400,19 @@ function recentProjects(): RecentProject[] {
 
 // aboutProject is what the projects page shows of one: what's in it, and a
 // picture of it (allowed to load, that file alone).
-function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings"> {
+function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings" | "pictures" | "footageMs"> {
   try {
-    const p = JSON.parse(fs.readFileSync(path.join(dir, EYEOH_DIR, "project.json"), "utf8")) as { boards?: Array<{ kind?: string }>; sources?: Array<{ id?: string }> }
+    const p = JSON.parse(fs.readFileSync(path.join(dir, EYEOH_DIR, "project.json"), "utf8")) as { boards?: Array<{ kind?: string }>; sources?: Array<{ id?: string; durationMs?: number }> }
     const boards = p.boards ?? []
-    const frames = (p.sources ?? []).map((s) => path.join(dir, EYEOH_DIR, "index", String(s.id), "frames", "shot-001.jpg"))
-    let cover = frames.find((f) => fs.existsSync(f))
-    if (!cover) {
-      const exports = path.join(dir, "exports")
-      const pic = fs.existsSync(exports) ? fs.readdirSync(exports).find((f) => /\.(png|jpe?g)$/i.test(f)) : undefined
-      if (pic) cover = path.join(exports, pic)
-    }
-    if (cover) access.allowFile(cover)
-    return { videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: (p.sources ?? []).length, ...(cover ? { cover: mediaURL(cover) } : {}) }
+    const sources = p.sources ?? []
+    // Its pictures: each recording's first frame, then exported pictures.
+    const frames = sources.map((s) => path.join(dir, EYEOH_DIR, "index", String(s.id), "frames", "shot-001.jpg")).filter((f) => fs.existsSync(f))
+    const exports = path.join(dir, "exports")
+    const pics = fs.existsSync(exports) ? fs.readdirSync(exports).filter((f) => /\.(png|jpe?g)$/i.test(f)).slice(0, 4).map((f) => path.join(exports, f)) : []
+    const all = [...frames, ...pics].slice(0, 5)
+    for (const f of all) access.allowFile(f)
+    const footageMs = sources.reduce((t, s) => t + (typeof s.durationMs === "number" ? s.durationMs : 0), 0)
+    return { videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: sources.length, footageMs, ...(all[0] ? { cover: mediaURL(all[0]) } : {}), pictures: all.slice(1).map(mediaURL) }
   } catch {
     return {}
   }
@@ -476,9 +477,15 @@ function inlineFonts(...texts: string[]): string {
 // The hidden page export draws captions with.
 const renderPage = () => (devURL ? new URL("render.html", devURL).toString() : `${APP_ORIGIN}/render.html`)
 
-// The session's projects go in ~/Movies/eyeoh (EYEOH_PROJECTS_DIR elsewhere).
+// Where New project makes them: ~/Movies/io (EYEOH_PROJECTS_DIR elsewhere).
+// A project is any folder; ones made before the rename stay where they are,
+// in ~/Movies/eyeoh (moving them would break the pictures their designs link).
+function projectsHome(): string {
+  return process.env.EYEOH_PROJECTS_DIR || path.join(app.getPath("videos"), "io")
+}
+
 function store(): ProjectStore {
-  projects ??= new ProjectStore(process.env.EYEOH_PROJECTS_DIR || path.join(app.getPath("videos"), "eyeoh"))
+  projects ??= new ProjectStore(projectsHome())
   return projects
 }
 
@@ -655,6 +662,33 @@ function start() {
     readQueue.length = 0
     projects?.close()
     toUI(IPC.projectChanged)
+  })
+
+  ipcMain.handle(IPC.showProject, async (e, dir: unknown) => {
+    checkSender(e)
+    if (typeof dir !== "string" || !recentProjects().some((p) => p.dir === dir)) throw new Error("that isn't a recent project")
+    await shell.openPath(dir)
+  })
+
+  // Off the projects page; the folder and everything in it stay.
+  ipcMain.handle(IPC.forgetRecent, (e, dir: unknown): RecentProject[] => {
+    checkSender(e)
+    if (typeof dir !== "string") throw new Error("that isn't a recent project")
+    const list = recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name, openedAt }) => ({ dir: d, name, ...(openedAt ? { openedAt } : {}) }))
+    fs.writeFileSync(recentFile(), JSON.stringify(list, null, 2))
+    return recentProjects()
+  })
+
+  ipcMain.handle(IPC.showProjectsHome, async (e) => {
+    checkSender(e)
+    fs.mkdirSync(projectsHome(), { recursive: true })
+    await shell.openPath(projectsHome())
+  })
+
+  ipcMain.handle(IPC.openDroppedFolder, (e, dir: unknown) => {
+    checkSender(e)
+    if (typeof dir !== "string" || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error("that isn't a folder")
+    openProject(dir)
   })
 
   ipcMain.handle(IPC.projectState, (e): ProjectState => {

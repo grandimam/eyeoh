@@ -606,9 +606,9 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (pp !== "ok") problems.push(pp)
       else {
         if (process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-projects.png"), (await win.webContents.capturePage()).toPNG())
-        const back = await page<string>(`document.querySelector("[data-recent]").click(); await until(() => document.querySelector("[data-askbar]") && document.querySelector("[data-board]"), 8000, "the project didn't open from its card"); await sleep(300); return "ok";`)
+        const back = await page<string>(`document.querySelector("[data-featured] button").click(); await until(() => document.querySelector("[data-askbar]") && document.querySelector("[data-board]"), 8000, "the project didn't open from its card"); await sleep(300); return "ok";`)
         if (back !== "ok") problems.push(back)
-        else done.push("All projects showed the projects page (this project a card with its picture, no toolbar or ask bar), and its card opened it again")
+        else done.push("All projects showed the projects page (this project to continue, with its picture; one New project; where projects live; no toolbar or ask bar), and it opened again from there")
       }
     }
 
@@ -802,10 +802,13 @@ const PROJECTS_PAGE_CHECK = `
   await sleep(300);
   if (document.querySelector("[data-askbar]")) return "the projects page shows the ask bar";
   if (document.querySelector("[role=toolbar][aria-label=Tools]") || document.querySelector("[role=toolbar][aria-label=Library]")) return "the projects page shows a toolbar";
-  const card = document.querySelector("[data-recent]");
-  if (!card) return "the projects page has no card for the project just closed";
+  // The project just closed is the one to continue: featured, with its picture and what's in it.
+  const card = document.querySelector("[data-featured]");
+  if (!card) return "the projects page doesn't offer the project just closed to continue";
   if (!card.querySelector("img")) return "the project's card has no picture";
   if (!/video/.test(card.textContent)) return "the project's card doesn't say what's in it: " + card.textContent;
+  if (document.querySelectorAll("[data-welcome] button").length && [...document.querySelectorAll("[data-welcome] button")].filter((b) => /New project/.test(b.textContent)).length !== 1) return "the projects page offers New project more than once";
+  if (!document.querySelector("[data-projects-home]")) return "the projects page doesn't say where projects are";
   return "ok";
 `
 

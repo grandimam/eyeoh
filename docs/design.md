@@ -89,11 +89,18 @@ what's on as a lane, each removable.
 
 ## The projects page
 
-With no project open there's no toolbar or ask bar (they'd mean nothing):
-the projects page shows the projects worked on before as cards, each with a
-picture (its first recording's first frame, or an export), what's in it and
-when it was last opened, with New project and Open a folder; with none yet,
-how io works, in three steps.
+With no project open there's no toolbar or ask bar (they'd mean nothing).
+The project worked on last is the one to continue: a large card with its
+picture, a strip of its other pictures, what's in it (videos, designs,
+minutes of footage), Open and Show in Finder. Every other project is a card
+below (its picture, its footage's length, what's in it, when it was
+opened), with a menu to show its folder or take it off the list; a search
+and Recent/Name sorting once there are a few. New project and Open a folder
+are in the header once, and a folder dropped anywhere on the page opens as
+the project. A line says where projects live: any folder, and New project
+makes them in ~/Movies/io (projects made before the rename stay where they
+are). With none yet, the page says how io works and offers the same two
+ways to start.
 
 ## The player and the timeline
 
