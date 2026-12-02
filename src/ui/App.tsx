@@ -115,7 +115,10 @@ export function App() {
 
   // note tells you what happened, as a toast in the corner of the canvas.
   const [toasts, setToasts] = useState<LogEntry[]>([])
+  // Only what needs seeing: a problem, or a finished export (with its file
+  // to show). Routine confirmations of what the creator just did don't pop up.
   const note = useCallback((entry: Omit<LogEntry, "id">) => {
+    if (!entry.problem && !entry.file) return
     setToasts((ts) => [...ts, { ...entry, id: nextLogId.current++ }])
   }, [])
 

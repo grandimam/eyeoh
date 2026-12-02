@@ -157,7 +157,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       const history = await page<{ undone: number; redone: number; log: string }>(UNDO_CHECK)
       if (Math.abs(history.undone - 5000) > 50) problems.push(`undo left the board ${history.undone} ms long`)
       if (history.redone !== cut.duration) problems.push(`redo left the board ${history.redone} ms long, not ${cut.duration}`)
-      if (!/Undid cut/.test(history.log) || !/Redid cut/.test(history.log)) problems.push(`the log doesn't show undo and redo: "${history.log}"`)
+      if (/Undid|Redid/.test(history.log)) problems.push(`undo and redo still pop up notes: "${history.log}"`)
       if (problems.length === 0) done.push("undid and redid it")
     }
 
@@ -1045,7 +1045,8 @@ const UNDO_CHECK = `
   const undone = duration();
   key("z", { metaKey: true, shiftKey: true });
   await until(() => duration() === cutTo, 5000, "⇧⌘Z didn't redo the cut");
-  const log = document.querySelector("[data-toasts]").textContent;
+  await sleep(200);
+  const log = document.querySelector("[data-toasts]")?.textContent ?? "";
   return { undone, redone: duration(), log };
 `
 
