@@ -64,7 +64,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFra
               </div>
             )}
             {reshaped && cut && (
-              <div role="group" aria-label="Framing" className="flex flex-none rounded-md bg-raised p-0.5 text-[11px]" title={cut.framing.mode === "fill" ? "Drag the video to move the crop" : undefined}>
+              <div role="group" aria-label="Framing" className="flex flex-none rounded-md bg-raised p-0.5 text-[11px]" title={cut.framing.mode === "fill" ? "Double-click the video (or Crop under it) to move the crop" : undefined}>
                 {(["fill", "fit"] as const).map((m) => (
                   <button key={m} type="button" aria-pressed={cut.framing.mode === m} onClick={() => onFraming(m)} className={`h-5 rounded px-2 ${cut.framing.mode === m ? "bg-panel text-fg" : "text-fg3 hover:text-fg2"}`}>
                     {m}

@@ -379,6 +379,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, li
           const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item]")
           const it = el ? items.find((i) => i.id === el.dataset.item) : undefined
           if (it?.kind === "design" && tool !== "hand") onEnter(it.id)
+          if (it?.kind === "video" && tool !== "hand" && croppable(boards.find((b) => b.id === it.id))) onEnter(it.id)
         }}
       >
         {!project ? (
@@ -404,6 +405,8 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, li
                       fileUrls={fileUrls}
                       recordings={recordingsBySource}
                       selected={b.id === selected}
+                      inside={inside && b.id === selected}
+                      onCrop={() => (inside && b.id === selected ? onBoard(b.id) : onEnter(b.id))}
                       playback={b.id === selected ? playback : null}
                       tool={tool}
                       onSelect={() => onSelect(b.id)}
@@ -682,6 +685,8 @@ interface BoardProps {
   fileUrls: Record<string, string> // the folder's files, by path, for music
   recordings: Record<string, { proxy: string; words: Word[] }> // every read recording, by source id
   selected: boolean
+  inside: boolean // gone inside: cropping it (a drag moves the picture, not the board)
+  onCrop: () => void // into cropping, or out of it
   playback: Playback | null // its controls, when it's selected
   tool: Tool
   onSelect: () => void
@@ -691,7 +696,7 @@ interface BoardProps {
   onPlaybackError: () => void
 }
 
-function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
+function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop, playback, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
@@ -740,7 +745,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool
         aria-pressed={selected}
         onClick={onSelect}
         style={{ width: box.width, height: box.height }}
-        className={`relative overflow-hidden rounded-[3px] bg-black ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
+        className={`relative overflow-hidden rounded-[3px] bg-black ${inside ? "outline-2 outline-offset-[3px] outline-sulfur outline-dashed" : selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
       >
         <Stage
           src={board.index?.proxy ?? board.video.url}
@@ -749,7 +754,9 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool
           layers={board.cut?.layers ?? []}
           output={board.cut?.output ?? null}
           camera={camera}
-          interaction={!selected ? "none" : tool === "zoom" ? "zoom" : camera && camera.framing.mode === "fill" && Math.abs(camera.source.width / camera.source.height - camera.output.width / camera.output.height) > 0.01 ? "reframe" : "none"}
+          // Dragged, a video moves whole; only inside it (a double-click, or
+          // Crop) does a drag move the picture within its crop.
+          interaction={selected && inside && croppable(board) ? "reframe" : "none"}
           onReframe={onReframe}
           onZoomAt={onZoomAt}
           onPlayer={onPlayer}
@@ -759,9 +766,10 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool
           sound={cut ? { volume: cut.audio.volume, fade: cut.fade, ...(cut.audio.music && fileUrls[cut.audio.music.file] ? { music: { url: fileUrls[cut.audio.music.file]!, volume: cut.audio.music.volume } } : {}) } : undefined}
         />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
+        {inside && <span data-inside-note className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/65 px-2.5 py-1 text-[11px] whitespace-nowrap text-white backdrop-blur">Cropping: drag the picture · Esc to finish</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left text-[11px] text-lava">{board.error}</span>}
       </button>
-      {playback && board.index && <PlayerControls {...playback} cut={cut} index={board.index} compact={box.width < 330} />}
+      {playback && board.index && <PlayerControls {...playback} cut={cut} index={board.index} compact={box.width < 330} crop={croppable(board) ? { on: inside, toggle: onCrop } : undefined} />}
     </div>
   )
 }
@@ -1003,6 +1011,14 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onRe
   )
 }
 
+// croppable: a video in another shape than its recording, filling its frame:
+// it has a crop to move.
+function croppable(b: Board | undefined): boolean {
+  const cut = b?.cut
+  if (!cut || !b?.info || cut.framing.mode !== "fill") return false
+  return Math.abs(b.info.width / b.info.height - cut.output.width / cut.output.height) > 0.01
+}
+
 // contentArea is where the picture goes on a stage of width × height: all
 // of it for fill; for fit, the largest box of the recording's shape, centred.
 function contentArea(c: CameraSetup, width: number, height: number): { x: number; y: number; w: number; h: number } {
@@ -1159,6 +1175,7 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
         style={{ width: box.width, height: box.height }}
         className={`relative rounded-[2px] ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default ring-1 ring-boardline"}`}
       >
+        {inside && <span data-inside-note className="pointer-events-none absolute -top-3 right-2 z-10 rounded-full bg-fg px-2.5 py-0.5 text-[10.5px] whitespace-nowrap text-chrome">Editing inside · Esc to finish</span>}
         <div className={`absolute inset-0 rounded-[2px] ${inside ? "" : "overflow-hidden"}`}>
           <DesignSurface
             design={design}

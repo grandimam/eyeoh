@@ -358,7 +358,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
 
     // 8. Zoom on click, and a 9:16 version.
     if (problems.length === 0) {
-      const m = await page<{ before: string; after: string; zoom: string; version: string; drag: boolean; tall: boolean | string }>(VERSION_CHECK)
+      const m = await page<{ before: string; after: string; zoom: string; version: string; drag: boolean; tall: boolean | string; movedWhole: boolean }>(VERSION_CHECK)
       saved = savedProject(dir)
       const videos = saved?.project.boards.filter((b): b is VideoBoard => b.kind === "video") ?? []
       const original = videos[0]
@@ -372,6 +372,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!vertical) problems.push("no 9:16 version appeared in project.json")
       else if (vertical.framing.x >= 0.5) problems.push(`dragging the version didn't move its crop left of centre (x ${vertical.framing.x})`)
       if (m.tall !== true) problems.push(`the 9:16 board isn't drawn tall: ${m.tall}`)
+      if (!m.movedWhole) problems.push("out of Crop, dragging the video's picture didn't move the whole video")
       if (problems.length === 0 && zoom) {
         const ffmpeg = binPath("ffmpeg", binDir)
         const a = fileOf(m.before)
@@ -1154,6 +1155,9 @@ const VERSION_CHECK = `
   await sleep(200);
   const box = vertical.querySelector("[data-stage]");
   const tall = box.clientHeight > box.clientWidth * 1.5 ? true : box.clientWidth + "×" + box.clientHeight + " " + vertical.dataset.board + " " + vertical.querySelector("button[aria-label^='Select']").getAttribute("style");
+  // Crop (under the video) goes inside: a drag moves the picture in its crop.
+  const crop = await until(() => vertical.querySelector("[data-crop]"), 3000, "the 9:16 version's player has no Crop");
+  crop.click(); await sleep(200);
   const vr = box.getBoundingClientRect();
   const at = (dx) => ({ bubbles: true, pointerId: 1, clientX: vr.left + vr.width / 2 + dx, clientY: vr.top + vr.height / 2 });
   box.dispatchEvent(new PointerEvent("pointerdown", at(0)));
@@ -1162,8 +1166,21 @@ const VERSION_CHECK = `
   box.dispatchEvent(new PointerEvent("pointerup", at(60)));
   box.dispatchEvent(new MouseEvent("click", at(60)));
   await sleep(300);
+  key("Escape"); await sleep(200);
   const version = await exportSelected("720p");
-  return { before, after, zoom, version, drag: true, tall };
+  // Out of Crop, a drag on the picture moves the whole video.
+  const place = () => { const st = vertical.style; return parseFloat(st.left) / parseFloat(st.width); };
+  const p0 = place();
+  const vr2 = box.getBoundingClientRect();
+  const at2 = (dx) => ({ bubbles: true, pointerId: 2, button: 0, clientX: vr2.left + vr2.width / 2 + dx, clientY: vr2.top + vr2.height / 2 });
+  box.dispatchEvent(new PointerEvent("pointerdown", at2(0)));
+  window.dispatchEvent(new PointerEvent("pointermove", at2(40)));
+  window.dispatchEvent(new PointerEvent("pointermove", at2(80)));
+  window.dispatchEvent(new PointerEvent("pointerup", at2(80)));
+  await sleep(500);
+  const movedWhole = Math.abs(place() - p0) > 0.05;
+  key("z", { metaKey: true }); await sleep(300);
+  return { before, after, zoom, version, drag: true, tall, movedWhole };
 `
 
 // Work on a new thumbnail by hand, in its frame, the way a person would.

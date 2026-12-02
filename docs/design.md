@@ -143,6 +143,17 @@ makes them in ~/Movies/io (projects made before the rename stay where they
 are). With none yet, the page says how io works and offers the same two
 ways to start.
 
+## Moving and editing inside
+
+One click selects; a drag moves the whole item (video or design), selected
+or not, wherever it's grabbed. Changing what's inside takes one deliberate
+step, a double-click: inside a design, its elements move on their own;
+inside a video in another shape than its recording (a 9:16 version), a drag
+moves the picture within its crop (also the Crop button on its player
+bar). A dashed outline and a note ("Cropping: drag the picture · Esc to
+finish", "Editing inside · Esc to finish") say so; Esc or a click away comes
+back out.
+
 ## The player and the timeline
 
 The selected video carries its own player bar, attached under it: the

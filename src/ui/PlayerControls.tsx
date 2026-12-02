@@ -1,4 +1,4 @@
-import { Captions, Pause, Play, SkipBack, SkipForward } from "lucide-react"
+import { Captions, Crop, Pause, Play, SkipBack, SkipForward } from "lucide-react"
 import type { VideoIndex } from "../shared/media-index"
 import type { VideoBoard } from "../shared/project"
 import { formatTimecode } from "./format"
@@ -20,13 +20,14 @@ interface Props extends Playback {
   cut: VideoBoard | undefined
   index: VideoIndex | undefined
   compact: boolean // a small board: play and the time only
+  crop?: { on: boolean; toggle: () => void } // a version in another shape: move its crop
 }
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 // PlayerControls: the selected video's player bar, attached under it: the
 // shots either side, play, the time and how far along, captions and sound.
-export function PlayerControls({ clock, onToggle, onSeek, onSeekSource, onCaptions, onSound, audioFiles, cut, index, compact }: Props) {
+export function PlayerControls({ clock, onToggle, onSeek, onSeekSource, onCaptions, onSound, audioFiles, cut, index, compact, crop }: Props) {
   const [time, tenths] = formatTimecode(clock.ms)
   const shot = index ? indexAt(index.shots, clock.sourceMs) : -1
   const words = index?.transcript === "done" ? index.words.length : 0
@@ -94,6 +95,11 @@ export function PlayerControls({ clock, onToggle, onSeek, onSeekSource, onCaptio
         </button>
       )}
       {!compact && cut && onSound && <SoundButton cut={cut} audioFiles={audioFiles} onChange={onSound} onVideo />}
+      {crop && (
+        <button type="button" data-crop aria-label={crop.on ? "Done cropping" : "Crop"} aria-pressed={crop.on} title={crop.on ? "Done cropping (Esc)" : "Move what the crop shows (or double-click the video)"} onClick={crop.toggle} className={crop.on ? "grid size-7 flex-none place-items-center rounded-md bg-sulfur-soft text-sulfur-ink" : icon}>
+          <Crop size={14} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      )}
     </div>
   )
 }
