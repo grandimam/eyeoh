@@ -661,15 +661,16 @@ export async function runSmoke({ win, open, binDir, modelPath, place }: SmokeOpt
     // All projects: the projects page (this one a card on it, with no
     // toolbar or ask bar), then back into the project from its card.
     if (problems.length === 0) {
-      const pp = await page<string>(PROJECTS_PAGE_CHECK)
+      // The pieces, on the canvas: each board's state, a sheet, a planned frame.
+      let pp = await page<string>(PIECES_CHECK)
+      if (pp === "ok" && process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-pieces.png"), (await win.webContents.capturePage()).toPNG())
+      if (pp === "ok") pp = await page<string>(PROJECTS_PAGE_CHECK)
       if (pp !== "ok") problems.push(pp)
       else {
         if (process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-projects.png"), (await win.webContents.capturePage()).toPNG())
-        let back = await page<string>(`document.querySelector("[data-projects-list] [data-project-row]").click(); await until(() => document.querySelector("[data-pieces-board]"), 8000, "the project didn't open on its Board from its row"); await sleep(600); if (document.querySelector("[data-tool=point][aria-pressed=true], [aria-label='Point and ask'][aria-pressed=true]")) return "C on the board also picked Point and ask on the canvas"; return "ok";`)
-        if (back === "ok" && process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-board.png"), (await win.webContents.capturePage()).toPNG())
-        if (back === "ok") back = await page<string>(`document.querySelector("[data-tabs] [data-view=canvas]").click(); await until(() => document.querySelector("[data-askbar]") && document.querySelector("[data-board]"), 8000, "the Canvas tab didn't show the project"); await sleep(300); return "ok";`)
+        const back = await page<string>(`document.querySelector("[data-projects-list] [data-project-row]").click(); await until(() => document.querySelector("[data-tabs] [data-view=canvas][aria-pressed=true]") && document.querySelector("[data-board]")?.offsetParent && document.querySelector("[data-askbar]"), 8000, "the project didn't open on its canvas from its row"); await sleep(600); return "ok";`)
         if (back !== "ok") problems.push(back)
-        else done.push("the project's Board showed a piece for each board in jove's columns (with its video), a piece opened in its sheet, C made a planned piece; List, Insights and Settings showed; the channel's Overview listed the project (exports counted), Home had the channel's card; the project opened again on its Board from its row")
+        else done.push("every board's label showed its piece; a piece opened in its sheet, was marked done and reopened, and was approved from its board's label; N made a planned piece as a frame on the canvas with Make (and its sheet took it off); there's no Board or List; Insights and Settings showed; the channel's Overview listed the project (exports counted), Home had the channel's card; the project opened again on its canvas from its row")
       }
     }
 
@@ -908,37 +909,62 @@ const REWIND_CHECK = (which: "before" | "captions") => `
   return said().at(-1).querySelector("p").textContent;
 `
 
-// jove's project, channel and Home: the project's pieces on its Board (one
-// for each board), a piece's sheet, New piece (C), the List, Insights and
-// Settings tabs; the channel's Overview; Home.
-const PROJECTS_PAGE_CHECK = `
+// jove's pieces, on the canvas: each board's state on its label, a piece's
+// sheet, and New piece (N) as a planned frame where it'll be made, to Make.
+// There's no Board or List.
+const PIECES_CHECK = `
   key("Escape"); await sleep(80);
-  document.querySelector("[data-tabs] [data-view=board]").click();
-  const card = await until(() => document.querySelector("[data-pieces-board] [data-piece]"), 3000, "").catch(() => null);
-  if (!card) return "the project's Board shows no pieces";
-  const columns = [...document.querySelectorAll("[data-pieces-board] [data-column]")].map((c) => c.dataset.column).join(",");
-  if (columns !== "planned,making,review,done") return "the Board's columns are " + columns;
-  if (document.querySelector("[data-askbar]")) return "the Board shows jove's panel";
-  if (!document.querySelector("[data-pieces-board] [data-piece] img")) return "no piece on the Board shows its video";
-  card.click();
+  if (document.querySelector("[data-tabs] [data-view=board], [data-tabs] [data-view=list]")) return "the project still has a Board or List tab";
+  document.querySelector("[data-tabs] [data-view=canvas]").click();
+  const tag = await until(() => document.querySelector("[data-board] [data-piece-tag]"), 3000, "").catch(() => null);
+  if (!tag) return "the video board's label doesn't show its piece";
+  const shown = document.querySelectorAll("[data-item]").length, tagged = document.querySelectorAll("[data-item] [data-piece-tag]").length;
+  if (tagged !== shown) return tagged + " of the page's " + shown + " boards show their piece";
+  if (tag.dataset.pieceTag !== "making") return "the video, put on by hand, is " + tag.dataset.pieceTag + ", not making";
+  tag.querySelector("[data-piece-open]").click();
   const sheet = await until(() => document.querySelector("[data-piece-sheet]"), 2000, "").catch(() => null);
-  if (!sheet) return "a piece didn't open in its sheet";
-  if (!sheet.querySelector("[data-piece-canvas]")) return "the piece's sheet can't open it on the canvas";
+  if (!sheet) return "a board's piece didn't open in its sheet";
+  // Done by hand, then reopened: in review, as one jove made would be.
+  const markDone = [...sheet.querySelectorAll("button")].find((b) => /Mark done/.test(b.textContent));
+  if (!markDone) return "the piece made by hand has no Mark done";
+  markDone.click();
+  const reopen = await until(() => [...document.querySelectorAll("[data-piece-sheet] button")].find((b) => /Reopen/.test(b.textContent)), 2000, "").catch(() => null);
+  if (!reopen) return "Mark done didn't make the piece done";
+  reopen.click();
+  if (!(await until(() => document.querySelector("[data-piece-sheet] [data-piece-approve]"), 2000, "").catch(() => null))) return "Reopen didn't put the piece in review";
   // Closed with its ×, as jove's sheet closes (Escape reaches it from the keyboard, not from here).
-  [...sheet.querySelectorAll("button")].find((b) => /Close/.test(b.textContent))?.click();
+  [...document.querySelector("[data-piece-sheet]").querySelectorAll("button")].find((b) => /Close/.test(b.textContent))?.click();
   if (!(await until(() => !document.querySelector("[data-piece-sheet]"), 2000, "").catch(() => false))) return "the piece's sheet didn't close";
+  if (!(await until(() => document.querySelector("[data-board] [data-piece-tag=review] [data-piece-approve]"), 2000, "").catch(() => null))) return "the board in review has no Approve on its label";
   await sleep(200);
-  // New piece (C): one by hand, planned.
-  key("c");
+  // New piece (N): one by hand, planned: an empty frame on the canvas.
+  key("n");
   const dialog = await until(() => document.querySelector("[data-new-piece]"), 2000, "").catch(() => null);
-  if (!dialog) return "C didn't open New piece";
+  if (!dialog) return "N didn't open New piece";
   typeInto(dialog.querySelector("[data-piece-title]"), "Pricing Short");
   await sleep(100);
   dialog.querySelector("[data-piece-submit]").click();
-  const planned = await until(() => [...document.querySelectorAll("[data-column=planned] [data-piece]")].find((c) => /Pricing Short/.test(c.textContent)), 3000, "").catch(() => null);
-  if (!planned) return "the new piece isn't planned on the Board";
-  document.querySelector("[data-tabs] [data-view=list]").click();
-  if (!(await until(() => document.querySelector("[data-pieces-list] [data-piece-row]"), 2000, "").catch(() => null))) return "the List shows no pieces";
+  const frame = await until(() => [...document.querySelectorAll("[data-planned]")].find((f) => /Pricing Short/.test(f.textContent)), 3000, "").catch(() => null);
+  if (!frame) return "the new piece isn't a planned frame on the canvas";
+  if (!frame.querySelector("[data-piece-make]")) return "the planned frame has no Make";
+  await sleep(400);
+  const fr = frame.getBoundingClientRect(), vr = document.querySelector("[data-canvas-viewport]").getBoundingClientRect();
+  if (fr.right < vr.left || fr.left > vr.right || fr.bottom < vr.top || fr.top > vr.bottom) return "the planned frame isn't in view";
+  if (document.querySelector("[aria-label='Point and ask'][aria-pressed=true]")) return "N also picked a canvas tool";
+  return "ok";
+`
+
+// Then the board in review approved from its label; the planned piece
+// taken off from its sheet; the Insights and
+// Settings tabs; the channel's Overview; Home.
+const PROJECTS_PAGE_CHECK = `
+  document.querySelector("[data-board] [data-piece-tag=review] [data-piece-approve]").click();
+  if (!(await until(() => document.querySelector("[data-board] [data-piece-tag=done]"), 2000, "").catch(() => null))) return "Approve on the board's label didn't make it done";
+  [...document.querySelectorAll("[data-planned]")].find((f) => /Pricing Short/.test(f.textContent))?.querySelector("[data-piece-open]")?.click();
+  const sheet = await until(() => document.querySelector("[data-piece-sheet]"), 2000, "").catch(() => null);
+  if (!sheet) return "the planned frame didn't open its sheet";
+  [...sheet.querySelectorAll("button")].find((b) => /Remove/.test(b.textContent))?.click();
+  if (!(await until(() => ![...document.querySelectorAll("[data-planned]")].some((f) => /Pricing Short/.test(f.textContent)), 3000, "").catch(() => false))) return "removing the planned piece left its frame";
   document.querySelector("[data-tabs] [data-view=insights]").click();
   if (!(await until(() => document.querySelector("[data-project-insights] [data-stat=Done]"), 2000, "").catch(() => null))) return "Insights has no numbers";
   document.querySelector("[data-tabs] [data-view=settings]").click();
@@ -1158,7 +1184,8 @@ const CHROME_CHECK = `
   if (!document.querySelector("[data-page-header] button[aria-label=Pages]")) return "the pages aren't in the header";
   if (!document.querySelector("[data-page-header] [data-export]")) return "the header has no Export, with a board selected";
   const tabs = [...document.querySelectorAll("[data-tabs] [data-view]")].map((t) => t.dataset.view).join(",");
-  if (tabs !== "board,list,canvas,media,insights,settings") return "the project's tabs are " + tabs;
+  if (tabs !== "canvas,media,insights,settings") return "the project's tabs are " + tabs;
+  if (!document.querySelector("[data-page-header] [data-new-piece-menu]")) return "New piece has no menu (Plan from a brief, Make all)";
   if (!document.querySelector("[data-tabs] [role=toolbar][aria-label=Tools] [data-canvas-zoom]")) return "the canvas's tools aren't beside the tabs";
   if (!document.querySelector("[data-ask-panel] [data-askbar][data-docked]")) return "jove's panel isn't on the right";
   return "ok";

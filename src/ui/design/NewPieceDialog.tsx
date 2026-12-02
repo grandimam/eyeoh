@@ -116,7 +116,7 @@ export function NewPieceDialog({ open, mode: initial, onOpenChange, project, can
             <div className="grid gap-2">
               <Label htmlFor="piece-plan">What are we making?</Label>
               <Textarea id="piece-plan" data-piece-plan autoFocus rows={7} placeholder={"A 10-minute video about my studio setup, two Shorts from the best moments, and a thumbnail with my face."} value={brief} onChange={(e) => setBrief(e.target.value)} />
-              {!canPlan && <p className="text-xs text-destructive">The AI isn't set up: add your OpenRouter key in Settings.</p>}
+              {!canPlan && <p className="text-xs text-destructive">jove can't plan right now: it's busy, or the AI isn't set up in Settings.</p>}
             </div>
           )}
           {problem && <p className="text-sm text-destructive">{problem}</p>}

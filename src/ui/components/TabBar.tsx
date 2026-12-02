@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
-// TabBar is the strip of views under a page header, as jove's (Board ·
-// List · …). Anything passed as children sits at its right end.
+// TabBar is the strip of views under a page header, as jove's. Anything
+// passed as children sits at its right end.
 export function TabBar<T extends string>({ tabs, value, onChange, children }: { tabs: Array<{ value: T; label: string; attrs?: Record<string, string> }>; value: T; onChange: (v: T) => void; children?: ReactNode }) {
   return (
     <div data-tabs className="h-10 shrink-0 border-b">

@@ -1,12 +1,14 @@
 import type { RecentProject } from "../shared/ipc"
-import { Clapperboard, Film, Frame, Hand, Image as ImageIcon, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { Clapperboard, Film, Frame, Hand, Image as ImageIcon, Loader2, MessageCircle, MousePointer, Sparkles, Square, Type, ZoomIn, type LucideIcon, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { StatusIcon } from "@/components/icons"
+import { KIND_LABELS, STATUS_ICON, STATUS_TITLES } from "@/lib/pieces"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode  } from "react"
 import { createPortal } from "react-dom"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import type { Word } from "../shared/media-index"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Overlay, type Page, type Sound } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Overlay, type Page, type Piece, type PieceKind, type Sound } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
 import { HtmlFrame } from "./HtmlFrame"
@@ -74,6 +76,28 @@ interface CanvasProps {
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPoint?: (boardId: string, p: StagePoint) => void // Point and ask, on a video
   onPlaybackError: (id: string) => void
+  pieces?: CanvasPieces
+}
+
+// CanvasPieces: the project's pieces, as the canvas shows them: a board's
+// state on its label, and the pieces with nothing made yet as empty frames
+// where they'll be made.
+export interface CanvasPieces {
+  byBoard: Record<string, Piece> // by the board's id (a video's cut, a design's)
+  planned: Piece[] // nothing made yet (or being made now)
+  making: string | null // the piece jove is making now
+  cantMake: string | null // why Make can't run now (jove busy, the AI not set up)
+  onOpen: (p: Piece) => void // its sheet: its brief and state
+  onMake: (p: Piece) => void
+  onApprove: (p: Piece) => void // in review: done
+}
+
+// A planned piece's frame: the size of what it'll be.
+const PLANNED_SIZE: Record<PieceKind, { width: number; height: number }> = {
+  video: { width: 1920, height: 1080 },
+  short: { width: 1080, height: 1920 },
+  thumbnail: { width: 1280, height: 720 },
+  design: { width: 1080, height: 1080 },
 }
 
 // The canvas: a page's boards, each where it was put, on a surface that pans
@@ -104,6 +128,8 @@ interface Item {
   width: number
   height: number
 }
+// Placed: anything with a place on the canvas (a board, a planned piece's frame).
+type Placed = { at: At; width: number; height: number }
 
 const MIN_ZOOM = 0.02
 const MAX_ZOOM = 4
@@ -117,7 +143,7 @@ const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot }: CanvasProps) {
+export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -156,8 +182,21 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
       return { ...i, at }
     })
   }, [boards, designs])
-  const live = useRef({ items, view, selected })
-  live.current = { items, view, selected }
+  // The planned pieces' frames, after the boards: where the boards jove
+  // makes for them go.
+  const planned = pieces?.planned
+  const frames = useMemo(() => {
+    const placed = items.map((i) => ({ at: i.at, width: i.width, height: i.height }))
+    return (planned ?? []).map((p) => {
+      const size = PLANNED_SIZE[p.kind]
+      const at = freeSpot(placed, size.width, size.height)
+      placed.push({ at, ...size })
+      return { piece: p, at, ...size }
+    })
+  }, [items, planned])
+  const everything = useMemo<Placed[]>(() => [...items, ...frames], [items, frames])
+  const live = useRef({ items, view, selected, everything })
+  live.current = { items, view, selected, everything }
 
   // (Below, room for the ask bar and its suggestions.)
   const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 28, bottom: 36 }
@@ -165,7 +204,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
 
   // fitTo zooms and pans so boards fill the room, no closer than cap.
   const fitTo = useCallback(
-    (list: Item[], cap: number) => {
+    (list: Placed[], cap: number) => {
       if (list.length === 0 || area.width === 0) return
       const x0 = Math.min(...list.map((i) => i.at.x))
       const y0 = Math.min(...list.map((i) => i.at.y))
@@ -179,8 +218,18 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
 
   // A page seen for the first time fits its boards, before it's painted.
   useLayoutEffect(() => {
-    if (!view && area.width > 0 && items.length > 0) fitTo(items, 1)
-  }, [view, area.width, items, fitTo])
+    if (!view && area.width > 0 && everything.length > 0) fitTo(everything, 1)
+  }, [view, area.width, everything, fitTo])
+
+  // Pieces just planned come into view: everything fitted, them with it.
+  const framesSeen = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const before = framesSeen.current
+    framesSeen.current = new Set(frames.map((f) => f.piece.id))
+    if (before && view && frames.some((f) => !before.has(f.piece.id))) fitTo(live.current.everything, 1)
+    // Only when a frame is new, not as the view changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frames])
 
   // A board that becomes selected while mostly out of sight (one the AI just
   // made, say) comes into view: panned to if it fits, fitted if it doesn't.
@@ -256,15 +305,15 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
   // zoom; H and V pick the hand and select tools.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      // (Not while the canvas is out of sight: on the board, C is New piece.)
+      // (Not while the canvas is out of sight, on another tab.)
       if (!viewport.current || viewport.current.offsetParent === null) return
       const t = e.target instanceof HTMLElement ? e.target : null
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
       const mod = e.metaKey || e.ctrlKey
-      const { items: all, selected: sel } = live.current
+      const { items: all, selected: sel, everything: whole } = live.current
       if (e.shiftKey && e.code === "Digit1") {
         e.preventDefault()
-        fitTo(all, 1)
+        fitTo(whole, 1)
       } else if (e.shiftKey && e.code === "Digit2") {
         e.preventDefault()
         const it = all.find((i) => i.id === sel)
@@ -403,7 +452,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
       >
         {!project ? (
           <ProjectsPage recent={recent} onOpenRecent={onOpenRecent} {...projectsPage} />
-        ) : items.length === 0 ? (
+        ) : everything.length === 0 ? (
           // The project's home while it has nothing on any page (App says);
           // an empty page of a project that does is just more canvas.
           home ? <ProjectHome {...home} /> : <Empty onOpen={onOpen} />
@@ -434,6 +483,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
                       onPlayer={(p) => onPlayer(b.id, p)}
                       onPlaybackError={() => onPlaybackError(b.id)}
                       onPoint={onPoint && b.cut ? (p) => onPoint(b.cut!.id, p) : undefined}
+                      piece={b.cut && pieces?.byBoard[b.cut.id] ? <PieceTag piece={pieces.byBoard[b.cut.id]!} pieces={pieces} /> : null}
                     />
                   )
                 }
@@ -460,9 +510,14 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
                     brand={brand}
                     option={options[d.id]}
                     onKeep={() => onKeep(d.id)}
+                    piece={pieces?.byBoard[d.id] ? <PieceTag piece={pieces.byBoard[d.id]!} pieces={pieces} /> : null}
                   />
                 )
               })}
+              {pieces &&
+                frames.map((f) => (
+                  <PlannedFrame key={f.piece.id} piece={f.piece} box={{ left: f.at.x * k, top: f.at.y * k, width: f.width * k, height: f.height * k }} pieces={pieces} />
+                ))}
             </div>
           )
         )}
@@ -473,7 +528,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
         toolbarSlot &&
         createPortal(
           <div data-topbar className="seg">
-            <ToolRail layers={layers} theme={theme} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+            <ToolRail layers={layers} theme={theme} zoom={everything.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(everything, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
           </div>,
           toolbarSlot,
         )}
@@ -673,6 +728,64 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
 // Box: where a board is on screen, inside the canvas's world.
 type Box = { left: number; top: number; width: number; height: number }
 
+// PieceTag: a board's piece, at the end of its label: its state's icon (a
+// click opens it, with its brief and what can be done now), and, while it's
+// in review (the one state that waits for the creator), Approve and that in
+// words, as room allows (on a board drawn very small, the icon alone).
+function PieceTag({ piece, pieces }: { piece: Piece; pieces: CanvasPieces }) {
+  const what = `#${piece.number} ${piece.title}: ${STATUS_TITLES[piece.status].toLowerCase()}`
+  return (
+    <span data-piece-tag={piece.status} className="ml-auto flex flex-none items-center gap-1.5 self-center">
+      <button type="button" data-piece-open={piece.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => pieces.onOpen(piece)} aria-label={what} title={`${what}. Open it: its brief and state`} className="flex items-center gap-1 rounded text-fg3 hover:text-fg">
+        {pieces.making === piece.id ? <Loader2 className="size-3 animate-spin text-running" /> : <StatusIcon status={STATUS_ICON[piece.status]} className="size-3" />}
+        {piece.status === "review" && <span className="hidden @min-[260px]:inline">In review</span>}
+      </button>
+      {piece.status === "review" && (
+        <button type="button" data-piece-approve={piece.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => pieces.onApprove(piece)} title="Approve it: it's done" className="hidden h-5 rounded btn-primary px-1.5 text-[10.5px] font-medium hover:brightness-110 @min-[200px]:block">
+          Approve
+        </button>
+      )}
+    </span>
+  )
+}
+
+// PlannedFrame: a piece with nothing made yet, as an empty frame the size
+// of what it'll be, where jove will make it: its title above, its brief and
+// Make inside (or that jove is making it). The frame itself is canvas: a
+// press there pans, as on empty canvas.
+function PlannedFrame({ piece, box, pieces }: { piece: Piece; box: Box; pieces: CanvasPieces }) {
+  const making = pieces.making === piece.id
+  const roomy = box.width >= 170 && box.height >= 110
+  return (
+    <div data-planned={piece.id} className="pointer-events-none absolute" style={box}>
+      <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-center gap-1.5 text-[11px] whitespace-nowrap">
+        <StatusIcon status={STATUS_ICON[making ? "making" : "planned"]} className="size-3" />
+        <button type="button" data-piece-open={piece.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => pieces.onOpen(piece)} title={`#${piece.number} ${piece.title}: its brief`} className="pointer-events-auto min-w-0 truncate font-medium text-fg hover:underline">
+          {piece.title}
+        </button>
+        <span className="flex-none text-fg3">
+          {KIND_LABELS[piece.kind].toLowerCase()} · {making ? "making" : "planned"}
+        </span>
+      </div>
+      <div className={`grid size-full place-items-center rounded-[5px] border-[1.5px] border-dashed p-3 text-center ${making ? "border-running/60 bg-running/5" : "border-fg3/45 bg-panel/50"}`}>
+        {making ? (
+          <span className="flex items-center gap-1.5 text-[12px] text-fg2">
+            <Loader2 className="size-3.5 animate-spin text-running" />
+            {roomy && "jove is making it…"}
+          </span>
+        ) : (
+          <div className="flex max-w-[300px] flex-col items-center gap-2.5">
+            {roomy && piece.brief && <p className="line-clamp-3 text-[12px] leading-snug text-fg2">{piece.brief}</p>}
+            <button type="button" data-piece-make={piece.id} disabled={!!pieces.cantMake} title={pieces.cantMake ?? "jove makes it from the brief, here"} onPointerDown={(e) => e.stopPropagation()} onClick={() => pieces.onMake(piece)} className="pointer-events-auto flex h-7 items-center gap-1.5 rounded-md btn-primary px-2.5 text-[12px] font-medium hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
+              <Sparkles className="size-3.5" /> Make
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 interface BoardProps {
   board: Board
   box: Box
@@ -689,9 +802,10 @@ interface BoardProps {
   onPlayer: (player: CutPlayer | null) => void
   onPlaybackError: () => void
   onPoint?: (p: StagePoint) => void
+  piece?: ReactNode // its piece's state, at the label's end
 }
 
-function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop, playback, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError, onPoint }: BoardProps) {
+function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop, playback, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError, onPoint, piece }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
@@ -723,13 +837,15 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
   )
   return (
     <div data-item={board.id} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="group/video absolute" style={box}>
-      <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] flex-col gap-1">
+      <div data-label className="@container absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] flex-col gap-1">
         <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap" title={meta}>
-          <span className={`flex flex-none items-center gap-1 self-center font-medium ${selected ? "text-sulfur-ink" : "text-fg"}`}>
-            <Film size={11} strokeWidth={2} aria-hidden="true" className={selected ? "" : "text-fg3"} />
-            {board.cut?.name ?? stem(board.video.name)}
+          {/* Narrow, the details go first, then the name truncates: the label stays over its board. */}
+          <span className={`flex min-w-0 items-center gap-1 self-center font-medium ${selected ? "text-sulfur-ink" : "text-fg"}`}>
+            <Film size={11} strokeWidth={2} aria-hidden="true" className={`flex-none ${selected ? "" : "text-fg3"}`} />
+            <span className="truncate">{board.cut?.name ?? stem(board.video.name)}</span>
           </span>
-          <span className={`min-w-0 truncate ${board.importError ? "text-lava" : "text-fg3"}`}>{meta}</span>
+          <span className={`min-w-0 shrink-[40] truncate ${board.importError ? "text-lava" : "text-fg3"}`}>{meta}</span>
+          {piece}
         </div>
         {progress && (
           <div role="progressbar" aria-label={`${progress.what} ${board.video.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.at * 100)} className="h-[2px] overflow-hidden rounded-full bg-line">
@@ -1275,17 +1391,18 @@ interface DesignBoardProps {
   brand: Brand
   option?: { index: number; total: number } // one of a task's options
   onKeep: () => void
+  piece?: ReactNode // its piece's state, at the label's end
 }
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it.
 // Dragged, it moves whole, everything on it together; a double-click goes
 // inside, where each element (and a component's headline) moves on its own.
 // The Text and Shape tools go straight inside.
-function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onBoard, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep }: DesignBoardProps) {
+function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onBoard, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep, piece }: DesignBoardProps) {
   const direct = tool === "text" || tool === "shape"
   return (
     <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
-      <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
+      <div data-label className="@container absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
         <ImageIcon size={11} strokeWidth={2} aria-hidden="true" className={`flex-none self-center ${selected ? "text-sulfur-ink" : "text-fg3"}`} />
         <span data-board-name onClick={onBoard} title="Select the whole design (drag to move it)" className={`-ml-1 min-w-0 cursor-default truncate font-medium hover:underline ${selected && !inside ? "text-sulfur-ink" : selected ? "text-sulfur-ink/80" : "text-fg"}`}>
           {design.name}
@@ -1301,6 +1418,7 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
             </button>
           </span>
         )}
+        {piece}
       </div>
       <div
         role="button"

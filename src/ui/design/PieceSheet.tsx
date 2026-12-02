@@ -1,4 +1,4 @@
-import { Check, Clapperboard, Loader2, MessageSquare, RotateCcw, Sparkles, Trash2 } from "lucide-react"
+import { Check, Loader2, MessageSquare, RotateCcw, Sparkles, Trash2 } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { StatusIcon } from "@/components/icons"
 import { Button } from "@/components/ui/button"
@@ -9,11 +9,9 @@ import { KIND_LABELS, PIECE_COLUMNS, STATUS_ICON, STATUS_TITLES } from "@/lib/pi
 import { ago } from "@/lib/time"
 import type { Piece, PieceStatus } from "../../shared/project"
 import { AiMark } from "./AppSidebar"
-import { Preview, type PieceLook } from "./PieceCard"
 
 interface Props {
   piece: Piece | null
-  look: PieceLook | null
   project: string
   canMake: boolean // the AI is set up and free
   making: boolean // the AI is making this one now
@@ -21,15 +19,15 @@ interface Props {
   onMake: (p: Piece) => void
   onStatus: (p: Piece, s: PieceStatus) => void
   onBrief: (p: Piece, brief: string) => void
-  onCanvas: (p: Piece) => void
   onChanges: (p: Piece) => void // ask jove for changes: to it on the canvas, with the chat
   onRemove: (p: Piece) => void // a planned one, taken off
 }
 
-// PieceSheet: a piece opened, as jove's task sheet: where it is and what
-// it is, a look at it, its brief, and what can be done with it now: Make
-// (planned), Approve or ask for changes (in review), reopen (done).
-export function PieceSheet({ piece, look, project, canMake, making, onClose, onMake, onStatus, onBrief, onCanvas, onChanges, onRemove }: Props) {
+// PieceSheet: a piece opened from the canvas (its board's state, or its
+// planned frame), as jove's task sheet: where it is and what it is, its
+// brief, and what can be done with it now: Make (planned), Approve or ask
+// for changes (in review), reopen (done).
+export function PieceSheet({ piece, project, canMake, making, onClose, onMake, onStatus, onBrief, onChanges, onRemove }: Props) {
   const [brief, setBrief] = useState(piece?.brief ?? "")
   useEffect(() => setBrief(piece?.brief ?? ""), [piece?.id, piece?.brief])
   return (
@@ -43,11 +41,6 @@ export function PieceSheet({ piece, look, project, canMake, making, onClose, onM
                   {project}#{piece.number}
                 </SheetDescription>
                 <div className="ml-auto flex gap-1.5">
-                  {piece.board && (
-                    <Button variant="outline" size="sm" className="h-7" data-piece-canvas onClick={() => onCanvas(piece)}>
-                      <Clapperboard /> Open in Canvas
-                    </Button>
-                  )}
                   {!piece.board && (
                     <Button variant="ghost" size="sm" className="h-7 text-muted-foreground hover:text-destructive" onClick={() => onRemove(piece)}>
                       <Trash2 /> Remove
@@ -84,13 +77,11 @@ export function PieceSheet({ piece, look, project, canMake, making, onClose, onM
             </SheetHeader>
 
             <div className="grid gap-6 p-4">
-              {look && (look.frame || look.design) && <Preview look={look} className="rounded-lg border" />}
-
               {/* What to do with it now. */}
               <section className="grid gap-2">
                 {piece.status === "planned" && (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-3">
-                    <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">Nothing's made yet. jove makes it from the brief when you say so.</p>
+                    <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">Nothing's made yet. jove makes it from the brief, in its frame on the canvas, when you say so.</p>
                     <Button size="sm" data-piece-make disabled={!canMake} onClick={() => onMake(piece)}>
                       <Sparkles /> Make
                     </Button>
@@ -99,7 +90,7 @@ export function PieceSheet({ piece, look, project, canMake, making, onClose, onM
                 {piece.status === "making" && (
                   <div className="flex items-center gap-2 rounded-lg border border-running/40 bg-running/5 p-3 text-[13px]">
                     {making ? <Loader2 className="size-4 animate-spin text-running" /> : <StatusIcon status="running" />}
-                    <p className="min-w-0 flex-1 text-muted-foreground">{making ? "jove is making it…" : piece.by === "hand" ? "You're making it: change it on the Canvas, then mark it done." : "Being made."}</p>
+                    <p className="min-w-0 flex-1 text-muted-foreground">{making ? "jove is making it…" : piece.by === "hand" ? "You're making it: change it on its board, then mark it done." : "Being made."}</p>
                     {!making && (
                       <Button size="sm" variant="outline" onClick={() => onStatus(piece, piece.by === "hand" ? "done" : "review")}>
                         <Check /> {piece.by === "hand" ? "Mark done" : "Ready for review"}
@@ -121,7 +112,7 @@ export function PieceSheet({ piece, look, project, canMake, making, onClose, onM
                 {piece.status === "done" && (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-3">
                     <StatusIcon status="done" />
-                    <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">Approved. Export it from the Canvas.</p>
+                    <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">Approved. Export it from its board.</p>
                     {piece.board && (
                       <Button size="sm" variant="ghost" onClick={() => onStatus(piece, "review")}>
                         <RotateCcw /> Reopen

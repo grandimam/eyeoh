@@ -114,23 +114,28 @@ default, .dark for dark). The creative work sits on top, in jove's terms:
   planned (a brief, nothing made), making, in review (made, waiting for
   the creator), done (approved). Every board on the canvas has a piece (one
   put on by hand starts as making); one the AI makes is in review when
-  it's done. A planned piece is made only when the creator says Make (in
-  its sheet, or Make all on the board); the board the AI makes is the
-  piece's. Asking for changes to a piece sends it back to making until
-  the AI is done. Pieces live in the project (project.json), numbered, the
-  numbers never reused.
-- **A project's tabs** are jove's, with the creative work among them:
-  Board (the pieces in Planned, Making, In review, Done; empty columns
-  fold to a strip), List (grouped by state, what needs the creator first),
-  Canvas and Media (the canvas, the timeline, jove's chat on the right),
-  Insights (the pieces by state and kind, exports and approvals per day)
-  and Settings (its folder, its channel, the danger zone). A piece opens in
-  a sheet, as jove's task does: a look at it, its brief, and what can be
-  done now (Make, Approve or Ask for changes, Reopen); double-clicked, it
-  opens on the canvas. C opens New piece: one piece, said by hand, or a
-  brief that jove plans into pieces (planned: nothing's made yet). A
-  project with nothing in it opens on its Canvas; one with pieces, on its
-  Board.
+  it's done. A planned piece is made only when the creator says Make (on
+  its frame, in its sheet, or Make all under New piece's arrow); the board
+  the AI makes is the piece's. Asking for changes to a piece sends it back
+  to making until the AI is done. Pieces live in the project
+  (project.json), numbered, the numbers never reused.
+- **Pieces live on the canvas**, not on a board or a list of their own: a
+  project has a handful (a video, a Short or two, a thumbnail), and the
+  canvas already shows each one whole. A board's label ends with its
+  piece's state, as jove's state icon (in words too, "In review", when it's
+  waiting for the creator, with Approve beside it). A planned piece is an
+  empty frame the size of what it'll be, after the boards, where jove will
+  make it: its title above, its brief and Make inside. Pieces just planned
+  come into view. A click on a state, or on a frame's title, opens the
+  piece in a sheet, as jove's task does: its brief, and what can be done
+  now (Make, Approve or Ask for changes, Reopen, or Remove a planned one).
+- **A project's tabs** are Canvas and Media (the canvas, the timeline,
+  jove's chat on the right), and jove's Insights (the pieces by state and
+  kind, exports and approvals per day) and Settings (its folder, its
+  channel, the danger zone). A project always opens on its Canvas. N opens
+  New piece (C, jove's key for it, is Point and ask here): one piece, said
+  by hand; its arrow has Plan from a brief (jove plans the pieces; nothing's
+  made yet) and Make all planned.
 - **Channels are jove's groups.** Every project is in a channel (one not
   put anywhere is in the first, "My channel"); the sidebar lists each with
   its projects under it (jove's #), its row the channel's Overview: its

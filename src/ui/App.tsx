@@ -39,7 +39,7 @@ import type { CutPlayer } from "./player"
 import { indexAt, quote } from "./script"
 import { applyTheme, savedTheme, type Theme } from "./theme"
 import { ExportButton, type ExportState } from "./ExportButton"
-import { ChevronRight, Plus, Sparkles } from "lucide-react"
+import { ChevronDown, ChevronRight, Plus, Sparkles } from "lucide-react"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/Kbd"
@@ -50,11 +50,10 @@ import { cn } from "@/lib/utils"
 import { AppSidebar, type Screen } from "./design/AppSidebar"
 import { HomePage } from "./design/HomePage"
 import { ChannelPage } from "./design/ChannelPage"
-import { BoardView, ListView } from "./design/BoardView"
 import { PieceSheet } from "./design/PieceSheet"
 import { NewChannelDialog, NewPieceDialog } from "./design/NewPieceDialog"
 import { InsightsTab, SettingsTab } from "./design/ProjectTabs"
-import type { PieceLook } from "./design/PieceCard"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { DeleteProject } from "./DeleteProject"
 import { selectedRange, stem, type Board, type Clock, type LogEntry, type WordSelection } from "./types"
 
@@ -146,9 +145,8 @@ export function App() {
   // Where you are: Home, a channel's Overview, Settings, or the open
   // project; and in a project, which of its tabs.
   const [screen, setScreen] = useState<Screen>({ kind: "home" })
-  const [tab, setTab] = useState<ProjectTab>("board")
+  const [tab, setTab] = useState<ProjectTab>("canvas")
   const view: "canvas" | "media" | "other" = tab === "canvas" ? "canvas" : tab === "media" ? "media" : "other"
-  const pendingTab = useRef<ProjectTab | null>(null) // the tab a project opening now opens on
   const [pieces, setPieces] = useState<Piece[]>([])
   const [pieceOpen, setPieceOpen] = useState<string | null>(null) // a piece's sheet
   const [making, setMaking] = useState<string | null>(null) // the piece the AI is making
@@ -361,8 +359,8 @@ export function App() {
     return () => cancelAnimationFrame(frame)
   }, [selected])
 
-  // A project that opens is shown, on the tab it was opened for (its board,
-  // or the canvas for a new one); one that closes goes back Home.
+  // A project that opens is shown, on its canvas, where its pieces are; one
+  // that closes goes back Home.
   const lastDir = useRef<string | null>(null)
   useEffect(() => {
     const dir = project?.dir ?? null
@@ -370,16 +368,14 @@ export function App() {
     lastDir.current = dir
     setPieceOpen(null)
     if (dir) {
-      // A project with nothing in it yet opens on its canvas, to start.
-      setTab(pendingTab.current ?? (pieces.length > 0 ? "board" : "canvas"))
-      pendingTab.current = null
+      setTab("canvas")
       setScreen({ kind: "project" })
     } else setScreen((sc) => (sc.kind === "project" ? { kind: "home" } : sc))
-  }, [project?.dir]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project?.dir])
 
-  // A piece's sheet closes when you leave the project's board and list.
+  // A piece's sheet closes when you leave the canvas.
   useEffect(() => {
-    if (screen.kind !== "project" || (tab !== "board" && tab !== "list")) setPieceOpen(null)
+    if (screen.kind !== "project" || tab !== "canvas") setPieceOpen(null)
   }, [screen.kind, tab])
 
   // The channels, and who's at this Mac (for the sidebar's foot).
@@ -389,20 +385,20 @@ export function App() {
     void bridge.settings().then((st) => setUser(st.user), () => {})
   }, [bridge])
 
-  // C (or N) opens New piece on the board, the list and insights, as jove's
-  // New task (on the canvas, C is Point and ask).
+  // N opens New piece, anywhere in the project, as jove's New task (C, jove's
+  // key for it, is Point and ask on the canvas).
   useEffect(() => {
-    if (screen.kind !== "project" || !["board", "list", "insights"].includes(tab)) return
+    if (screen.kind !== "project") return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof HTMLElement ? e.target : null
-      if (!["c", "n"].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || t?.isContentEditable) return
+      if (e.key !== "n" || e.metaKey || e.ctrlKey || e.altKey || t?.isContentEditable) return
       if (t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.closest("[role=dialog]"))) return
       e.preventDefault()
       setNewPiece({ open: true, mode: "one" })
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [screen.kind, tab])
+  }, [screen.kind])
 
   const pauseAll = () => players.current.forEach((p) => p.pause())
 
@@ -759,8 +755,8 @@ export function App() {
   // A production: the creator's brief, planned by jove (nothing made), the
   // deliverables they pick made one by one as new boards, then reviewed. It
   // all lives in a chat entry.
-  // planPieces: a brief, planned by the AI into pieces on the board
-  // (planned: nothing's made until the creator says Make).
+  // planPieces: a brief, planned by the AI into pieces, shown on the canvas
+  // as empty frames (planned: nothing's made until the creator says Make).
   const planPieces = useCallback(
     async (brief: string, fromChat: boolean) => {
       if (!bridge || working || !project?.dir) throw new Error("the AI is busy")
@@ -775,8 +771,8 @@ export function App() {
         )
         setPieces(list)
         const n = plan.items.length
-        say({ who: "eyeoh", text: `${plan.note ? `${plan.note} ` : ""}I planned ${n === 1 ? "a piece" : `${n} pieces`}: they're on the Board. Say Make on the ones you want.` })
-        setTab("board")
+        say({ who: "eyeoh", text: `${plan.note ? `${plan.note} ` : ""}I planned ${n === 1 ? "a piece" : `${n} pieces`}: ${n === 1 ? "it's" : "they're"} on the canvas, where I'll make ${n === 1 ? "it" : "them"}. Say Make on the ones you want.` })
+        setTab("canvas")
       } catch (e) {
         const m = cleanError(e)
         if (!fromChat) throw new Error(m)
@@ -832,22 +828,22 @@ export function App() {
     },
     [bridge, note],
   )
-  // lookOf: what a piece looks like: its video's frame and length, or its design.
-  const lookOf = useCallback(
-    (x: Piece): PieceLook | null => {
-      if (!x.board) return null
-      const v = boards.find((b) => b.cut?.id === x.board)
-      if (v?.cut) {
-        const first = v.cut.clips[0]
-        const shots = v.index?.shots ?? []
-        const shot = (first && shots.find((sh) => first.inMs >= sh.startMs && first.inMs < sh.endMs)) ?? shots[0]
-        return { frame: shot?.frame, durationMs: boardDurationMs(v.cut), tall: v.cut.output.height > v.cut.output.width }
-      }
-      const d = designs.find((q) => q.id === x.board)
-      return d ? { design: d } : null
-    },
-    [boards, designs],
-  )
+  // The pieces, as the canvas shows them: on their boards' labels, and the
+  // ones with nothing made yet as frames where they'll be made.
+  const canvasPieces = useMemo(() => {
+    const byBoard: Record<string, Piece> = {}
+    for (const x of pieces) if (x.board) byBoard[x.board] = x
+    return {
+      byBoard,
+      planned: pieces.filter((x) => !x.board && (x.status === "planned" || x.status === "making")),
+      making,
+      cantMake: !ai?.ready ? "Set up the AI in Settings first" : working ? "jove is busy: Make when it's done" : null,
+      onOpen: (x: Piece) => setPieceOpen(x.id),
+      onMake: (x: Piece) => void makePiece(x),
+      onApprove: (x: Piece) => void updatePiece(x.id, { status: "done" }),
+    }
+  }, [pieces, making, ai?.ready, working, makePiece, updatePiece])
+  const plannedCount = canvasPieces.planned.filter((x) => x.status === "planned").length
 
   produceRef.current = startProduction
 
@@ -859,7 +855,6 @@ export function App() {
     async (paths: string[], brief: string, channel?: string) => {
       if (!bridge) return
       setPendingBrief(brief.trim() || null)
-      pendingTab.current = "canvas"
       try {
         await bridge.start(paths, projectNameFor(brief, paths), channel)
       } catch (e) {
@@ -1432,16 +1427,14 @@ export function App() {
   ) : null
   // New video: a new project (in a channel), open on its canvas.
   const newVideo = (channel?: string) => {
-    pendingTab.current = "canvas"
     void bridge?.newVideo(channel).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true }))
   }
-  // A project from the sidebar, Home or a channel: open on its board.
+  // A project from the sidebar, Home or a channel: open on its canvas.
   const openProjectAt = (dir: string) => {
     if (dir === project?.dir) {
-      setTab("board")
+      setTab("canvas")
       return setScreen({ kind: "project" })
     }
-    pendingTab.current = "board"
     void bridge?.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true }))
   }
   const showProject = (dir: string) => void bridge?.showProject(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show that folder.", detail: cleanError(e), problem: true }))
@@ -1613,9 +1606,28 @@ export function App() {
                     </Button>
                   )}
                   {tab === "canvas" && (sel || selDesign) && <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} />}
-                  <Button size="sm" variant={tab === "canvas" && (sel || selDesign) ? "outline" : "default"} className="h-7" data-new-piece-button onClick={() => setNewPiece({ open: true, mode: "one" })}>
-                    <Plus /> New piece <Kbd>C</Kbd>
-                  </Button>
+                  {/* New piece, with the other ways in under its arrow: a brief
+                      jove plans into pieces, and every planned one made. */}
+                  <div className="flex">
+                    <Button size="sm" variant={tab === "canvas" && (sel || selDesign) ? "outline" : "default"} className="h-7 rounded-r-none" data-new-piece-button onClick={() => setNewPiece({ open: true, mode: "one" })}>
+                      <Plus /> New piece <Kbd>N</Kbd>
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="sm" variant={tab === "canvas" && (sel || selDesign) ? "outline" : "default"} className="h-7 rounded-l-none border-l border-l-background/25 px-1.5" data-new-piece-menu aria-label="More ways to add pieces">
+                          <ChevronDown />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-52">
+                        <DropdownMenuItem data-plan-pieces onSelect={() => setNewPiece({ open: true, mode: "plan" })}>
+                          <Sparkles /> Plan from a brief…
+                        </DropdownMenuItem>
+                        <DropdownMenuItem data-make-all disabled={plannedCount === 0 || !!canvasPieces.cantMake} onSelect={() => void makeAll()}>
+                          <Sparkles /> {plannedCount > 0 ? `Make all ${plannedCount} planned` : "Make all planned"}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </>
               }
             >
@@ -1640,8 +1652,6 @@ export function App() {
             </TabBar>
             <div className="flex min-h-0 flex-1">
               <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {tab === "board" && <BoardView pieces={pieces} look={lookOf} onOpen={(x) => setPieceOpen(x.id)} onCanvas={pieceOnCanvas} onNew={() => setNewPiece({ open: true, mode: "one" })} onPlan={() => setNewPiece({ open: true, mode: "plan" })} onCanvasTab={() => setTab("canvas")} onMakeAll={ai?.ready && !working ? () => void makeAll() : undefined} />}
-                {tab === "list" && <ListView pieces={pieces} onOpen={(x) => setPieceOpen(x.id)} onNew={() => setNewPiece({ open: true, mode: "one" })} onPlan={() => setNewPiece({ open: true, mode: "plan" })} onCanvasTab={() => setTab("canvas")} />}
                 {tab === "insights" && <InsightsTab pieces={pieces} about={recentNow.find((p) => p.dir === project.dir)} />}
                 {tab === "settings" && (
                   <SettingsTab
@@ -1661,6 +1671,7 @@ export function App() {
           <CanvasView
             chromeInset={mac}
             toolbarSlot={toolSlot}
+            pieces={canvasPieces}
             exportButton={null}
             onHome={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             projectsPage={
@@ -1846,10 +1857,6 @@ export function App() {
       </SidebarInset>
       <PieceSheet
         piece={pieces.find((x) => x.id === pieceOpen) ?? null}
-        look={(() => {
-          const x = pieces.find((q) => q.id === pieceOpen)
-          return x ? lookOf(x) : null
-        })()}
         project={project?.name ?? ""}
         canMake={!!ai?.ready && !working}
         making={!!making && making === pieceOpen}
@@ -1857,10 +1864,6 @@ export function App() {
         onMake={(x) => void makePiece(x)}
         onStatus={(x, st) => void updatePiece(x.id, { status: st })}
         onBrief={(x, brief) => void updatePiece(x.id, { brief })}
-        onCanvas={(x) => {
-          setPieceOpen(null)
-          pieceOnCanvas(x)
-        }}
         onChanges={(x) => {
           setPieceOpen(null)
           pieceOnCanvas(x)
@@ -1881,7 +1884,7 @@ export function App() {
         onAdd={async (x) => {
           if (!bridge) return
           setPieces(await bridge.addPieces([{ title: x.title, kind: x.kind, brief: x.brief }], "hand"))
-          setTab("board")
+          setTab("canvas")
         }}
         onPlan={(brief) => planPieces(brief, false)}
       />
@@ -1924,12 +1927,10 @@ function freshChat(): ChatSession {
   return { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, title: NEW_CHAT, log: [], updatedAt: Date.now() }
 }
 
-// A project's tabs, as jove's (Board · List · …), with the creative work's
-// Canvas and Media among them.
-type ProjectTab = "board" | "list" | "canvas" | "media" | "insights" | "settings"
+// A project's tabs, in jove's tab strip: the Canvas (its pieces, where
+// they're made and changed), Media, and jove's Insights and Settings.
+type ProjectTab = "canvas" | "media" | "insights" | "settings"
 const PROJECT_TABS: Array<{ value: ProjectTab; label: string; attrs?: Record<string, string> }> = [
-  { value: "board", label: "Board" },
-  { value: "list", label: "List" },
   { value: "canvas", label: "Canvas" },
   { value: "media", label: "Media", attrs: { "data-media-button": "" } },
   { value: "insights", label: "Insights" },
