@@ -1,6 +1,7 @@
 import type { RecentProject } from "../shared/ipc"
-import { Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { Clapperboard, Film, Frame, Hand, Image as ImageIcon, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, Layers as LayersIcon, Moon, Sun } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode  } from "react"
+import { createPortal } from "react-dom"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
@@ -13,7 +14,6 @@ import { PagePicker } from "./PagePicker"
 import type { Theme } from "./theme"
 import { ProjectHome } from "./ProjectHome"
 import { ProjectsPage } from "./ProjectsPage"
-import { LibraryRail } from "./LibraryRail"
 import { strengthAt, type AppliedEffect } from "../shared/library"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./drag"
@@ -27,12 +27,12 @@ interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
   exportButton?: ReactNode // Export, for the selected board: the top bar's right end
   onHome?: () => void // back to all the projects
-  projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onShowProject" | "onForget" | "onDropFolder" | "home" | "onShowHome">
-  library: ComponentProps<typeof LibraryRail> | null // looks, effects and transitions, on the right
+  projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onStart" | "onChoose" | "onNewVideo" | "onShowProject" | "onForget" | "onDelete" | "onDropFolder" | "home" | "onShowHome">
   onBoard: (id: string) => void // a board as a whole: selected, nothing in it picked
   layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null }
   theme: Theme
   onTheme: (theme: Theme) => void
+  toolbarSlot?: HTMLElement | null // where the canvas's tools go: the page's tab row
   playback: Playback | null // the selected video's controls, drawn on it
   home: ComponentProps<typeof ProjectHome> | null // what's in the folder, while the project has nothing on its pages
   boards: Board[] // the ones on the page
@@ -117,7 +117,7 @@ const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint }: CanvasProps) {
+export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -160,7 +160,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, li
   live.current = { items, view, selected }
 
   // (Below, room for the ask bar and its suggestions.)
-  const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 64, bottom: 128 }
+  const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 28, bottom: 36 }
   const room = { width: Math.max(80, area.width - inset.left - inset.right), height: Math.max(80, area.height - inset.top - inset.bottom) }
 
   // fitTo zooms and pans so boards fill the room, no closer than cap.
@@ -341,9 +341,15 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, li
   // restart their players.
   const shownView = view ?? { x: inset.left, y: inset.top, k: 0.2 }
   const k = shownView.k
+  // The canvas's dots move and scale with it, as a sheet the boards sit on;
+  // kept between 14 and 44 px apart, however far it's zoomed.
+  let grid = 24 * (k > 0 && Number.isFinite(k) ? k : 1)
+  while (grid < 14) grid *= 2
+  while (grid > 44) grid /= 2
   return (
     <section
       aria-label="Canvas"
+      style={{ backgroundImage: "radial-gradient(circle, var(--color-dot) 1px, transparent 1.4px)", backgroundSize: `${grid}px ${grid}px`, backgroundPosition: `${shownView.x}px ${shownView.y}px` }}
       className={`relative min-h-0 flex-1 overflow-hidden bg-canvas ${dropping ? "outline-2 -outline-offset-8 outline-sulfur outline-dashed" : ""}`}
       onDragOver={(e) => {
         const asset = e.dataTransfer.types.includes(ASSET_MIME)
@@ -394,7 +400,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, li
         }}
       >
         {!project ? (
-          <ProjectsPage onOpen={onOpen} onNewProject={onNewProject} recent={recent} onOpenRecent={onOpenRecent} {...projectsPage} />
+          <ProjectsPage recent={recent} onOpenRecent={onOpenRecent} {...projectsPage} />
         ) : items.length === 0 ? (
           // The project's home while it has nothing on any page (App says);
           // an empty page of a project that does is just more canvas.
@@ -459,18 +465,16 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, li
           )
         )}
       </div>
-      {/* Where the traffic lights are: it moves the window, and shows nothing. */}
-      {chromeInset && !project && <div data-traffic-lights className="drag absolute top-0 left-0 z-20 h-12 w-[80px]" />}
-      {/* The top bar: docked, not floating. It holds the traffic lights (and
-          moves the window): the tools on the left, the library on the right. */}
-      {project && (
-      <div data-topbar className={`drag absolute inset-x-0 top-0 z-40 flex h-11 items-center gap-2 border-b border-line bg-panel pr-2 ${chromeInset ? "pl-[80px]" : "pl-2"}`}>
-      <ToolRail onHome={onHome} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
-      <div className="min-w-4 flex-1" />
-      {library && <LibraryRail {...library} />}
-      {exportButton && <div className="ml-1 border-l border-line pl-2">{exportButton}</div>}
-      </div>
-      )}
+      {/* The canvas's tools, in the page's tab row (as jove keeps a view's
+          controls at the right of its tabs): the tools and the zoom. */}
+      {project &&
+        toolbarSlot &&
+        createPortal(
+          <div data-topbar className="seg">
+            <ToolRail layers={layers} theme={theme} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+          </div>,
+          toolbarSlot,
+        )}
     </section>
   )
 }
@@ -495,7 +499,7 @@ interface ToolRailProps {
   pages?: ReactNode // the page picker, first
   zoom?: { k: number; onIn: () => void; onOut: () => void; onFit: () => void } // the canvas's zoom
   theme: Theme
-  onTheme: (theme: Theme) => void
+  onTheme?: (theme: Theme) => void
   layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null } // the selected design's layers, from a button
   onNewDesign?: (size: DesignSize) => void
   onNewVersion?: (aspect: Aspect) => void
@@ -526,16 +530,16 @@ function ToolRail({ onHome, pages, zoom, theme, onTheme, layers, onNewDesign, on
   return (
     <div role="toolbar" aria-label="Tools" aria-orientation="horizontal" className="group/rail relative flex min-w-0 items-center gap-0.5">
       {onHome && (
-        <div className="mr-0.5 border-r border-line pr-0.5">
-          <button type="button" data-home aria-label="All projects" title="All projects" onClick={onHome} className="group/home relative grid size-8 place-items-center rounded-md hover:bg-raised">
+        <div className="mr-0.5 border-r border-boardline pr-0.5">
+          <button type="button" data-home aria-label="All projects" title="All projects" onClick={onHome} className="group/home relative grid size-7 place-items-center rounded-md hover:bg-panel/70">
             <Mark size={18} />
             <span className="pointer-events-none absolute top-[calc(100%+8px)] left-0 z-30 rounded-md bg-fg px-2 py-1 text-[11px] whitespace-nowrap text-chrome opacity-0 group-hover/home:opacity-100">All projects</span>
           </button>
         </div>
       )}
-      {pages && <div className="mr-0.5 border-r border-line pr-0.5">{pages}</div>}
+      {pages && <div className="mr-0.5 border-r border-boardline pr-0.5">{pages}</div>}
       {layers && (
-        <button type="button" data-layers-button aria-label="Layers" aria-pressed={layers.open && !!layers.panel} disabled={!layers.panel} title={layers.panel ? "Layers: what's on the selected design or video" : "Select a design or a video to see its layers"} onClick={layers.onToggle} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${layers.open && layers.panel ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+        <button type="button" data-layers-button aria-label="Layers" aria-pressed={layers.open && !!layers.panel} disabled={!layers.panel} title={layers.panel ? "Layers: what's on the selected design or video" : "Select a design or a video to see its layers"} onClick={layers.onToggle} className={`grid size-7 place-items-center rounded-md disabled:opacity-40 ${layers.open && layers.panel ? "bg-panel text-fg elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}>
           <LayersIcon size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       )}
@@ -543,11 +547,11 @@ function ToolRail({ onHome, pages, zoom, theme, onTheme, layers, onNewDesign, on
       {TOOLS.map(([label, Icon], i) =>
         label === "New board" && onNewDesign ? (
           <div key={label} data-new-board className="relative">
-            <button type="button" aria-label={label} aria-expanded={menu} aria-haspopup="menu" title={label} onClick={() => setMenu((m) => !m)} className={`grid size-8 place-items-center rounded-md ${menu ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+            <button type="button" aria-label={label} aria-expanded={menu} aria-haspopup="menu" title={label} onClick={() => setMenu((m) => !m)} className={`grid size-7 place-items-center rounded-md ${menu ? "bg-panel text-fg elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}>
               <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
             {menu && (
-              <div role="menu" aria-label="New board" className="absolute top-[calc(100%+8px)] left-0 z-30 flex w-[230px] flex-col rounded-lg border border-line bg-panel p-1">
+              <div role="menu" aria-label="New board" className="absolute top-[calc(100%+8px)] left-0 z-30 flex w-[230px] flex-col rounded-xl bg-panel p-1 elev-float">
                 {video && onNewVersion && (
                   <>
                     <div className="t-label truncate px-2.5 pt-2 pb-1" title="A copy of the video in another shape, as a new board beside it">“{video.name}” in another shape</div>
@@ -601,38 +605,40 @@ function ToolRail({ onHome, pages, zoom, theme, onTheme, layers, onNewDesign, on
             aria-pressed={tool === TOOL_OF[label]}
             title={TOOL_TITLE[label] ?? label}
             onClick={() => onTool(TOOL_OF[label]!)}
-            className={`grid size-8 place-items-center rounded-md ${tool === TOOL_OF[label] ? "bg-sulfur-soft text-sulfur-ink" : "text-fg2 hover:bg-raised hover:text-fg"}`}
+            className={`grid size-7 place-items-center rounded-md ${tool === TOOL_OF[label] ? "bg-panel text-sulfur-ink elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}
           >
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : i === 0 ? (
-          <button key={label} type="button" aria-label={label} aria-pressed="true" className="grid size-8 place-items-center rounded-md bg-sulfur-soft text-sulfur-ink">
+          <button key={label} type="button" aria-label={label} aria-pressed="true" className="grid size-7 place-items-center rounded-md bg-panel text-sulfur-ink elev-card">
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : (
-          <button key={label} type="button" aria-label={label} disabled title={`${label} comes with the canvas tools`} className="grid size-8 place-items-center rounded-md text-fg2 disabled:cursor-not-allowed disabled:opacity-45">
+          <button key={label} type="button" aria-label={label} disabled title={`${label} comes with the canvas tools`} className="grid size-7 place-items-center rounded-md text-fg2 disabled:cursor-not-allowed disabled:opacity-45">
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ),
       )}
       {zoom && (
-        <div className="ml-0.5 flex items-center border-l border-line pl-0.5 text-[10.5px] text-fg2">
-          <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={zoom.onOut} className="grid size-8 place-items-center rounded-md text-[14px] hover:bg-raised hover:text-fg">
+        <div className="ml-0.5 flex items-center border-l border-boardline pl-0.5 text-[10.5px] text-fg2">
+          <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={zoom.onOut} className="grid size-7 place-items-center rounded-md text-[14px] hover:bg-panel/70 hover:text-fg">
             −
           </button>
-          <button type="button" data-canvas-zoom={zoom.k.toFixed(3)} title="Zoom to fit (⇧1)" onClick={zoom.onFit} className="t-tc h-7 min-w-10 rounded-md px-1 hover:bg-raised hover:text-fg">
+          <button type="button" data-canvas-zoom={zoom.k.toFixed(3)} title="Zoom to fit (⇧1)" onClick={zoom.onFit} className="t-tc h-7 min-w-10 rounded-md px-1 hover:bg-panel/70 hover:text-fg">
             {Math.round(zoom.k * 100)}%
           </button>
-          <button type="button" aria-label="Zoom in" title="Zoom in (⌘+)" onClick={zoom.onIn} className="grid size-8 place-items-center rounded-md text-[14px] hover:bg-raised hover:text-fg">
+          <button type="button" aria-label="Zoom in" title="Zoom in (⌘+)" onClick={zoom.onIn} className="grid size-7 place-items-center rounded-md text-[14px] hover:bg-panel/70 hover:text-fg">
             +
           </button>
         </div>
       )}
-      <div className="ml-0.5 border-l border-line pl-0.5">
-        <button type="button" data-theme-toggle aria-label={theme === "paper" ? "Dark theme" : "Light theme"} title={theme === "paper" ? "Dark theme" : "Light theme"} onClick={() => onTheme(theme === "paper" ? "io" : "paper")} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
-          {theme === "paper" ? <Moon size={15} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={15} strokeWidth={1.75} aria-hidden="true" />}
-        </button>
-      </div>
+      {onTheme && (
+        <div className="ml-0.5 border-l border-line pl-0.5">
+          <button type="button" data-theme-toggle aria-label={theme === "paper" ? "Dark theme" : "Light theme"} title={theme === "paper" ? "Dark theme" : "Light theme"} onClick={() => onTheme(theme === "paper" ? "io" : "paper")} className="grid size-7 place-items-center rounded-md text-fg2 hover:bg-panel/70 hover:text-fg">
+            {theme === "paper" ? <Moon size={15} strokeWidth={1.75} aria-hidden="true" /> : <Sun size={15} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -651,7 +657,13 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
   }
   return (
     <div data-empty className="pointer-events-none grid h-full place-items-center pb-16">
-      <p className="max-w-[360px] text-center text-[12px] leading-[1.55] text-fg3">An empty page. Drag files here from Files (⌘B), make a board from the toolbar, or ask jovio below.</p>
+      <div className="flex max-w-[360px] flex-col items-center gap-2.5 text-center">
+        <span className="mb-1 grid size-12 place-items-center rounded-2xl bg-panel text-sulfur-ink elev-float">
+          <Clapperboard size={20} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <p className="text-[14px] font-semibold tracking-[-0.01em] text-fg">Nothing on the canvas yet</p>
+        <p className="text-[12px] leading-[1.55] text-fg3">Drop your recordings here, or put them on from Media. Tell jovio what we're making on the right.</p>
+      </div>
     </div>
   )
 }
@@ -711,7 +723,10 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
     <div data-item={board.id} data-board={cut?.id ?? ""} data-import={state} data-duration={duration} data-export={board.exporting !== undefined ? "running" : undefined} className="group/video absolute" style={box}>
       <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] flex-col gap-1">
         <div className="flex min-w-0 items-baseline gap-2 text-[11px] whitespace-nowrap" title={meta}>
-          <span className={`flex-none font-medium ${selected ? "text-sulfur-ink" : "text-fg2"}`}>{board.cut?.name ?? stem(board.video.name)}</span>
+          <span className={`flex flex-none items-center gap-1 self-center font-medium ${selected ? "text-sulfur-ink" : "text-fg"}`}>
+            <Film size={11} strokeWidth={2} aria-hidden="true" className={selected ? "" : "text-fg3"} />
+            {board.cut?.name ?? stem(board.video.name)}
+          </span>
           <span className={`min-w-0 truncate ${board.importError ? "text-lava" : "text-fg3"}`}>{meta}</span>
         </div>
         {progress && (
@@ -726,7 +741,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
         aria-pressed={selected}
         onClick={onSelect}
         style={{ width: box.width, height: box.height }}
-        className={`relative overflow-hidden rounded-[3px] bg-black ${inside ? "outline-2 outline-offset-[3px] outline-sulfur outline-dashed" : selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : "ring-1 ring-boardline"}`}
+        className={`relative overflow-hidden rounded-[5px] bg-black elev-board ${inside ? "outline-2 outline-offset-[3px] outline-sulfur outline-dashed" : selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : ""}`}
       >
         <Stage
           src={board.index?.proxy ?? board.video.url}
@@ -752,7 +767,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
         {inside && <span data-inside-note className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/65 px-2.5 py-1 text-[11px] whitespace-nowrap text-white backdrop-blur">Cropping: drag the picture · Esc to finish</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left text-[11px] text-lava">{board.error}</span>}
       </button>
-      {playback && board.index && <PlayerControls {...playback} cut={cut} index={board.index} compact={box.width < 330} crop={croppable(board) ? { on: inside, toggle: onCrop } : undefined} />}
+      {playback && board.index && <PlayerControls {...playback} cut={cut} index={board.index} compact={box.width < 120} crop={croppable(board) ? { on: inside, toggle: onCrop } : undefined} />}
     </div>
   )
 }
@@ -1269,7 +1284,8 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
   return (
     <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
       <div data-label className="absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
-        <span data-board-name onClick={onBoard} title="Select the whole design (drag to move it)" className={`min-w-0 cursor-default truncate font-medium hover:underline ${selected && !inside ? "text-sulfur-ink" : selected ? "text-sulfur-ink/80" : "text-fg2"}`}>
+        <ImageIcon size={11} strokeWidth={2} aria-hidden="true" className={`flex-none self-center ${selected ? "text-sulfur-ink" : "text-fg3"}`} />
+        <span data-board-name onClick={onBoard} title="Select the whole design (drag to move it)" className={`-ml-1 min-w-0 cursor-default truncate font-medium hover:underline ${selected && !inside ? "text-sulfur-ink" : selected ? "text-sulfur-ink/80" : "text-fg"}`}>
           {design.name}
         </span>
         <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `${design.width}×${design.height}`}</span>
@@ -1278,7 +1294,7 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
             <span className="text-fg3">
               option {option.index} of {option.total}
             </span>
-            <button type="button" data-keep={design.id} onPointerDown={(e) => e.stopPropagation()} onClick={onKeep} title="Keep this one; the other options go (⌘Z brings them back)" className="h-5 rounded bg-primary px-1.5 text-[10.5px] font-medium text-on-primary hover:brightness-110">
+            <button type="button" data-keep={design.id} onPointerDown={(e) => e.stopPropagation()} onClick={onKeep} title="Keep this one; the other options go (⌘Z brings them back)" className="h-5 rounded btn-primary px-1.5 text-[10.5px] font-medium hover:brightness-110">
               Keep
             </button>
           </span>
@@ -1299,7 +1315,7 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
         }
         onKeyDown={(e) => !inside && e.key === "Enter" && (selected ? onEnter() : onSelect())}
         style={{ width: box.width, height: box.height }}
-        className={`relative rounded-[2px] ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default ring-1 ring-boardline"}`}
+        className={`relative rounded-[2px] elev-board ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default"}`}
       >
         {inside && <span data-inside-note className="pointer-events-none absolute -top-3 right-2 z-10 rounded-full bg-fg px-2.5 py-0.5 text-[10.5px] whitespace-nowrap text-chrome">Editing inside · Esc to finish</span>}
         <div className={`absolute inset-0 rounded-[2px] ${inside ? "" : "overflow-hidden"}`}>

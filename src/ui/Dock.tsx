@@ -52,7 +52,7 @@ export function Dock({ board, clock, selection, undoKey, onSelect, onEdit, onFra
   // The recordings the cut plays, with this board's own.
   const all = useMemo(() => (index && source ? { ...indexes, [source]: index } : indexes), [indexes, index, source])
   return (
-    <section aria-label={board.video.name} className="flex h-[330px] flex-none flex-col gap-2 border-t border-line bg-panel px-4 pt-2.5 pb-2">
+    <section aria-label={board.video.name} className="relative z-[1] flex h-[330px] flex-none flex-col gap-2 bg-panel px-4 pt-2.5 pb-2 elev-deck">
       {index ? (
         <>
           <div className="flex h-6 flex-none items-center gap-3">

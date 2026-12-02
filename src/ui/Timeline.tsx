@@ -169,8 +169,8 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
       heights.push(max === null ? null : Math.max(2, (Math.min(255, max * gain) / 255) * (h - 4)))
     }
     const css = getComputedStyle(document.documentElement)
-    const sulfur = css.getPropertyValue("--color-sulfur").trim() || "#f2b33d"
-    const lava = css.getPropertyValue("--color-lava").trim() || "#e5532b"
+    const sulfur = css.getPropertyValue("--color-sulfur").trim() || "#6e79e0"
+    const lava = css.getPropertyValue("--color-sulfur-ink").trim() || "#9aa2f0"
     for (const c of [quiet, hot]) {
       c.width = Math.round(width * dpr)
       c.height = Math.round(h * dpr)
@@ -179,7 +179,7 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
       g.scale(dpr, dpr)
       g.clearRect(0, 0, width, h)
       if (c === hot) {
-        // Hot at the middle, deeper at the tips, like a flame.
+        // The accent at the middle, lighter at the tips: a glow.
         const flame = g.createLinearGradient(0, 0, 0, h)
         flame.addColorStop(0, lava)
         flame.addColorStop(0.5, sulfur)
@@ -654,7 +654,7 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
                     onPoint(pointClip(i), { x: e.clientX, y: e.clientY })
                   }
                 }}
-                className={`absolute inset-y-0 overflow-hidden rounded-[4px] bg-[#16120e] ${picked === i ? "z-[5] ring-2 ring-sulfur" : ""}`}
+                className={`absolute inset-y-0 overflow-hidden rounded-[4px] bg-[#111214] ${picked === i ? "z-[5] ring-2 ring-sulfur" : ""}`}
                 style={{ left: x(left), width: `calc(${x(Math.max(0, shown))} - 2px)` }}
               >
                 {/* Film: sprocket holes along both edges, the frames between. */}
@@ -667,7 +667,7 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
                     .map((o) => (
                       <div key={o.si} data-shot={`${c.source}:${o.si}`} className="flex h-full flex-none overflow-hidden" style={{ width: `${((o.to - o.from) / len) * 100}%` }}>
                         {Array.from({ length: Math.max(1, Math.ceil((((o.to - o.from) / total) * width) / TILE)) }, (_, k) => (
-                          <img key={k} src={o.s.frame} alt="" draggable={false} className="h-full flex-none rounded-[2px] border-x-[1.5px] border-[#16120e] object-cover" style={{ width: TILE }} />
+                          <img key={k} src={o.s.frame} alt="" draggable={false} className="h-full flex-none rounded-[2px] border-x-[1.5px] border-[#111214] object-cover" style={{ width: TILE }} />
                         ))}
                       </div>
                     ))}
@@ -789,7 +789,7 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
           </span>
           <div role="list" aria-label="Effects" className="relative h-6 flex-1">
             {cut.effects.map((e) => (
-              <div role="listitem" key={e.id} data-applied-effect={e.slug} className={`absolute inset-y-0 flex items-center overflow-hidden rounded-[4px] text-[10.5px] ${e.kind === "look" ? "bg-sulfur-soft text-sulfur-ink" : "bg-raised text-fg2"}`} style={{ left: x(e.fromMs), width: `max(calc(${x((e.toMs ?? total) - e.fromMs)} - 1px), 48px)` }}>
+              <div role="listitem" key={e.id} data-applied-effect={e.slug} className={`absolute inset-y-0 flex items-center overflow-hidden rounded-[4px] text-[10.5px] ${e.kind === "look" ? "bg-[color-mix(in_srgb,var(--color-sulfur)_18%,var(--color-panel))] text-fg shadow-[inset_2px_0_0_var(--color-sulfur)]" : "bg-[color-mix(in_srgb,var(--color-violet)_18%,var(--color-panel))] text-fg shadow-[inset_2px_0_0_var(--color-violet)]"}`} style={{ left: x(e.fromMs), width: `max(calc(${x((e.toMs ?? total) - e.fromMs)} - 1px), 48px)` }}>
                 <button type="button" onClick={() => onSeek(e.fromMs)} className="h-full min-w-0 flex-1 truncate pl-1.5 text-left hover:text-fg" title={`${e.name} (${e.kind}): play from it`}>
                   {e.name}
                 </button>
@@ -820,7 +820,7 @@ export function Timeline({ cut, clock, indexes, names, onSeek, onRemoveZoom, onR
           </span>
           <div role="list" aria-label="Zooms" className="relative h-6 flex-1">
             {cut.zooms.map((z) => (
-              <div role="listitem" key={z.id} data-zoom={z.id} className="group/zoom absolute inset-y-0 flex items-center overflow-hidden rounded-[4px] bg-raised text-[10.5px] text-fg2" style={{ left: x(z.atMs), width: `max(${x(z.durationMs)}, 64px)` }}>
+              <div role="listitem" key={z.id} data-zoom={z.id} className="group/zoom absolute inset-y-0 flex items-center overflow-hidden rounded-[4px] bg-[color-mix(in_srgb,var(--color-teal)_18%,var(--color-panel))] text-[10.5px] text-fg shadow-[inset_2px_0_0_var(--color-teal)]" style={{ left: x(z.atMs), width: `max(${x(z.durationMs)}, 64px)` }}>
                 <button type="button" onClick={() => onSeek(z.atMs)} className="h-full min-w-0 flex-1 truncate pl-1.5 text-left hover:text-fg" title={`Zoom ${z.scale}× at ${formatTimecode(z.atMs)[0]}: play from it`}>
                   {z.scale}× zoom
                 </button>
@@ -847,6 +847,66 @@ function Playhead({ at, tall, glow, onGrab }: { at: string; tall?: boolean; glow
       {onGrab && <span data-playhead-grab onPointerDown={onGrab} title="Drag to move the playhead" className="pointer-events-auto absolute inset-y-0 left-1/2 w-3 -translate-x-1/2 cursor-ew-resize" />}
       {tall && <span data-playhead-knob onPointerDown={onGrab} className={`absolute -top-[2px] left-1/2 size-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-sulfur shadow-[0_0_0_2px_var(--color-panel)] ${onGrab ? "pointer-events-auto cursor-grab active:cursor-grabbing" : ""}`} />}
     </span>
+  )
+}
+
+// EmptyTimeline: the timeline with no video picked, so the editor never
+// looks empty: the ruler, a blank strip of film, a flat line of sound. A
+// recording dropped on it from Media goes on the canvas, picked.
+export function EmptyTimeline({ onDropAsset }: { onDropAsset?: (a: DraggedAsset) => void }) {
+  const [over, setOver] = useState(false)
+  const label = "grid w-7 flex-none place-items-center text-fg3"
+  return (
+    <div
+      data-empty-timeline
+      className="flex flex-none flex-col gap-1 select-none"
+      onDragOver={(e) => {
+        if (!onDropAsset || !e.dataTransfer.types.includes(ASSET_MIME)) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        const raw = e.dataTransfer.getData(ASSET_MIME)
+        if (!raw || !onDropAsset) return
+        e.preventDefault()
+        try {
+          onDropAsset(JSON.parse(raw) as DraggedAsset)
+        } catch {
+          // not one of ours
+        }
+      }}
+    >
+      <div className="flex">
+        <span className={label} />
+        <div className="relative h-4 flex-1">
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+            <span key={i} className="t-tc absolute top-0 h-full border-l border-line pl-1 text-[9.5px] leading-4 text-fg3/70" style={{ left: `${i * 10}%` }}>
+              {formatTimecode(i * 5000)[0]}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="flex">
+        <span className={label}>
+          <Film size={12} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <div className={`relative h-12 flex-1 overflow-hidden rounded-[5px] bg-[#111214]/80 ${over ? "ring-2 ring-sulfur" : ""}`}>
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[8px] opacity-40" style={SPROCKETS} />
+          <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[8px] opacity-40" style={SPROCKETS} />
+          <span className="absolute inset-0 grid place-items-center text-[11px] text-white/55">Pick a video on the canvas, or drop a recording here from Media</span>
+        </div>
+      </div>
+      <div className="flex">
+        <span className={label}>
+          <AudioLines size={12} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <div className="relative h-8 flex-1 rounded-[6px] bg-raised/40">
+          <span aria-hidden="true" className="absolute inset-x-2 top-1/2 h-px -translate-y-1/2 border-t border-dotted border-fg3/50" />
+        </div>
+      </div>
+    </div>
   )
 }
 

@@ -20,7 +20,7 @@ import { BOARD_TOOLS, boardTool, RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, typ
 import { shortOf } from "../shared/timeline"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
-import type { PlanItem, PointedAt } from "../shared/ipc"
+import type { DeliverableKind, PlanItem, PointedAt, ProductionPlan } from "../shared/ipc"
 import type { Asset } from "./projects"
 
 export const OPENROUTER_URL = "https://openrouter.ai/api"
@@ -143,6 +143,34 @@ export class Assistant {
     private readonly call: ModelCaller,
     private readonly model: string,
   ) {}
+
+  // propose plans a production from a brief: what to make, each with the
+  // task jovio will carry out to make it. One call, one tool; it reads the
+  // recordings' transcripts and the notes, and makes nothing.
+  async propose(brief: string, ctx: BoardContext, signal: AbortSignal): Promise<ProductionPlan> {
+    const recordings = (ctx.recordings ?? []).filter((r) => !r.source.still)
+    const content: Anthropic.ContentBlockParam[] = recordings.slice(0, 4).map((r) => ({ type: "text" as const, text: describeRecording(r) }))
+    const notes = ctx.notes?.trim()
+    content.push({ type: "text", text: notes ? `The creator's notes, which come first:\n${notes}` : "There are no notes yet." })
+    content.push({ type: "text", text: `${describeProject(ctx.boards ?? [], null, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nThe brief: ${brief}` })
+    // Not a forced tool choice: some models on OpenRouter refuse one. The
+    // prompt asks for the tool; a reply without it gets one reminder.
+    const ask = (messages: Anthropic.MessageParam[]) => this.call({ model: this.model, max_tokens: 6000, system: PLAN_SYSTEM, tools: [PROPOSE_TOOL], messages }, signal)
+    const toolUse = (m: Anthropic.Message) => m.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === PROPOSE_TOOL.name)
+    const first: Anthropic.MessageParam[] = [{ role: "user", content }]
+    let res = await ask(first)
+    let cost = (res.usage as { cost?: number } | undefined)?.cost
+    if (!toolUse(res)) {
+      res = await ask([...first, { role: "assistant", content: res.content }, { role: "user", content: "Give the plan now, by calling propose_plan." }])
+      const more = (res.usage as { cost?: number } | undefined)?.cost
+      if (typeof more === "number") cost = (cost ?? 0) + more
+    }
+    const use = toolUse(res)
+    if (!use) throw new Error("jovio didn't come back with a plan")
+    const plan = proposalInput.safeParse(use.input)
+    if (!plan.success) throw new Error(`jovio's plan didn't make sense: ${plan.error.issues.map((i) => i.message).join("; ")}`)
+    return { note: plan.data.note, items: plan.data.items, costUsd: typeof cost === "number" ? cost : null }
+  }
 
   forget(chat: string) {
     this.histories.delete(chat)
@@ -275,6 +303,50 @@ function savedConversation(c: unknown): SavedConversation | null {
 function changedDrafts(drafts: Map<string, Board>, originals: Map<string, Board>): Board[] {
   return [...drafts.values()].filter((b) => originals.get(b.id) !== b)
 }
+
+// Planning a production: the deliverables for a brief, before anything is
+// made.
+const DELIVERABLE_KINDS = ["main", "short", "thumbnail", "design", "other"] as const satisfies readonly DeliverableKind[]
+const proposalInput = z.object({
+  note: z.string().max(600),
+  items: z
+    .array(z.object({ kind: z.enum(DELIVERABLE_KINDS), title: z.string().min(1).max(80), detail: z.string().min(1).max(300), request: z.string().min(1).max(3000) }))
+    .min(1)
+    .max(8),
+})
+const PROPOSE_TOOL: Anthropic.Tool = {
+  name: "propose_plan",
+  description: "Propose what to make for the brief, before anything is made: the deliverables the creator will tick, each with the task you'll carry out to make it.",
+  input_schema: {
+    type: "object",
+    properties: {
+      note: { type: "string", description: "one or two sentences to the creator about the plan: what you'll make and anything you assumed" },
+      items: {
+        type: "array",
+        minItems: 1,
+        maxItems: 8,
+        items: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: [...DELIVERABLE_KINDS], description: "main: the main video; short: a vertical Short; thumbnail; design: another design (a post, an end card); other" },
+            title: { type: "string", description: "what it is, in the creator's words, short: \"Main cut\", \"Short: the pricing story\", \"Thumbnail options\"" },
+            detail: { type: "string", description: "one sentence: what you'll do to make it, so the creator can decide" },
+            request: { type: "string", description: "the full task you'll carry out later to make it, as an instruction to yourself: which recording, which moments (ms), which tools, the brief's wishes that apply. It makes new boards and changes nothing else." },
+          },
+          required: ["kind", "title", "detail", "request"],
+        },
+      },
+    },
+    required: ["note", "items"],
+  },
+}
+const PLAN_SYSTEM = `You are jovio, an AI production partner for a creator. They've given you a brief for a production (this week's video, a launch, a series of Shorts) and their recordings. Plan it: answer only by calling propose_plan with the deliverables to make. You make nothing now; the creator ticks what they want, then you make each one as its own task, in order, with your tools.
+
+- Make what the brief asks for. When it's open ("make this week's video"), propose what a channel like theirs needs, from the notes: usually the main cut, two or three Shorts from its strongest moments, and thumbnail options. Never more than 8 deliverables; fewer is better.
+- Order them so each can use what came before: the main cut first, then Shorts (from the main cut, by name), then thumbnails and designs.
+- Read the transcripts to plan concretely: for a Short, the moment it's from (ms of the recording or of the main cut) and why it stands on its own; for the main cut, what goes (pauses, filler, false starts, a weak intro) and what stays.
+- Each request is the instruction you'll follow later, complete on its own: name the recording and the boards to make, the moments, the tools (new_video_board, cut_words, cut, keep_only, arrange, set_captions, set_audio, make_version with from_ms and to_ms, create_design, add_component, grab_frame, apply_effect…), and the brief's wishes that apply. Each makes new boards, named for what they are, and changes nothing else.
+- Titles and details are for the creator: plain words, no tool names.`
 
 const SYSTEM = `You are jovio, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
 

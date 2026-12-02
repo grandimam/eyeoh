@@ -30,7 +30,7 @@ function Toast({ toast, onDismiss, onShowFile }: { toast: LogEntry; onDismiss: (
     return () => clearTimeout(t)
   }, []) // once, when it appears
   return (
-    <div data-toast={toast.id} role={toast.problem ? "alert" : "status"} className="pointer-events-auto relative rounded-lg border border-line bg-panel px-3.5 py-2.5 pr-9 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
+    <div data-toast={toast.id} role={toast.problem ? "alert" : "status"} className="pointer-events-auto relative rounded-lg bg-panel px-3.5 py-2.5 pr-9 elev-float">
       <p className={`text-[12px] ${toast.problem ? "text-lava" : "text-fg"}`}>{toast.text}</p>
       {toast.detail && <div data-detail className="mt-0.5 text-[11px] text-fg3">{toast.detail}</div>}
       {toast.file && onShowFile && (

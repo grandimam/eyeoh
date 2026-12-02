@@ -26,7 +26,7 @@ export const INSPECTOR_WIDTH = 264
 export function DesignInspector({ design, selected, editor, onBoardChange, images, onBoard }: Props) {
   const el = useMemo(() => (selected ? byPath(parseBody(design.html), selected) : null), [design.html, selected])
   return (
-    <section data-inspector aria-label="Inspector" className="flex h-[196px] flex-none border-t border-line bg-panel">
+    <section data-inspector aria-label="Inspector" className="relative z-[1] flex h-[196px] flex-none bg-panel elev-deck">
       <div className="flex w-[168px] flex-none flex-col border-r border-line px-4 py-2.5">
         {el && (
           <button type="button" data-inspector-board onClick={onBoard} title="Select the whole design" className="-ml-1 mb-0.5 w-fit max-w-full truncate rounded px-1 text-left text-[11px] text-fg3 hover:bg-raised hover:text-fg2">

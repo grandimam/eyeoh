@@ -1,6 +1,7 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Sparkles, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Sparkles, LayoutGrid, Loader2, Minus, Square, SquarePen, Trash2, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
+import type { AgentQuestion, PlanItem, Production, RecentProject } from "../shared/ipc"
+import { Mark } from "./Mark"
 import type { LogEntry } from "./types"
 
 // A chat: one conversation with the AI, as in Claude.
@@ -36,6 +37,21 @@ interface Props {
   needsKey?: boolean // no OpenRouter key yet: the box asks for one
   onSetKey?: (key: string) => Promise<string | null> // a problem, or null when it's kept
   onStop: () => void
+  // A production in the chat: pick what to make, make it, show and mark
+  // what's made.
+  production?: ProductionHandlers
+  // Docked: jovio's panel at the right of the window, as jove's task panel:
+  // the chat fills it, always open, the box at its foot.
+  docked?: boolean
+  onClose?: () => void // close the panel
+  openKey?: number // a new number opens the key form (from the sidebar)
+}
+
+export interface ProductionHandlers {
+  onToggle: (entryId: number, itemId: string) => void
+  onMake: (entryId: number) => void
+  onShow: (boards: string[]) => void
+  onApprove: (entryId: number, itemId: string) => void
 }
 
 // AskBar: the AI, always in one place at the bottom of the canvas, and
@@ -45,16 +61,20 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey, production, docked, onClose, openKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
   const [draft, setDraft] = useState("")
-  const [open, setOpen] = useState(false)
+  const [openState, setOpen] = useState(false)
+  const open = docked || openState
   // Folded to a small pill when not in use, so it hides little of the
   // canvas; the key form opens only when asked for.
   const [active, setActive] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
+  useEffect(() => {
+    if (openKey) setKeyOpen(true)
+  }, [openKey])
   const [menu, setMenu] = useState(false)
   const [projects, setProjects] = useState(false) // the project chooser
   // @mentions: the file names that match what's typed after an @.
@@ -82,6 +102,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
   useEffect(() => {
     const down = (e: MouseEvent) => {
       if (root.current?.contains(e.target as Node)) return
+      if (docked) return void (setMenu(false), setProjects(false))
       setMenu(false)
       setProjects(false)
       if (!working) setOpen(false)
@@ -109,10 +130,13 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
       window.removeEventListener("mousedown", down)
       window.removeEventListener("keydown", key)
     }
-  }, [working])
+  }, [working, docked])
 
   const question = run?.question ?? null
-  const expanded = active || open || menu || projects || !!working || !!draft.trim() || !!question || keyOpen
+  const expanded = docked || active || open || menu || projects || !!working || !!draft.trim() || !!question || keyOpen
+  // Lists that open above the box: over the bar, or in the panel just
+  // above its foot.
+  const above = docked ? "bottom-[64px]" : "bottom-[calc(100%+8px)]"
   // Opened, the box takes the typing.
   useEffect(() => {
     if (active) box.current?.focus()
@@ -155,14 +179,14 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
     const d = new Date(t)
     return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" })
   }
-  const card = "rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.12)]"
+  const card = docked ? "rounded-xl border border-line bg-panel shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_24px_-10px_rgb(0_0_0/0.22)]" : "rounded-xl border border-line bg-panel elev-float"
 
   return (
-    <div ref={root} data-askbar data-folded={expanded ? undefined : ""} className="pointer-events-none absolute bottom-4 left-1/2 z-30 w-[min(600px,calc(100%-120px))] -translate-x-1/2 [&>*]:pointer-events-auto">
+    <div ref={root} data-askbar data-docked={docked ? "" : undefined} data-folded={expanded ? undefined : ""} className={docked ? "relative flex h-full min-h-0 flex-col" : "pointer-events-none absolute bottom-4 left-1/2 z-30 w-[min(600px,calc(100%-120px))] -translate-x-1/2 [&>*]:pointer-events-auto"}>
       {(menu || open) && (
-        <div className="absolute right-0 bottom-[calc(100%+8px)] left-0 flex flex-col gap-2">
+        <div className={docked ? "relative flex min-h-0 flex-1 flex-col" : "absolute right-0 bottom-[calc(100%+8px)] left-0 flex flex-col gap-2"}>
           {menu && (
-            <div role="menu" aria-label="Chats" className={`flex max-h-[300px] flex-col overflow-y-auto p-1 ${card}`}>
+            <div role="menu" aria-label="Chats" className={`flex max-h-[300px] flex-col overflow-y-auto p-1 ${card} ${docked ? "absolute top-11 right-2 left-2 z-20" : ""}`}>
               <button type="button" role="menuitem" onClick={() => (onNewChat(), setMenu(false), setOpen(true), box.current?.focus())} className="flex h-8 items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
                 <SquarePen size={13} strokeWidth={1.75} aria-hidden="true" />
                 New chat
@@ -181,8 +205,9 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             </div>
           )}
           {open && (
-            <div data-thread data-blaze={working ? "" : undefined} className={`flex flex-col ${working ? "blaze max-h-[min(520px,46vh)]" : "max-h-[min(380px,40vh)] overflow-hidden"} ${card}`}>
-              <div className="flex h-9 flex-none items-center gap-1 border-b border-line px-2">
+            <div data-thread data-blaze={working && !docked ? "" : undefined} className={docked ? "flex min-h-0 flex-1 flex-col" : `flex flex-col ${working ? "blaze max-h-[min(520px,46vh)]" : "max-h-[min(380px,40vh)] overflow-hidden"} ${card}`}>
+              <div className={`flex flex-none items-center gap-1 border-b border-line px-2 ${docked ? "h-11" : "h-9"}`}>
+                {docked && <Sparkles size={13} strokeWidth={2} aria-hidden="true" className="ml-1 flex-none text-sulfur-ink" />}
                 <button type="button" aria-label="Chats" aria-haspopup="menu" aria-expanded={menu} disabled={!!working} onClick={() => setMenu((m) => !m)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg hover:bg-raised disabled:opacity-60">
                   <span data-current-chat className="truncate font-medium">
                     {current?.title ?? "New chat"}
@@ -192,15 +217,34 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 <button type="button" aria-label="New chat" title="New chat" disabled={!!working} onClick={() => (onNewChat(), box.current?.focus())} className="ml-auto grid size-7 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
                   <SquarePen size={13} strokeWidth={1.75} aria-hidden="true" />
                 </button>
-                <button type="button" aria-label="Fold the chat away" title="Fold away (esc)" onClick={() => setOpen(false)} className="grid size-7 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
-                  <Minus size={13} strokeWidth={1.75} aria-hidden="true" />
-                </button>
+                {docked ? (
+                  onClose && (
+                    <button type="button" data-close-panel aria-label="Close jovio's panel" title="Close (⌘K opens it)" onClick={onClose} className="grid size-7 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
+                      <Minus size={13} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  )
+                ) : (
+                  <button type="button" aria-label="Fold the chat away" title="Fold away (esc)" onClick={() => setOpen(false)} className="grid size-7 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
+                    <Minus size={13} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                )}
               </div>
-              <div role="log" className="flex min-h-[56px] flex-col gap-3.5 overflow-y-auto px-3.5 py-3">
-                {log.length === 0 && !working && <p className="text-[12px] text-fg3">Nothing in this chat yet.</p>}
-                {log.map((e) => (
-                  <div key={e.id} data-entry={e.who} className={e.who === "you" ? "max-w-[85%] self-end rounded-lg bg-raised px-3 py-1.5" : ""}>
-                    <p className={`text-[13px] whitespace-pre-wrap ${e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>
+              <div role="log" className={`flex flex-col gap-3.5 overflow-y-auto px-3.5 py-3 ${docked ? "min-h-0 flex-1" : "min-h-[56px]"}`}>
+                {log.length === 0 && !working && !docked && <p className="text-[12px] text-fg3">Nothing in this chat yet.</p>}
+                {log.map((e) =>
+                  e.who === "you" ? (
+                    // The creator's: on the right, in a soft bubble.
+                    <div key={e.id} data-entry="you" className="flex justify-end">
+                      <p className="max-w-[85%] rounded-[16px] rounded-br-[5px] btn-primary px-3 py-2 text-[13px] leading-[1.5] whitespace-pre-wrap">{e.text}</p>
+                    </div>
+                  ) : (
+                  // jovio's: on the left, under its mark and name.
+                  <div key={e.id} data-entry={e.who} className="flex gap-2.5">
+                    <Avatar />
+                    <div className="min-w-0 flex-1">
+                    <div className="mb-0.5 text-[11.5px] font-medium text-fg2">jovio</div>
+                    {e.text && <p className={`text-[13px] leading-[1.55] whitespace-pre-wrap ${e.problem ? "text-lava" : "text-fg"}`}>{e.text}</p>}
+                    {e.production && <ProductionCard entryId={e.id} p={e.production} busy={!!working} on={production} />}
                     {e.plan && <Plan items={e.plan} />}
                     {e.steps && (
                       <details className="mt-1.5 text-[11.5px] text-fg3">
@@ -226,10 +270,15 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                         {e.detail}
                       </div>
                     )}
+                    </div>
                   </div>
-                ))}
+                  ),
+                )}
                 {working && (
-                  <div data-run className="flex flex-col gap-2">
+                  <div className="flex gap-2.5">
+                  <Avatar />
+                  <div data-run className="flex min-w-0 flex-1 flex-col gap-2">
+                    <div className="-mb-1.5 text-[11.5px] font-medium text-fg2">jovio</div>
                     {run && run.plan.length > 0 && <Plan items={run.plan} live />}
                     {run && run.steps.length > 0 && (
                       <ul data-steps className="flex flex-col gap-0.5 text-[11.5px] text-fg3">
@@ -259,6 +308,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                       </p>
                     )}
                   </div>
+                  </div>
                 )}
                 <div ref={end} />
               </div>
@@ -266,7 +316,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           )}
         </div>
       )}
-      {projects && (
+      {projects && !docked && (
         <div role="menu" aria-label="Projects" className={`absolute bottom-[calc(100%+8px)] left-0 z-10 flex w-[300px] flex-col p-1 ${card}`}>
           {recent.map((p) => (
             <button
@@ -312,7 +362,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
         </div>
       )}
       {cmds.length > 0 && (
-        <div role="listbox" aria-label="Recipes" className={`absolute right-0 bottom-[calc(100%+8px)] left-0 z-10 flex max-h-[300px] flex-col overflow-y-auto p-1 ${card}`}>
+        <div role="listbox" aria-label="Recipes" className={`absolute right-0 ${above} left-0 z-10 flex max-h-[300px] flex-col overflow-y-auto p-1 ${card} ${docked ? "mx-2" : ""}`}>
           {cmds.map((r, i) => (
             <button
               key={r.name}
@@ -334,7 +384,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
         </div>
       )}
       {mention && matches.length > 0 && (
-        <div role="listbox" aria-label="Files" className={`absolute right-0 bottom-[calc(100%+8px)] left-0 z-10 flex max-h-[260px] flex-col overflow-y-auto p-1 ${card}`}>
+        <div role="listbox" aria-label="Files" className={`absolute right-0 ${above} left-0 z-10 flex max-h-[260px] flex-col overflow-y-auto p-1 ${card} ${docked ? "mx-2" : ""}`}>
           {matches.map((f, i) => (
             <button
               key={f}
@@ -357,7 +407,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
       {needsKey && onSetKey && keyOpen && (
         <form
           data-key-form
-          className={`mb-2 flex flex-col gap-2 p-3 ${card}`}
+          className={`flex flex-col gap-2 p-3 ${card} ${docked ? "mx-2 mb-2" : "mb-2"}`}
           onSubmit={(e) => {
             e.preventDefault()
             if (!key.trim() || savingKey) return
@@ -375,7 +425,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           <p className="text-[12px] text-fg">jovio's AI runs on your OpenRouter key: paste it once and it's kept, encrypted, on this Mac.</p>
           <div className="flex gap-1.5">
             <input aria-label="OpenRouter key" type="password" autoComplete="off" spellCheck={false} placeholder="sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} className="h-8 min-w-0 flex-1 rounded-md bg-raised px-2.5 text-[12px] text-fg outline-none" />
-            <button type="submit" disabled={!key.trim() || savingKey} className="h-8 rounded-md bg-primary px-3 text-[12px] font-medium text-on-primary hover:brightness-110 disabled:opacity-50">
+            <button type="submit" disabled={!key.trim() || savingKey} className="h-8 rounded-md btn-primary px-3 text-[12px] font-medium hover:brightness-110 disabled:opacity-50">
               {savingKey ? "Checking…" : "Save"}
             </button>
           </div>
@@ -383,7 +433,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
         </form>
       )}
       {/* Folded: a small "Ask jovio" pill that opens the bar (⌘K or / too). */}
-      {!expanded && (
+      {!expanded && !docked && (
         <button
           type="button"
           data-ask-pill
@@ -400,12 +450,12 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
         </button>
       )}
       {/* While it works, the chat blazes: the open chat, or else the bar. */}
-      <div data-blaze={working && !open ? "" : undefined} className={`${card} ${working && !open ? "blaze" : ""} ${expanded ? "" : "hidden"}`}>
+      <div data-blaze={working && (!open || docked) ? "" : undefined} className={`${card} ${working && (!open || docked) ? "blaze" : ""} ${expanded ? "" : "hidden"} ${docked ? "m-2 mt-0 flex-none transition-[border-color,box-shadow] focus-within:border-sulfur/60 focus-within:ring-4 focus-within:ring-sulfur/12" : ""}`}>
         <div className="flex items-end gap-1.5 p-1.5">
           <button type="button" aria-label="Chat history" title="Chats" disabled={!!working} onClick={() => setMenu((m) => !m)} className="grid size-8 flex-none place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40">
             <History size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
-          {project && (
+          {project && !docked && (
             <button type="button" data-project aria-haspopup="menu" aria-expanded={projects} title={`${project.path} · click for another project`} onClick={() => (setProjects((p) => !p), setMenu(false))} className="mb-1 h-6 max-w-[160px] flex-none truncate rounded-md px-1.5 text-[11.5px] text-fg3 hover:bg-raised hover:text-fg2">
               {project.name}
             </button>
@@ -473,7 +523,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 e.preventDefault()
                 ask(draft)
               } else if (e.key === "Escape") {
-                setOpen(false)
+                if (!docked) setOpen(false)
                 setMenu(false)
                 if (!draft.trim()) setActive(false)
                 box.current?.blur()
@@ -488,13 +538,22 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
               <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />
             </button>
           ) : (
-            <button type="button" onClick={() => ask(draft)} disabled={(!canAsk && !question) || !draft.trim()} aria-label="Send" title={status} className="grid size-8 flex-none place-items-center rounded-lg bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3">
+            <button type="button" onClick={() => ask(draft)} disabled={(!canAsk && !question) || !draft.trim()} aria-label="Send" title={status} className="grid size-8 flex-none place-items-center rounded-lg btn-primary hover:brightness-110 disabled:cursor-not-allowed">
               <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
     </div>
+  )
+}
+
+// Avatar: jovio's mark, beside what it says.
+function Avatar() {
+  return (
+    <span aria-hidden="true" className="mt-0.5 grid size-6 flex-none place-items-center rounded-full bg-[linear-gradient(140deg,#8e97ff,#5a4bd4)] shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_2px_6px_-1px_rgb(90_75_212/0.55)]">
+      <Mark size={13} color="#fff" />
+    </span>
   )
 }
 
@@ -505,6 +564,84 @@ function RewindButton({ step, label, disabled, onClick }: { step: number; label:
     <button type="button" data-rewind={step} disabled={disabled} aria-label={step < 0 ? "Go back to before this task" : `Go back to after: ${label}`} onClick={onClick} className="invisible flex-none rounded px-1 text-[11px] text-fg3 group-hover/step:visible hover:text-fg hover:underline disabled:hidden">
       Back to here
     </button>
+  )
+}
+
+// ProductionCard: a production in the chat. The brief; jovio's plan, to
+// tick (nothing is made until "Make these"); then each deliverable as it's
+// made, with what jovio did, Show to see it and a mark when it looks good.
+function ProductionCard({ entryId, p, busy, on }: { entryId: number; p: Production; busy: boolean; on?: ProductionHandlers }) {
+  const chosen = p.items.filter((i) => i.chosen)
+  const made = chosen.filter((i) => i.status === "done")
+  const good = made.filter((i) => i.approved)
+  return (
+    <div data-production={p.phase} className="flex flex-col gap-2.5 rounded-xl border border-line bg-raised/40 p-3">
+      <div className="flex items-center gap-1.5 text-[11px] text-fg3">
+        <Sparkles size={11} strokeWidth={2} aria-hidden="true" className="text-sulfur-ink" />
+        {p.phase === "planning" ? "Planning" : p.phase === "proposed" ? "The plan" : p.phase === "making" ? "Making it" : p.phase === "failed" ? "Couldn't plan it" : "Made, to review"}
+      </div>
+      {p.phase === "planning" && (
+        <p className="flex items-center gap-2 text-[12.5px] text-fg2">
+          <Loader2 size={12} strokeWidth={2} aria-hidden="true" className="animate-spin" />
+          Reading your recordings and planning what to make…
+        </p>
+      )}
+      {p.note && <p className={`text-[12.5px] leading-[1.5] ${p.phase === "failed" ? "text-lava" : "text-fg"}`}>{p.note}</p>}
+      {p.items.length > 0 && (
+        <ol className="flex flex-col gap-2">
+          {p.items.map((it) => (
+            <li key={it.id} data-deliverable={it.id} data-status={it.status} className={`flex items-start gap-2.5 ${!it.chosen && p.phase !== "proposed" ? "opacity-45" : ""}`}>
+              {p.phase === "proposed" ? (
+                <input type="checkbox" data-choose={it.id} checked={it.chosen} onChange={() => on?.onToggle(entryId, it.id)} className="mt-0.5 size-3.5 flex-none accent-[var(--color-sulfur)]" />
+              ) : (
+                <span className="mt-0.5 grid size-3.5 flex-none place-items-center">
+                  {it.status === "done" ? <Check size={13} strokeWidth={2.5} aria-hidden="true" className="text-sulfur-ink" /> : it.status === "making" ? <Loader2 size={12} strokeWidth={2} aria-hidden="true" className="animate-spin text-sulfur-ink" /> : it.status === "failed" ? <TriangleAlert size={12} strokeWidth={2} aria-hidden="true" className="text-lava" /> : <span className="size-2.5 rounded-full ring-1 ring-boardline" />}
+                </span>
+              )}
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-[12.5px] font-medium text-fg">{it.title}</span>
+                  {it.status === "done" && it.boards && it.boards.length > 0 && on && (
+                    <button type="button" data-show={it.id} onClick={() => on.onShow(it.boards!)} className="flex-none rounded px-1 text-[11px] text-sulfur-ink hover:underline">
+                      Show
+                    </button>
+                  )}
+                  {it.status === "done" && on && (
+                    <button type="button" data-approve={it.id} aria-pressed={!!it.approved} onClick={() => on.onApprove(entryId, it.id)} className={`ml-auto flex-none rounded-md px-1.5 py-0.5 text-[11px] ${it.approved ? "bg-sulfur-soft text-sulfur-ink" : "text-fg3 hover:bg-raised hover:text-fg"}`}>
+                      {it.approved ? "✓ Looks good" : "Looks good"}
+                    </button>
+                  )}
+                </div>
+                <p className={`text-[11.5px] leading-[1.45] ${it.status === "failed" ? "text-lava" : "text-fg3"}`}>{it.status === "failed" ? it.error : it.status === "done" ? (it.summary ?? it.detail) : it.detail}</p>
+                {it.steps && it.steps.length > 0 && (
+                  <details className="text-[11px] text-fg3">
+                    <summary className="cursor-default select-none hover:text-fg2">{it.steps.length === 1 ? "1 action" : `${it.steps.length} actions`}</summary>
+                    <ul className="mt-0.5 flex flex-col gap-0.5 pl-3">
+                      {it.steps.map((st, i) => (
+                        <li key={i}>{st}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {p.phase === "proposed" && on && (
+        <div className="flex items-center gap-2.5">
+          <button type="button" data-make disabled={busy || chosen.length === 0} onClick={() => on.onMake(entryId)} className="flex h-7 items-center gap-1.5 rounded-md btn-primary px-3 text-[12px] font-medium hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
+            {chosen.length === p.items.length ? "Make these" : `Make these ${chosen.length}`}
+          </button>
+          <span className="text-[11px] text-fg3">Nothing is made until you say.</span>
+        </div>
+      )}
+      {p.phase === "done" && (
+        <p className="text-[11.5px] leading-[1.45] text-fg3">
+          {made.length} of {chosen.length} made{good.length > 0 ? `, ${good.length} marked good` : ""}. Check each: change anything by hand or by pointing at it, then export.
+        </p>
+      )}
+    </div>
   )
 }
 

@@ -44,7 +44,7 @@ export function VideoLayersPanel({ cut, names, atMs, onSeek, onRemove, onClose }
   ]
   const span = (a: number, b: number) => `${formatTimecode(a)[0]}–${formatTimecode(b)[0]}`
   return (
-    <div data-layers data-video-layers className="absolute top-[calc(100%+8px)] left-0 z-30 flex max-h-[min(560px,calc(100vh-220px))] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]" style={{ width: LAYERS_WIDTH + 40 }}>
+    <div data-layers data-video-layers className="absolute top-[calc(100%+8px)] left-0 z-30 flex max-h-[min(560px,calc(100vh-220px))] flex-col overflow-hidden rounded-xl bg-panel elev-float" style={{ width: LAYERS_WIDTH + 40 }}>
       <div className="flex h-9 flex-none items-center gap-2 pr-1.5 pl-3 text-[12px] text-fg">
         <Layers size={14} strokeWidth={1.75} aria-hidden="true" className="text-fg2" />
         <span className="font-medium">Layers</span>

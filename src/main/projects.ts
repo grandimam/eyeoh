@@ -438,7 +438,9 @@ export class ProjectStore {
     const base = path.basename(file, ext)
     let dest = path.join(dir, `${base}${ext}`)
     for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${base} ${n}${ext}`)
-    fs.copyFileSync(file, dest)
+    // A clone where the disk can (APFS): instant, and no extra space until
+    // one of them changes.
+    fs.copyFileSync(file, dest, fs.constants.COPYFILE_FICLONE)
     return rel(dest)
   }
 

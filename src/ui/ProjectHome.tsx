@@ -1,4 +1,5 @@
-import { FileText, Folder, FolderOpen, Image as ImageIcon, Music, Type, Video, File as FileIcon, type LucideIcon } from "lucide-react"
+import { FileText, Folder, FolderOpen, Image as ImageIcon, Music, Sparkles, Type, Video, File as FileIcon, type LucideIcon } from "lucide-react"
+import { useState } from "react"
 import type { AssetEntry } from "../shared/ipc"
 import { formatTimecode } from "./format"
 import { ASSET_MIME, type DraggedAsset } from "./drag"
@@ -13,6 +14,9 @@ interface Props {
   onUse: (asset: DraggedAsset) => void // put it on the canvas
   onShowFolder?: () => void
   onHome?: () => void // back to all the projects
+  // The brief: what to make, said once; jovio plans it (see Production).
+  onBrief?: (brief: string) => void
+  pending?: string | null // a brief given on the projects page, planned once the recordings are read
 }
 
 const ICONS: Record<AssetEntry["kind"], LucideIcon> = { image: ImageIcon, video: Video, audio: Music, font: Type, text: FileText, other: FileIcon }
@@ -21,7 +25,10 @@ const MAX_CARDS = 12
 // ProjectHome: an open project with nothing on its canvas yet. It shows
 // what's in the folder, recordings and pictures first, and a click puts one
 // on the canvas; or the creator asks jovio below.
-export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, onShowFolder, onHome }: Props) {
+export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, onShowFolder, onHome, onBrief, pending }: Props) {
+  const [brief, setBrief] = useState(pending ?? "")
+  const read = recordings.some((r) => r.index && !r.still)
+  const reading = recordings.some((r) => !r.index && !r.importError && !r.still)
   const recordingOf = (rel: string) => recordings.find((r) => r.video.path === `${dir}/${rel}`)
   const media = files.filter((f) => f.kind === "video" || f.kind === "image")
   const other = files.filter((f) => f.kind !== "video" && f.kind !== "image")
@@ -51,6 +58,40 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
             </button>
           )}
         </div>
+
+        {onBrief && (
+          <form
+            data-brief
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (brief.trim() && read) onBrief(brief.trim())
+            }}
+            className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3.5"
+          >
+            <label htmlFor="brief" className="text-[13px] font-medium text-fg">
+              What are we making?
+            </label>
+            <textarea
+              id="brief"
+              data-brief-input
+              value={brief}
+              onChange={(e) => setBrief(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && brief.trim() && read) onBrief(brief.trim())
+              }}
+              rows={3}
+              placeholder="This week's video from these takes: tighten it, two Shorts from the best bits, and three thumbnails in my style."
+              className="w-full resize-none rounded-lg bg-raised px-3 py-2 text-[13px] leading-[1.55] text-fg outline-none placeholder:text-fg3 focus:ring-1 focus:ring-sulfur"
+            />
+            <div className="flex items-center gap-3">
+              <button type="submit" data-plan-it disabled={!brief.trim() || !read || !!pending} className="flex h-8 items-center gap-1.5 rounded-md btn-primary px-3 text-[12px] font-medium hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
+                <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
+                Plan it
+              </button>
+              <span className="text-[11.5px] text-fg3">{pending ? "Reading your recordings; jovio plans as soon as they're read." : read ? "jovio reads your recordings and proposes what to make. Nothing is made until you say." : reading ? "jovio is still reading your recordings…" : "Add your recordings first: drop them on the window."}</span>
+            </div>
+          </form>
+        )}
 
         {files.length === 0 ? (
           <div className="grid place-items-center rounded-xl border border-dashed border-line px-6 py-14 text-center">

@@ -14,6 +14,12 @@ export interface Recipe {
 
 export const BUILT_IN_RECIPES: Recipe[] = [
   {
+    name: "produce",
+    description: "From a brief: jovio plans the main cut, Shorts, thumbnails…, you pick, it makes each",
+    prompt: "$ARGUMENTS", // the window plans a production with what's typed after it
+    builtIn: true,
+  },
+  {
     name: "init",
     description: "Set up the notes: the channel, its audience, its style, its brand",
     prompt:

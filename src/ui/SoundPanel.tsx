@@ -50,7 +50,7 @@ export function SoundButton({ cut, audioFiles, onChange, onVideo }: Props) {
         <Volume2 size={onVideo ? 14 : 16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && (
-        <div data-sound className={`absolute bottom-[calc(100%+8px)] ${onVideo ? "right-0 text-left" : "left-0"} z-30 flex w-[272px] flex-col gap-2.5 rounded-xl border border-line bg-panel p-3 shadow-[0_8px_30px_rgb(0_0_0/0.12)]`}>
+        <div data-sound className={`absolute bottom-[calc(100%+8px)] ${onVideo ? "right-0 text-left" : "left-0"} z-30 flex w-[272px] flex-col gap-2.5 rounded-xl bg-panel p-3 elev-float`}>
           <div className="t-label">Sound</div>
           <label className={row}>
             <span className={name}>Volume</span>

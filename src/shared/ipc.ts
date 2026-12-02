@@ -81,6 +81,7 @@ export const IPC = {
   // As a request goes, aiProgress says what it's doing and shows the draft.
   aiStatus: "eyeoh:ai:status",
   ask: "eyeoh:ai:ask",
+  planProduction: "eyeoh:ai:plan-production",
   stopAsking: "eyeoh:ai:stop",
   // A chat that's gone: the AI forgets its conversation.
   forgetChat: "eyeoh:ai:forget",
@@ -93,7 +94,14 @@ export const IPC = {
   closeProject: "eyeoh:project:close",
   showProject: "eyeoh:project:show",
   forgetRecent: "eyeoh:project:forget-recent",
+  deleteProject: "eyeoh:project:delete",
   openDroppedFolder: "eyeoh:project:open-dropped",
+  start: "eyeoh:project:start",
+  newVideo: "eyeoh:project:new-video",
+  settings: "eyeoh:settings:get",
+  setModel: "eyeoh:settings:model",
+  chooseProjectsDir: "eyeoh:settings:projects-dir",
+  chooseRecordings: "eyeoh:project:choose",
   showProjectsHome: "eyeoh:project:show-home",
   runBoardTool: "eyeoh:tools:run",
   addFiles: "eyeoh:project:add-files",
@@ -140,6 +148,16 @@ export interface RecordingState {
   index?: VideoIndex // proxy and frames as eyeoh-media: URLs
   error?: string
   still?: boolean // a picture made into a video, jovio's own: not one of the folder's recordings
+}
+
+// Settings: what the creator decides about jovio itself.
+export interface Settings {
+  model: string // the AI's model, an OpenRouter id
+  models: Array<{ id: string; label: string; about: string }> // the ones offered
+  keySet: boolean // an OpenRouter key is kept (or in the environment)
+  keyFromEnv: boolean // it comes from the environment (.env while developing)
+  projectsDir: string // where new projects go, as the creator reads it
+  services: { config: string; count: number } // connected services (MCP servers)
 }
 
 // ProjectState is everything the window shows of the open project.
@@ -258,6 +276,39 @@ export interface AskContext {
   page: string | null // the page on the canvas
 }
 
+// A production: what the creator asked for in a brief, the deliverables
+// jovio planned for it, and how far it's got with them. It lives in the
+// chat, as an entry, so it's kept with the chat: brief, then plan (nothing
+// made yet; the creator picks), then made one by one, then reviewed.
+export type DeliverableKind = "main" | "short" | "thumbnail" | "design" | "other"
+export interface Deliverable {
+  id: string
+  kind: DeliverableKind
+  title: string // what it is, as the creator reads it
+  detail: string // what jovio will do to make it
+  request: string // the task jovio carries out to make it
+  chosen: boolean // ticked to be made
+  status: "proposed" | "waiting" | "making" | "done" | "failed"
+  boards?: string[] // the boards it made
+  summary?: string // what jovio said it did
+  steps?: string[]
+  error?: string
+  approved?: boolean // the creator marked it good
+}
+export interface Production {
+  id: string
+  brief: string
+  phase: "planning" | "proposed" | "making" | "done" | "failed"
+  items: Deliverable[]
+  note?: string // jovio's line about the plan, or what went wrong
+}
+// What planning gives back: the deliverables, before anything is made.
+export interface ProductionPlan {
+  note: string
+  items: Array<Pick<Deliverable, "kind" | "title" | "detail" | "request">>
+  costUsd: number | null
+}
+
 // AskResult is a request's outcome. result is the board after it, as one
 // change to undo (changed is false if nothing changed).
 export interface AskResult {
@@ -303,6 +354,8 @@ export interface RecentProject {
   recordings?: number
   pictures?: string[] // a few more pictures of it, for the projects page
   footageMs?: number // how long its recordings are, together
+  exports?: number[] // when each of its exports was made (ms), newest first
+  deletable?: boolean // jovio made it (New video, or recordings dropped on the projects page): it can go to the Trash
 }
 
 export interface PlanItem {
@@ -419,6 +472,19 @@ export interface EyeohBridge {
   // ask sends a request about a board to the AI; onAiProgress follows it.
   ask(boardId: string, request: string, context: AskContext): Promise<AskResult>
   stopAsking(boardId: string): Promise<void>
+  // Starting in one step: a project made for the recordings (named for the
+  // brief), with them in it, open; a folder dropped alone opens as one.
+  start(paths: string[], name: string): Promise<void>
+  // New video: a new, empty project, open (named New video, numbered).
+  newVideo(): Promise<void>
+  // Settings: the AI's model, the key, where projects go, the services.
+  settings(): Promise<Settings>
+  setModel(model: string): Promise<Settings>
+  chooseProjectsDir(): Promise<Settings>
+  chooseRecordings(): Promise<string[]>
+  // planProduction reads a brief, the recordings and the notes, and plans
+  // what to make for it. It makes nothing.
+  planProduction(brief: string, context: { chat: string; page: string | null }): Promise<ProductionPlan>
   forgetChat(chat: string): Promise<void>
   // rewindTask takes the boards a task changed back to how they were after
   // one of its steps (-1: before it), as an edit to undo.
@@ -436,6 +502,7 @@ export interface EyeohBridge {
   closeProject(): Promise<void> // back to the projects page
   showProject(dir: string): Promise<void> // a recent project's folder, in Finder
   forgetRecent(dir: string): Promise<RecentProject[]> // off the projects page (the folder stays)
+  deleteProject(dir: string): Promise<RecentProject[]> // one jovio made, its folder to the Trash
   openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
   showProjectsHome(): Promise<void> // where New project makes them, in Finder
   // Tools: one from the registry on a board (the agent uses the same);

@@ -26,48 +26,22 @@ them up. See [brief.md](brief.md) for who it's for and why.
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
 
-## The window: no header
+## The window: jove's shell
 
-The canvas has one bar, docked along its top (it holds the traffic lights
-and moves the window); only the ask bar floats. On its left: all projects
-(the logo), the pages, the selected design's layers, the tools (select,
-hand, new board, text, point and ask), the canvas zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
-transitions, tools and services, the library folder. Menus and panels open
-below it. Export, for the selected board, is the bar's last button, its sizes
-opening below. The ask bar folds to a small "Ask jovio" pill when it isn't in use, so it hides little of the canvas; a click, ⌘K or
-/ opens it, and it folds again on a click away with nothing typed (it stays
-open while the agent works or a chat shows). Without a key, a dot on the pill
-says so, and a click opens the key form. Opened, it has the
-project (its menu opens another or makes a new one) and the chats.
-
-jovio never edits on its own. It reads (transcribes, finds shots, makes
-working copies) but changes a board, the notes or the brand only when the
-creator does or asks: a new recording plays as recorded until the creator
-asks (/tidy does what the old first pass did: pauses, fillers,
-captions, loudness).
-
-Media is the project's files as CapCut keeps them, in a panel below the
-bar: recordings as their first frame and length (or how far jovio is with
-reading them), pictures, music and other files as thumbnails, with a search
-and All/Video/Pictures/Audio/Other. A click puts a recording or a picture on
-the canvas, or music under the selected video; anything drags onto the
-canvas, or into the ask box to mention it. Add files copies files in; jovio's
-exports aren't listed.
-
-An open project with nothing on any page shows its home on the canvas: the
-project's name and folder, its recordings and pictures as cards (a click
-puts one on the canvas), its other files, or how to add some. A new page of
-a project that has boards is just more canvas, with a line on how to start.
-
-Designs: dragged on the canvas, a design moves whole, everything on it
-together. A double-click goes inside, where each element moves on its own;
-in a component, the part under the press (a thumbnail's headline or
-kicker, a title card's title) moves on its own and keeps its place when the
-component's fields change, while a backdrop (a thumbnail's picture,
-anything covering the whole design) is picked for its fields but never
-dragged off. Deleting a part deletes its component. The inspector docks
-under the canvas with its sections side by side, as the timeline does for
-a video.
+jovio wears jove's interface, as the family shares it: jove's palette
+(quiet neutrals, one indigo accent, red for what's cut or failed), Inter,
+and its shell. On the left the sidebar: the mark, New video (the start:
+what we're making and the recordings), the projects, and at its foot the
+AI (its model, or Set up the AI) and the theme; it folds to its icons. The
+page floats on the sidebar's grey as a raised panel: its header (the
+sidebar's toggle, where you are: Projects › the project › the page, and
+Export for the selected board; it moves the window), then the project's
+two views, Canvas and Media, with the canvas's tools at their right (the
+tools, the zoom, looks, effects, transitions, services, the library). The
+main content is the creative work: the canvas, and under it the selected
+video's timeline. On the right, jovio's panel: the chat (and a
+production's plan and review list) with the box at its foot; it closes to
+an Ask jovio button in the header, and ⌘K opens it.
 
 ## Tools: jovio's capabilities, and services plugged in
 
@@ -130,18 +104,37 @@ what's on as a lane, each removable.
 
 ## The projects page
 
-With no project open there's no toolbar or ask bar (they'd mean nothing).
-The project worked on last is the one to continue: a large card with its
-picture, a strip of its other pictures, what's in it (videos, designs,
-minutes of footage), Open and Show in Finder. Every other project is a card
-below (its picture, its footage's length, what's in it, when it was
-opened), with a menu to show its folder or take it off the list; a search
-and Recent/Name sorting once there are a few. New project and Open a folder
-are in the header once, and a folder dropped anywhere on the page opens as
-the project. A line says where projects live: any folder, and New project
-makes them in ~/Movies/io (projects made before the rename stay where they
-are). With none yet, the page says how jovio works and offers the same two
-ways to start.
+With no project open (Projects in the header), the page shows the
+projects as jove shows a project's tasks, in three views that keep the
+projects' order (opening one doesn't move it): a Board, in columns by where
+each is (New: nothing made yet; In progress: boards, no exports; Exported),
+each a card with its picture and what's in it; a List, a table of what's in
+each (videos, designs, footage, exports, when it was opened); and an
+Overview, the numbers (projects, videos, footage, exports, this week's) and
+exports per day over 30 days and by project. New video makes a project;
+recordings dropped on the page make one for them (named for them, cloned
+in), and a folder dropped alone opens as one.
+
+A project jovio made (New video, or recordings dropped here) can be
+deleted, from its card's menu or by right-clicking it in the sidebar: asked
+first, its folder goes to the Trash. A folder the creator opened as a
+project is theirs: it can only be taken off the list.
+
+On the canvas, a video on the page is selected whenever nothing else is
+(the last one picked, or the first), so its timeline is always there.
+
+New video, in the sidebar or here, makes a new, empty project there and
+then ("New video", numbered, in the projects folder) and opens it: like
+every project, on its canvas with the timeline under it (empty until a
+video is picked), and jovio's box asking what we're making: the first thing
+asked in an empty project is its brief, planned as a production.
+
+## Settings
+
+From the sidebar's foot: the AI's model (Opus, Sonnet or Haiku, or any
+OpenRouter id), the OpenRouter key (kept encrypted on the Mac), where new
+projects go, the theme, and the services jovio can use (their file, to
+edit). Kept in jovio's own folder (settings.json).
 
 ## Moving and editing inside
 
@@ -178,6 +171,31 @@ anywhere: add here, put on top here, add a sound here, make a new video
 from it), S splits at the playhead, ⌫ deletes a picked clip, I and O mark
 a stretch, and a clip's edges drag to trim. The script stays below, for
 cutting by words.
+
+## A production: brief, plan, make, review
+
+The loop jovio is for: give it the recordings and the direction once, it
+handles the production, the creator reviews and changes anything.
+
+1. **Brief.** On a new project's home, "What are we making?" (or /produce
+   in the ask box): this week's video, a launch, a batch of Shorts, in the
+   creator's words.
+2. **Plan.** jovio reads the brief, the recordings' transcripts and the
+   notes and proposes the deliverables with one forced tool
+   (`propose_plan`): each a title and a line for the creator, and the full
+   task it will carry out. Nothing is made; the plan shows in the chat as a
+   checklist, everything ticked.
+3. **Make.** "Make these" runs each ticked deliverable as its own task, in
+   order, in the production's chat (so a Short knows the main cut made
+   before it), as new boards, changing nothing else. Each shows as it's
+   made; Stop stops after the current one.
+4. **Review.** The same checklist: what jovio did for each (and its
+   actions), Show to select it on the canvas, and "Looks good" to mark it.
+   From there the creator changes anything (by hand, or by pointing) and
+   exports.
+
+The production is a chat entry, so it's kept with the chat. Making waits
+for the creator's say-so: a plan is a proposal, never an edit.
 
 ## Point and ask
 

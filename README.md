@@ -39,6 +39,12 @@ right, say so, or fix it yourself with a click.
 
 ## What you can do
 
+**Give it a brief, get the whole production.** *"This week's video from
+these takes: tighten it, two Shorts from the best bits, and three
+thumbnails in my style."* jovio reads your recordings and proposes a plan.
+You tick what you want, it makes each one, and you review them all in one
+list: open any of them, change what you like, export.
+
 **Clean up a recording.**
 *"Cut the long pauses and the ums."* jovio trims the dead air and filler words
 and keeps you sounding natural.

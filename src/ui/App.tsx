@@ -2,7 +2,7 @@
 // dock for whichever board is selected. See docs/design.md, "The interface".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { atBoardTime, plays, wordsRange } from "../shared/edit"
-import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, PointedAt, SavedChat, RecentProject } from "../shared/ipc"
+import type { AgentQuestion, AiStatus, AssetEntry, EditResult, LayerOp, PlanItem, PointedAt, Production, SavedChat, RecentProject } from "../shared/ipc"
 
 // AgentRun: the agent's task as it goes.
 interface AgentRun {
@@ -30,12 +30,19 @@ import { placeholderFor, type SelectionKind } from "./suggestions"
 import { LayersPanel } from "./LayersPanel"
 import { VideoLayersPanel } from "./VideoLayersPanel"
 import { Dock } from "./Dock"
-import type { AddHow, Span, TimelineMedia, Transform } from "./Timeline"
+import { MediaPanel, type MediaProps } from "./MediaPanel"
+import { PagePicker } from "./PagePicker"
+import { Sidebar, SidebarToggle } from "./Sidebar"
+import { SettingsPage } from "./SettingsPage"
+import { EmptyTimeline, type AddHow, type Span, type TimelineMedia, type Transform } from "./Timeline"
 import { formatBytes, formatDelta, formatTimecode } from "./format"
 import type { CutPlayer } from "./player"
 import { indexAt, quote } from "./script"
 import { applyTheme, savedTheme, type Theme } from "./theme"
 import { ExportButton, type ExportState } from "./ExportButton"
+import { ChevronRight, Sparkles } from "lucide-react"
+import { squareStyle } from "./hue"
+import { DeleteProject } from "./DeleteProject"
 import { selectedRange, stem, type Board, type Clock, type LogEntry, type WordSelection } from "./types"
 
 export function App() {
@@ -112,7 +119,17 @@ export function App() {
   }, [bridge])
   // Options: designs one task made side by side, to keep one of.
   const [optionGroups, setOptionGroups] = useState<string[][]>([])
-  const [mediaToggle, setMediaToggle] = useState(0) // ⌘B: the media, open or closed
+  // The shell, as jove's: the sidebar (folded to icons or not), the page's
+  // view (the canvas, or the media), jovio's panel on the right, and where
+  // the canvas puts its tools (the tab row).
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("jovio.sidebar") === "folded")
+  useEffect(() => localStorage.setItem("jovio.sidebar", collapsed ? "folded" : "open"), [collapsed])
+  const [view, setView] = useState<"canvas" | "media">("canvas")
+  const [askOpen, setAskOpen] = useState(true)
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null)
+  const [deleting, setDeleting] = useState<RecentProject | null>(null) // a project being deleted, asked first
+  const [openKey, setOpenKey] = useState(0)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [recent, setRecent] = useState<RecentProject[]>([])
   const [home, setHome] = useState("")
   // What jovio did on its own to each recording it imported, by board, until
@@ -131,6 +148,24 @@ export function App() {
 
   // say adds to the open chat: what you asked and what the AI answered. The
   // first request names the chat.
+  // addEntry adds an entry to the open chat and says which it is, to change
+  // later (a production, as it goes).
+  const addEntry = useCallback((entry: Omit<LogEntry, "id">): number => {
+    const id = nextLogId.current++
+    const chatId = chatNow.current
+    setChats((cs) => cs.map((c) => (c.id === chatId ? { ...c, log: [...c.log, { ...entry, id }], updatedAt: Date.now() } : c)))
+    return id
+  }, [])
+  // /produce in the ask box plans a production (ask is defined before it).
+  const produceRef = useRef<((brief: string) => Promise<void>) | null>(null)
+  // A project with nothing on its canvas yet: what's asked first is a brief.
+  const projectEmpty = !!project?.dir && boards.every((b) => !b.cut) && designs.length === 0
+  const emptyRef = useRef(projectEmpty)
+  emptyRef.current = projectEmpty
+  const patchProduction = useCallback((entryId: number, f: (p: Production) => Production) => {
+    setChats((cs) => cs.map((c) => (c.log.some((e) => e.id === entryId) ? { ...c, log: c.log.map((e) => (e.id === entryId && e.production ? { ...e, production: f(e.production) } : e)) } : c)))
+  }, [])
+
   const say = useCallback((entry: Omit<LogEntry, "id">) => {
     const id = chatNow.current
     setChats((cs) =>
@@ -334,6 +369,20 @@ export function App() {
       setDesignElement(null)
     }
   }, [selDesign, sel, pages, currentPage])
+
+  // A video on the page is selected whenever nothing else is: its timeline
+  // is under the canvas, never an empty one while there's a video to show.
+  // It's the last video picked on the page, or else the first.
+  const lastVideo = useRef<string | null>(null)
+  useEffect(() => {
+    if (sel?.cut) lastVideo.current = sel.id
+  }, [sel])
+  useEffect(() => {
+    if (sel || selDesign) return
+    const onPage = boards.filter((b) => b.cut && (!currentPage || pageOf(pages, b.cut) === currentPage))
+    const pick = onPage.find((b) => b.id === lastVideo.current) ?? onPage[0]
+    if (pick) setSelected(pick.id)
+  }, [sel, selDesign, boards, pages, currentPage])
 
   // showPage puts a page on the canvas, letting go of a board that isn't on it.
   const showPage = useCallback(
@@ -583,6 +632,15 @@ export function App() {
       // AI makes new boards.
       const target: ProjectBoard | null = about ?? sel?.cut ?? selDesign ?? null
       if (!bridge || working) return
+      // In an empty project, the first thing asked is the brief: planned,
+      // as a production (nothing made until the creator says).
+      if (emptyRef.current && !request.trim().startsWith("/")) return void produceRef.current?.(request.trim())
+      const produce = /^\/produce\b\s*([\s\S]*)$/.exec(request.trim())
+      if (produce) {
+        if (produce[1]!.trim()) void produceRef.current?.(produce[1]!.trim())
+        else say({ who: "eyeoh", text: "Say what we're making after /produce: “/produce this week's video, two Shorts and three thumbnails”." })
+        return
+      }
       const designsBefore = designs
       const range = !about && sel && selection ? selectedRange(selection) : null
       say({ who: "you", text: request })
@@ -622,21 +680,103 @@ export function App() {
     [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say, recipes],
   )
 
-  // applyEffect puts a look, effect or transition on the selected video, at
-  // the playhead; removeEffect takes one off.
-  const applyEffect = useCallback(
-    async (slug: string) => {
-      if (!bridge || !sel?.cut || working) return
+  // A production: the creator's brief, planned by jovio (nothing made), the
+  // deliverables they pick made one by one as new boards, then reviewed. It
+  // all lives in a chat entry.
+  const startProduction = useCallback(
+    async (brief: string) => {
+      if (!bridge || working || !project?.dir) return
+      say({ who: "you", text: brief })
+      const entryId = addEntry({ who: "eyeoh", text: "", production: { id: `p${Date.now().toString(36)}`, brief, phase: "planning", items: [] } })
+      setRun({ plan: [], steps: [], question: null })
+      setWorking({ boardId: "plan", step: "planning" })
       try {
-        applied(await bridge.applyEffect(sel.cut.id, slug, clock.ms))
-        const d = effectDefs.find((x) => x.slug === slug)
-        note({ who: "you", text: `Added ${d?.name ?? slug}.`, detail: d ? (d.kind === "look" ? "on the whole video" : d.kind === "transition" ? "on the nearest cut" : "from the playhead") : undefined })
+        const plan = await bridge.planProduction(brief, { chat, page: currentPage })
+        patchProduction(entryId, (p) => ({ ...p, phase: "proposed", note: plan.note, items: plan.items.map((it, i) => ({ ...it, id: `d${i + 1}`, chosen: true, status: "proposed" })) }))
       } catch (e) {
-        note({ who: "eyeoh", text: "Couldn't add that.", detail: cleanError(e), problem: true })
+        const m = cleanError(e)
+        patchProduction(entryId, (p) => ({ ...p, phase: "failed", note: m === "stopped" ? "Stopped." : `Couldn't plan it: ${m}` }))
+      } finally {
+        setWorking(null)
       }
     },
-    [bridge, sel, working, clock.ms, effectDefs, applied, note],
+    [bridge, working, project?.dir, chat, currentPage, say, addEntry, patchProduction],
   )
+
+  produceRef.current = startProduction
+
+  // Starting in one step from the projects page: the project made for the
+  // recordings (named for the brief), and once they're read, the brief
+  // planned, as if said on the project's home.
+  const [pendingBrief, setPendingBrief] = useState<string | null>(null)
+  const startNew = useCallback(
+    async (paths: string[], brief: string) => {
+      if (!bridge) return
+      setPendingBrief(brief.trim() || null)
+      try {
+        await bridge.start(paths, projectNameFor(brief, paths))
+      } catch (e) {
+        setPendingBrief(null)
+        note({ who: "eyeoh", text: "Couldn't start that.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, note],
+  )
+  useEffect(() => {
+    if (!pendingBrief || !project?.dir || working) return
+    const mine = recordings.filter((r) => !r.still)
+    if (mine.length === 0 || mine.some((r) => !r.index && !r.importError) || !mine.some((r) => r.index)) return
+    const brief = pendingBrief
+    setPendingBrief(null)
+    void startProduction(brief)
+  }, [pendingBrief, project?.dir, working, recordings, startProduction])
+
+  // makeProduction makes the deliverables picked, in order, each as its own
+  // task in the production's chat (so later ones know the earlier ones), and
+  // shows each as it's made.
+  const makeProduction = useCallback(
+    async (entryId: number) => {
+      const prod = chats.flatMap((c) => c.log).find((e) => e.id === entryId)?.production
+      if (!bridge || working || !prod) return
+      const todo = prod.items.filter((i) => i.chosen && i.status !== "done")
+      patchProduction(entryId, (p) => ({ ...p, phase: "making", items: p.items.map((i) => (todo.some((t) => t.id === i.id) ? { ...i, status: "waiting", error: undefined } : i)) }))
+      for (const item of todo) {
+        patchProduction(entryId, (p) => ({ ...p, items: p.items.map((i) => (i.id === item.id ? { ...i, status: "making" } : i)) }))
+        setRun({ plan: [], steps: [], question: null })
+        setWorking({ boardId: "", step: `making ${item.title}` })
+        try {
+          const request = `This is one deliverable of a production. The brief: "${prod.brief}"\nMake: ${item.title}. ${item.request}\nMake it as new boards, named for what they are, and change nothing else.`
+          const r = await bridge.ask("", request, { selection: null, playheadMs: null, element: null, chat, page: currentPage })
+          applied(r.result)
+          const made = r.result.boards.map((b) => b.id)
+          patchProduction(entryId, (p) => ({ ...p, items: p.items.map((i) => (i.id === item.id ? { ...i, status: made.length > 0 ? "done" : "failed", boards: made, summary: r.reply, steps: r.actions, ...(made.length === 0 ? { error: r.reply || "It made nothing." } : {}) } : i)) }))
+          if (made[0]) setSelected(made[0])
+        } catch (e) {
+          const m = cleanError(e)
+          patchProduction(entryId, (p) => ({ ...p, items: p.items.map((i) => (i.id === item.id ? { ...i, status: "failed", error: m === "stopped" ? "Stopped." : m } : i.status === "waiting" && m === "stopped" ? { ...i, status: "proposed" } : i)) }))
+          if (m === "stopped") break
+        } finally {
+          setWorking(null)
+        }
+      }
+      patchProduction(entryId, (p) => ({ ...p, phase: p.items.some((i) => i.status === "waiting") ? "proposed" : "done" }))
+    },
+    [bridge, working, chats, chat, currentPage, applied, patchProduction],
+  )
+
+  // The production's review: show a deliverable on the canvas, mark it good.
+  const showDeliverable = useCallback(
+    (boardIds: string[]) => {
+      const id = boardIds.find((b) => boards.some((x) => x.cut?.id === b) || designs.some((d) => d.id === b))
+      if (!id) return
+      const board = boards.find((x) => x.cut?.id === id)?.cut ?? designs.find((d) => d.id === id)
+      const where = board ? pageOf(pages, board) : null
+      if (where && where !== currentPage) showPage(where)
+      setSelected(id)
+    },
+    [boards, designs, pages, currentPage, showPage],
+  )
+
   const removeEffect = useCallback(
     async (id: string) => {
       if (!bridge || !sel?.cut) return
@@ -1027,7 +1167,7 @@ export function App() {
       } else if (mod && key === "b") {
         // The Files drawer, as an editor's sidebar.
         e.preventDefault()
-        setMediaToggle((n) => n + 1)
+        setView((v) => (v === "media" ? "canvas" : "media"))
       } else if (mod && key === "d" && selDesign && designElement && designEditor.current) {
         e.preventDefault()
         designEditor.current.duplicate(designElement)
@@ -1107,57 +1247,205 @@ export function App() {
       .map((p) => ({ id: p.id, label: p.label, detail: `${p.size.width}×${p.size.height}` }))
     exportState = { ready: true, presets }
   }
+  const dock = sel ? (
+          <Dock
+            board={sel}
+            clock={clock}
+            selection={selection}
+            undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
+            onSelect={setSelection}
+            onEdit={(kind) => void editWords(kind)}
+            indexes={Object.fromEntries(recordings.flatMap((r) => (r.sourceId && r.index ? [[r.sourceId, r.index]] : [])))}
+            names={Object.fromEntries(recordings.flatMap((r) => (r.sourceId ? [[r.sourceId, stem(r.video.name)]] : [])))}
+            onLayer={(op) => void editLayer(op)}
+            images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))}
+            onFraming={(mode) => void setFraming(mode)}
+            onRemoveZoom={(id) => void removeZoom(id)}
+            onRemoveEffect={(id) => void removeEffect(id)}
+            onTool={(name, args) => void boardTool(name, args)}
+            onSeek={seek}
+            onSeekSource={seekSource}
+            range={range}
+            onRange={setRange}
+            media={timelineMedia}
+            onAdd={addToVideo}
+            onTransform={(t) => void transform(t)}
+            onPoint={(point, at) => sel?.cut && !working && setPointing({ boardId: sel.cut.id, point, at, busy: false })}
+            pointMode={tool === "point"}
+          />
+  ) : null
+  const newVideo = () => {
+    setSettingsOpen(false)
+    setView("canvas")
+    void bridge?.newVideo().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true }))
+  }
+  const closeProject = () => void bridge?.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true }))
+  const mediaProps: MediaProps | null = project?.dir
+    ? {
+        files,
+        recordings,
+        dir: project.dir,
+        video: sel?.cut ? sel.cut.name : null,
+        onUse: (asset) => {
+          setView("canvas")
+          void useAsset(asset)
+        },
+        onMusic: (file) => void changeSound({ music: { file, volume: 25, duck: true } }),
+        onAdd: () =>
+          void bridge
+            ?.addFiles()
+            .then((added) => {
+              if (added.length > 0) note({ who: "you", text: added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length} files.`, detail: "jovio reads recordings on its own" })
+              return refreshFiles()
+            })
+            .catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't add those.", detail: cleanError(e), problem: true })),
+        onShowFolder: () => void bridge?.openAssets().catch(() => {}),
+      }
+    : null
+  const movable = sel?.cut ? { id: sel.cut.id, name: sel.cut.name } : selDesign ? { id: selDesign.id, name: selDesign.name } : null
   return (
-    <div className="flex h-full flex-col">
+    <div data-shell className="flex h-full bg-sidebar">
+      <Sidebar
+        collapsed={collapsed}
+        chromeInset={mac}
+        recent={recent}
+        current={project?.dir ?? null}
+        onNewVideo={newVideo}
+        onOpen={(dir) => {
+          setSettingsOpen(false)
+          if (dir !== project?.dir) void bridge?.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true }))
+        }}
+        onSettings={() => setSettingsOpen((o) => !o)}
+        settingsOpen={settingsOpen}
+        onShowProject={bridge ? (dir) => void bridge.showProject(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show that folder.", detail: cleanError(e), problem: true })) : undefined}
+        onForget={bridge ? (dir) => void bridge.forgetRecent(dir).then(setRecent, (e: unknown) => note({ who: "eyeoh", text: "Couldn't take it off the list.", detail: cleanError(e), problem: true })) : undefined}
+        onDelete={bridge ? setDeleting : undefined}
+        ai={ai ? { ready: ai.ready, label: ai.ready ? ai.model.replace(/^anthropic\//, "") : (ai.why ?? "not set up") } : null}
+        onAi={() => {
+          setAskOpen(true)
+          setOpenKey((n) => n + 1)
+        }}
+        theme={theme}
+        onTheme={() => {
+          const t = theme === "paper" ? "io" : "paper"
+          applyTheme(t)
+          setTheme(t)
+        }}
+      />
+      <div className="flex min-w-0 flex-1 flex-col py-2 pr-2">
+      <div data-page className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-chrome elev-page">
+      {/* The page's header, as jove's: the sidebar's toggle, where you are,
+          and what to do here. It moves the window. */}
+      <header data-page-header className="drag flex h-12 flex-none items-center gap-2 border-b border-line px-3">
+        <SidebarToggle onToggle={() => setCollapsed((c) => !c)} />
+        <span className="h-4 w-px flex-none bg-line" />
+        <nav aria-label="Where you are" className="flex min-w-0 flex-1 items-center gap-1 text-[13px]">
+          {settingsOpen ? (
+            <span className="font-medium text-fg">Settings</span>
+          ) : project?.dir ? (
+            <>
+              <button type="button" data-crumb-projects onClick={closeProject} className="no-drag truncate text-fg3 hover:text-fg">
+                Projects
+              </button>
+              <ChevronRight size={14} aria-hidden="true" className="flex-none text-fg3" />
+              <span aria-hidden="true" className="ml-0.5 grid size-4 flex-none place-items-center rounded-[4px] text-[9px] font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25)]" style={squareStyle(project.name)}>
+                {project.name.trim().slice(0, 1).toUpperCase()}
+              </span>
+              <span data-crumb-project className="truncate font-medium text-fg">
+                {project.name}
+              </span>
+              {pages.length > 0 && (
+                <>
+                  <ChevronRight size={14} aria-hidden="true" className="flex-none text-fg3" />
+                  <div className="no-drag">
+                    <PagePicker pages={pages} page={currentPage} selected={movable} onPage={showPage} onNew={() => void pageAction("new")} onRename={(id, name) => void pageAction("rename", id, name)} onRemove={(id) => void pageAction("remove", id)} onMove={(boardId, pageId) => void pageAction("move", boardId, pageId)} />
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <span className="font-medium text-fg">Projects</span>
+          )}
+        </nav>
+        {project?.dir && !settingsOpen && (
+          <div className="no-drag flex flex-none items-center gap-2">
+            {!askOpen && (
+              <button type="button" data-ask-pill onClick={() => setAskOpen(true)} title="Ask jovio (⌘K)" className="flex h-8 items-center gap-1.5 rounded-md bg-panel px-2.5 text-[12px] text-fg2 elev-card hover:text-fg">
+                <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" className="text-sulfur-ink" />
+                Ask jovio
+              </button>
+            )}
+            {(sel || selDesign) && <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} />}
+          </div>
+        )}
+      </header>
+      {/* The views of the project, and at the right of them the canvas's
+          tools (CanvasView puts them there). */}
+      {project?.dir && !settingsOpen && (
+        <div data-tabs className="flex h-10 flex-none items-center gap-1 border-b border-line px-3">
+          <div className="seg">
+            {(["canvas", "media"] as const).map((v) => (
+              <button key={v} type="button" data-view={v} {...(v === "media" ? { "data-media-button": "" } : {})} aria-pressed={view === v} onClick={() => setView(v)} className={`h-[26px] rounded-[7px] px-3 text-[12.5px] transition-colors ${view === v ? "bg-panel font-medium text-fg elev-card" : "text-fg3 hover:text-fg"}`}>
+                {v === "canvas" ? "Canvas" : "Media"}
+              </button>
+            ))}
+          </div>
+          <div ref={setToolSlot} className={`ml-auto flex min-w-0 items-center ${view === "canvas" ? "" : "hidden"}`} />
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        {settingsOpen && bridge && (
+          <SettingsPage
+            load={() => bridge.settings()}
+            onModel={async (id) => {
+              const st = await bridge.setModel(id)
+              void bridge.aiStatus().then(setAi, () => {})
+              return st
+            }}
+            onKey={async (key) => {
+              try {
+                setAi(await bridge.setApiKey(key))
+                return null
+              } catch (e) {
+                return cleanError(e)
+              }
+            }}
+            onProjectsDir={async () => {
+              const st = await bridge.chooseProjectsDir()
+              void loadProject()
+              return st
+            }}
+            onShowProjectsDir={() => void bridge.showProjectsHome().catch(() => {})}
+            onEditServices={() => void bridge.editServices().catch(() => {})}
+            theme={theme}
+            onTheme={(t) => {
+              applyTheme(t)
+              setTheme(t)
+            }}
+          />
+        )}
+        {view === "media" && mediaProps && !settingsOpen && <MediaPanel {...mediaProps} page />}
+        <div className={`relative flex min-h-0 flex-1 flex-col ${(view === "media" && mediaProps) || settingsOpen ? "hidden" : ""}`}>
           <CanvasView
             chromeInset={mac}
-            exportButton={sel || selDesign ? <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} /> : null}
+            toolbarSlot={toolSlot}
+            exportButton={null}
             onHome={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             projectsPage={
               bridge
                 ? {
                     home,
+                    onStart: (paths, brief) => void startNew(paths, brief),
+                    onNewVideo: newVideo,
+                    onChoose: () => bridge.chooseRecordings().catch(() => []),
                     onShowHome: () => void bridge.showProjectsHome().catch(() => {}),
                     onShowProject: (dir) => void bridge.showProject(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show that folder.", detail: cleanError(e), problem: true })),
                     onForget: (dir) => void bridge.forgetRecent(dir).then(setRecent, (e: unknown) => note({ who: "eyeoh", text: "Couldn't take it off the list.", detail: cleanError(e), problem: true })),
+                    onDelete: setDeleting,
                     onDropFolder: (dir) => void bridge.openDroppedFolder(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that as a project.", detail: cleanError(e), problem: true })),
                   }
                 : undefined
-            }
-            library={
-              project?.dir
-                ? {
-                    effects: effectDefs,
-                    frame: sel?.index ? (sel.index.shots[Math.max(0, indexAt(sel.index.shots, clock.sourceMs))]?.frame ?? null) : null,
-                    video: sel?.cut ? sel.cut.name : null,
-                    onApply: (slug) => void applyEffect(slug),
-                    onShowLibrary: () => void bridge?.showLibrary().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the library.", detail: cleanError(e), problem: true })),
-                    tools: bridge ? { load: () => bridge.toolsOverview(), edit: () => void bridge.editServices().catch(() => {}), reconnect: () => bridge.reconnectServices() } : undefined,
-                    toggleMedia: mediaToggle,
-                    media: project.dir
-                      ? {
-                          files,
-                          recordings,
-                          dir: project.dir,
-                          video: sel?.cut ? sel.cut.name : null,
-                          onUse: (asset) => void useAsset(asset),
-                          onMusic: (file) => void changeSound({ music: { file, volume: 25, duck: true } }),
-                          onAdd: () =>
-                            void bridge
-                              ?.addFiles()
-                              .then((added) => {
-                                if (added.length > 0) note({ who: "you", text: added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length} files.`, detail: "jovio reads recordings on its own" })
-                                return refreshFiles()
-                              })
-                              .catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't add those.", detail: cleanError(e), problem: true })),
-                          onShowFolder: () => void bridge?.openAssets().catch(() => {}),
-                        }
-                      : undefined,
-                  }
-                : null
             }
             onBoard={(id) => {
               if (id !== selected) select(id)
@@ -1194,20 +1482,7 @@ export function App() {
               setTheme(t)
             }}
             playback={sel?.cut ? { clock, onToggle: toggle, onSeek: seek, onSeekSource: seekSource, onCaptions: (on) => void setCaptions(on), onSound: (change) => void changeSound(change), audioFiles: files.filter((f) => f.kind === "audio").map((f) => f.path) } : null}
-            home={
-              project?.dir && boards.every((b) => !b.cut) && designs.length === 0
-                ? {
-                    name: project.name,
-                    displayDir: project.displayDir,
-                    dir: project.dir,
-                    files,
-                    recordings: recordings.filter((r) => !r.still),
-                    onUse: (asset) => void useAsset(asset),
-                    onHome: () => void bridge?.closeProject().catch(() => {}),
-                    onShowFolder: bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the folder.", detail: cleanError(e), problem: true })) : undefined,
-                  }
-                : null
-            }
+            home={null}
             boards={boards.filter((b) => !b.cut || !currentPage || pageOf(pages, b.cut) === currentPage)}
             designs={designs.filter((d) => !currentPage || pageOf(pages, d) === currentPage)}
             pages={pages}
@@ -1271,8 +1546,29 @@ export function App() {
             onPlaybackError={playbackError}
             onPoint={pointAt}
           />
-          {project?.dir && (
+          <Toasts toasts={toasts} right={16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
+        </div>
+        {selDesign && view === "canvas" && <DesignInspector onBoard={() => (setDesignElement(null), setInside(false))} design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />}
+        {sel && view === "canvas" && dock}
+        {!sel && !selDesign && project?.dir && view === "canvas" && !settingsOpen && (
+          <section aria-label="Timeline" className="relative z-[1] flex h-[330px] flex-none flex-col gap-2 bg-panel px-4 pt-2.5 pb-2 elev-deck">
+            <div className="flex h-6 flex-none items-center text-[11px] text-fg3">No video picked</div>
+            <EmptyTimeline onDropAsset={(a) => void useAsset(a)} />
+          </section>
+        )}
+      </main>
+      {project?.dir && askOpen && !settingsOpen && (
+        <aside data-ask-panel className="relative z-[2] flex w-[360px] flex-none flex-col border-l border-line bg-[linear-gradient(180deg,var(--color-panel)_40%,color-mix(in_srgb,var(--color-sulfur)_6%,var(--color-panel)))]">
           <AskBar
+            docked
+            onClose={() => setAskOpen(false)}
+            openKey={openKey}
+            production={{
+              onToggle: (entryId, itemId) => patchProduction(entryId, (pr) => ({ ...pr, items: pr.items.map((i) => (i.id === itemId ? { ...i, chosen: !i.chosen } : i)) })),
+              onApprove: (entryId, itemId) => patchProduction(entryId, (pr) => ({ ...pr, items: pr.items.map((i) => (i.id === itemId ? { ...i, approved: !i.approved } : i)) })),
+              onMake: (entryId) => void makeProduction(entryId),
+              onShow: showDeliverable,
+            }}
             chats={chats}
             chat={chat}
             onChat={setChat}
@@ -1286,8 +1582,6 @@ export function App() {
             project={project?.dir ? { name: project.name, path: project.displayDir, dir: project.dir } : null}
             recent={recent}
             onOpenRecent={bridge ? (dir) => void bridge.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true })) : undefined}
-            onOpenFolder={onOpen}
-            onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             onAllProjects={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             onRewind={(task, step, label) => void rewind(task, step, label)}
             files={files.map((f) => f.path)}
@@ -1307,48 +1601,35 @@ export function App() {
                 : undefined
             }
             canAsk={!!ai?.ready && !working}
-            placeholder={placeholderFor(selectionKind)}
+            placeholder={projectEmpty ? "What are we making?" : placeholderFor(selectionKind)}
             status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
             working={working?.step ?? null}
             onAsk={(r) => void ask(r)}
             onStop={stop}
           />
-          )}
-          <Toasts toasts={toasts} right={project?.dir ? 64 : 16} onDismiss={(id) => setToasts((ts) => ts.filter((t) => t.id !== id))} onShowFile={bridge ? (f) => void bridge.showFile(f).catch(() => {}) : undefined} />
-        </div>
-        {selDesign && <DesignInspector onBoard={() => (setDesignElement(null), setInside(false))} design={selDesign} selected={designElement} editor={editor} onBoardChange={(change, label) => void saveDesign(selDesign.id, change, label)} images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))} />}
-        {sel && (
-          <Dock
-            board={sel}
-            clock={clock}
-            selection={selection}
-            undoKey={bridge?.platform === "darwin" ? "⌘Z" : "ctrl+Z"}
-            onSelect={setSelection}
-            onEdit={(kind) => void editWords(kind)}
-            indexes={Object.fromEntries(recordings.flatMap((r) => (r.sourceId && r.index ? [[r.sourceId, r.index]] : [])))}
-            names={Object.fromEntries(recordings.flatMap((r) => (r.sourceId ? [[r.sourceId, stem(r.video.name)]] : [])))}
-            onLayer={(op) => void editLayer(op)}
-            images={files.filter((f) => f.kind === "image" && f.url).map((f) => ({ path: f.path, url: f.url! }))}
-            onFraming={(mode) => void setFraming(mode)}
-            onRemoveZoom={(id) => void removeZoom(id)}
-            onRemoveEffect={(id) => void removeEffect(id)}
-            onTool={(name, args) => void boardTool(name, args)}
-            onSeek={seek}
-            onSeekSource={seekSource}
-            range={range}
-            onRange={setRange}
-            media={timelineMedia}
-            onAdd={addToVideo}
-            onTransform={(t) => void transform(t)}
-            onPoint={(point, at) => sel?.cut && !working && setPointing({ boardId: sel.cut.id, point, at, busy: false })}
-            pointMode={tool === "point"}
-          />
-        )}
-        {pointing && (
-          <PointAsk key={`${pointing.at.x},${pointing.at.y}`} at={pointing.at} label={pointing.point.label} busy={pointing.busy} onSend={(text) => void askPointed(text)} onClose={() => setPointing((p) => (p?.busy ? p : null))} />
-        )}
-      </main>
+        </aside>
+      )}
       </div>
+      </div>
+      </div>
+      {pointing && (
+        <PointAsk key={`${pointing.at.x},${pointing.at.y}`} at={pointing.at} label={pointing.point.label} busy={pointing.busy} onSend={(text) => void askPointed(text)} onClose={() => setPointing((p) => (p?.busy ? p : null))} />
+      )}
+      {deleting && bridge && (
+        <DeleteProject
+          project={deleting}
+          onCancel={() => setDeleting(null)}
+          onDelete={async () => {
+            try {
+              setRecent(await bridge.deleteProject(deleting.dir))
+              setDeleting(null)
+            } catch (e) {
+              setDeleting(null)
+              note({ who: "eyeoh", text: "Couldn't delete that project.", detail: cleanError(e), problem: true })
+            }
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1432,4 +1713,20 @@ function summary(index: VideoIndex): string {
 function cleanError(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e)
   return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")
+}
+
+// projectNameFor names a new project for its brief (its first words), or
+// its first recording.
+function projectNameFor(brief: string, paths: string[]): string {
+  const words = brief
+    .split(/[.!?\n]/)[0]!
+    .replace(/[^\p{L}\p{N}' -]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6)
+    .join(" ")
+  if (words) return words.charAt(0).toUpperCase() + words.slice(1)
+  const first = paths[0]?.split("/").pop() ?? ""
+  return first.replace(/\.[^.]+$/, "") || "Untitled"
 }

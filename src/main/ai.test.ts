@@ -265,6 +265,25 @@ describe("chats and pages", () => {
     expect(describeBoard(b, source, { p: "sunrise" })).toMatch(/On top \(ms of the cut\): o1 "sunrise" 500–2500/)
   })
 
+  it("plans a production from a brief with its one tool, making nothing", async () => {
+    const plan = { note: "A tight main cut, one Short, and three thumbnails.", items: [{ kind: "main", title: "Main cut", detail: "Cut the pauses and the um, captions on.", request: "Make a board from demo with new_video_board, cut word 1 and the pause at the end, captions on." }, { kind: "short", title: "Short: this is jovio", detail: "The line that sums it up, vertical.", request: "make_version 9:16 of Main cut, 700–1600 ms." }] }
+    const { call, requests } = scripted([{ content: [tool("t1", "propose_plan", plan)], stop: "tool_use" }])
+    const r = await new Assistant(call, "m").propose("This week's video, one Short", ctx({ recordings: [{ source, index }], notes: "# The channel\nBeginners." }), new AbortController().signal)
+    expect(r.items.map((i) => i.title)).toEqual(["Main cut", "Short: this is jovio"])
+    expect(r.note).toMatch(/tight main cut/)
+    const req = requests[0]!
+    expect(req.tool_choice).toBeUndefined() // some models refuse a forced tool
+    const nudged = scripted([{ content: [text("Here's my thinking.")], stop: "end_turn" }, { content: [tool("t1", "propose_plan", plan)], stop: "tool_use" }])
+    expect((await new Assistant(nudged.call, "m").propose("x", ctx({ recordings: [{ source, index }] }), new AbortController().signal)).items).toHaveLength(2)
+    expect(nudged.requests[1]!.messages.at(-1)!.content).toMatch(/calling propose_plan/)
+    expect(req.tools!.map((t) => t.name)).toEqual(["propose_plan"])
+    const said = (req.messages[0]!.content as Array<{ type: string; text?: string }>).map((b) => b.text ?? "").join("\n")
+    expect(said).toMatch(/The brief: This week's video, one Short/)
+    expect(said).toMatch(/2 1100–1600|4 1100–1600 jovio\./) // the transcript, to plan from
+    const bad = scripted([{ content: [tool("t1", "propose_plan", { note: "x", items: [] })], stop: "tool_use" }, { content: [tool("t2", "propose_plan", { note: "x", items: [] })], stop: "tool_use" }])
+    await expect(new Assistant(bad.call, "m").propose("x", ctx(), new AbortController().signal)).rejects.toThrow(/didn't make sense/)
+  })
+
   it("tells the model what the creator pointed at, and shows it the spot", async () => {
     const { call, requests } = scripted([{ content: [text("Zoomed in there.")], stop: "end_turn" }])
     const point = { kind: "picture" as const, atMs: 1200, frame: { x: 0.7, y: 0.3 }, recording: { sourceId: "s", ms: 1200, x: 0.7, y: 0.3 }, label: "here in the picture at 00:01" }

@@ -44,7 +44,9 @@ export function PlayerControls({ clock, onToggle, onSeek, onSeekSource, onCaptio
       onMouseDown={stop}
       onClick={stop}
       onDoubleClick={stop}
-      className="absolute inset-x-0 top-[calc(100%+8px)] z-10 flex h-9 items-center gap-0.5 rounded-lg border border-line bg-panel px-1 shadow-[0_2px_10px_rgb(0_0_0/0.08)]"
+      // At least wide enough for every control: under a small board it
+      // reaches past its right edge rather than lose them.
+      className="absolute top-[calc(100%+8px)] left-0 z-10 flex h-9 w-full min-w-[300px] items-center gap-0.5 rounded-xl bg-panel px-1 elev-float"
     >
       {!compact && (
         <button type="button" aria-label="Previous shot" disabled={!index || shot <= 0} onClick={() => index && shot > 0 && onSeekSource(index.shots[shot - 1]!.startMs)} className={icon}>

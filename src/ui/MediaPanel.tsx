@@ -23,13 +23,13 @@ const ICONS: Record<AssetEntry["kind"], LucideIcon> = { image: ImageIcon, video:
 // pictures, the music, as thumbnails to use. A click puts
 // a recording or a picture on the canvas, or music under the selected video;
 // anything drags onto the canvas, or into the ask box to mention it.
-export function MediaPanel({ files: all, recordings, dir, video, onUse, onMusic, onAdd, onShowFolder, onClose }: MediaProps & { onClose: () => void }) {
+export function MediaPanel({ files: all, recordings, dir, video, onUse, onMusic, onAdd, onShowFolder, onClose, page }: MediaProps & { onClose?: () => void; page?: boolean }) {
   // jovio's own exports aren't media to make with (jovio doesn't read them).
   const files = useMemo(() => all.filter((f) => !f.path.startsWith("exports/")), [all])
   const recordingOf = (rel: string) => recordings.find((r) => r.video.path === `${dir}/${rel}`)
   return (
-    <div role="dialog" aria-label="Media" data-media-panel className="absolute top-[calc(100%+8px)] right-0 z-30 flex max-h-[min(640px,calc(100vh-200px))] w-[392px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">
-      <div className="flex h-10 flex-none items-center gap-1 border-b border-line pr-1.5 pl-3">
+    <div role={page ? "region" : "dialog"} aria-label="Media" data-media-panel data-media-page={page ? "" : undefined} className={page ? "flex h-full min-h-0 flex-col bg-chrome" : "absolute top-[calc(100%+8px)] right-0 z-30 flex max-h-[min(640px,calc(100vh-200px))] w-[392px] flex-col overflow-hidden rounded-xl border border-line bg-panel elev-float"}>
+      <div className={`flex flex-none items-center gap-1 border-b border-line pr-1.5 ${page ? "h-11 pl-4" : "h-10 pl-3"}`}>
         <span className="text-[12px] font-medium text-fg">Media</span>
         <span className="mr-auto pl-1 text-[11px] text-fg3">{files.length}</span>
         <button type="button" data-add-files onClick={onAdd} title="Copy files into the project" className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-fg2 hover:bg-raised hover:text-fg">
@@ -39,15 +39,17 @@ export function MediaPanel({ files: all, recordings, dir, video, onUse, onMusic,
         <button type="button" aria-label="Show in Finder" title="Show the project folder in Finder" onClick={onShowFolder} className="grid size-7 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
           <FolderOpen size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="Close the media" onClick={onClose} className="grid size-7 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
-          <X size={12} strokeWidth={2} aria-hidden="true" />
-        </button>
+        {onClose && (
+          <button type="button" aria-label="Close the media" onClick={onClose} className="grid size-7 place-items-center rounded-md text-fg3 hover:bg-raised hover:text-fg">
+            <X size={12} strokeWidth={2} aria-hidden="true" />
+          </button>
+        )}
       </div>
-      <div className="min-h-0 overflow-y-auto p-3">
+      <div className={`min-h-0 overflow-y-auto ${page ? "flex-1 p-4" : "p-3"}`}>
         {files.length === 0 ? (
           <p className="py-6 text-center text-[12px] leading-[1.55] text-fg3">The project has no media yet. Add files, or drop them on the window.</p>
         ) : (
-          <div className="grid grid-cols-3 gap-2">
+          <div className={page ? "grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4" : "grid grid-cols-3 gap-2"}>
             {files.map((f) => {
               const rec = f.kind === "video" ? recordingOf(f.path) : undefined
               const asset: DraggedAsset | null = f.kind === "video" ? (rec?.sourceId && rec.index ? { kind: "recording", sourceId: rec.sourceId, path: f.path } : null) : { kind: "file", path: f.path }

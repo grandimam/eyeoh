@@ -12,7 +12,7 @@ import { captionLines } from "../shared/captions"
 import { atBoardTime, Edit } from "../shared/edit"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
-import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt } from "../shared/ipc"
+import { IPC, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -27,7 +27,7 @@ import { BUILT_IN_EFFECTS, effectFile, exportChain, placeEffect, type EffectDef 
 import { Assistant, DEFAULT_MODEL, openRouter, toolList, type Recording, type SavedConversation } from "./ai"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
-import { EYEOH_DIR, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
+import { EYEOH_DIR, folderName, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
 import { renderCaptionTrack, renderHtml } from "./render"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
@@ -77,6 +77,8 @@ if (!app.isPackaged) {
     // no .env: fine
   }
 }
+// A key from the environment comes first, and Settings says so.
+const keyFromEnv = !!process.env.OPENROUTER_API_KEY
 
 // Files the person opened this session: the only ones the worker reads.
 // eyeoh-media: serves those, and what jovio made in the project folder.
@@ -100,7 +102,32 @@ const asking = new Map<string, AbortController>()
 // The agent's questions, waiting on the creator's answers.
 const questions = new Map<string, (answer: string) => void>()
 let questionCount = 0
-const model = () => process.env.EYEOH_MODEL || DEFAULT_MODEL
+// What the creator decided in Settings, kept in jovio's own folder: the
+// model, where projects go.
+interface Saved {
+  model?: string
+  projectsDir?: string
+}
+const settingsFile = () => path.join(app.getPath("userData"), "settings.json")
+function readSettings(): Saved {
+  try {
+    const s = JSON.parse(fs.readFileSync(settingsFile(), "utf8")) as Saved
+    return s && typeof s === "object" ? s : {}
+  } catch {
+    return {}
+  }
+}
+function writeSettings(patch: Saved) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
+  fs.writeFileSync(settingsFile(), JSON.stringify({ ...readSettings(), ...patch }, null, 2))
+}
+// The models Settings offers (any OpenRouter id works too).
+const MODELS = [
+  { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5", about: "The most capable: best for planning a whole production. Slower, and costs the most." },
+  { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5", about: "Fast and very capable: good for everyday edits." },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5", about: "The quickest and cheapest: for simple changes." },
+]
+const model = () => process.env.EYEOH_MODEL || readSettings().model || DEFAULT_MODEL
 
 function aiStatus(): AiStatus {
   if (!process.env.OPENROUTER_API_KEY) loadSavedKey()
@@ -181,6 +208,12 @@ function placeForSmoke(boardName: string, kind: string, atMs = 0): void {
   const s = projects
   if (!s?.project) throw new Error("no project is open")
   const b = s.project.boards.find((x) => x.name === boardName || x.id === boardName)
+  if (b?.kind === "video" && kind.startsWith("effect:")) {
+    const def = allEffects().find((d) => d.slug === kind.slice("effect:".length))
+    if (!def) throw new Error(`there's no effect ${kind}`)
+    s.commit(b.id, { ...b, effects: placeEffect(b.effects, b.clips, def, atMs).effects }, `${def.kind}: ${def.name.toLowerCase()}`)
+    return void toUI(IPC.projectChanged)
+  }
   const k = componentKind(kind)
   if (!b || !k) throw new Error(`can't place ${kind} on ${boardName}`)
   const brand = brandOf(s.readNotes())
@@ -694,7 +727,11 @@ function recentProjects(): RecentProject[] {
 
 // aboutProject is what the projects page shows of one: what's in it, and a
 // picture of it (allowed to load, that file alone).
-function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings" | "pictures" | "footageMs"> {
+function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings" | "pictures" | "footageMs" | "exports" | "deletable"> {
+  return { ...whatsIn(dir), ...(madeByJovio(dir) ? { deletable: true } : {}) }
+}
+
+function whatsIn(dir: string): Pick<RecentProject, "cover" | "videos" | "designs" | "recordings" | "pictures" | "footageMs" | "exports"> {
   try {
     // Its hidden folder: a project not opened since a rename keeps its old one.
     const hidden = [EYEOH_DIR, ".io", ".eyeoh"].map((d) => path.join(dir, d)).find((d) => fs.existsSync(d)) ?? path.join(dir, EYEOH_DIR)
@@ -708,14 +745,32 @@ function aboutProject(dir: string): Pick<RecentProject, "cover" | "videos" | "de
     const all = [...frames, ...pics].slice(0, 5)
     for (const f of all) access.allowFile(f)
     const footageMs = sources.reduce((t, s) => t + (typeof s.durationMs === "number" ? s.durationMs : 0), 0)
-    return { videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: sources.length, footageMs, ...(all[0] ? { cover: mediaURL(all[0]) } : {}), pictures: all.slice(1).map(mediaURL) }
+    // Its exports, by when they were made: for the projects' board and overview.
+    const made = fs.existsSync(exports)
+      ? fs
+          .readdirSync(exports)
+          .filter((f) => /\.(mp4|mov|png|jpe?g)$/i.test(f))
+          .map((f) => fs.statSync(path.join(exports, f)).mtimeMs)
+          .sort((a, b) => b - a)
+          .slice(0, 300)
+      : []
+    return { videos: boards.filter((b) => b.kind === "video").length, designs: boards.filter((b) => b.kind === "design").length, recordings: sources.length, footageMs, exports: made, ...(all[0] ? { cover: mediaURL(all[0]) } : {}), pictures: all.slice(1).map(mediaURL) }
   } catch {
     return {}
   }
 }
 
+// rememberRecent keeps the projects in a fixed order: opening one updates
+// when it was opened, where it is; a new one goes first. Past 12, the one
+// opened longest ago goes.
 function rememberRecent(dir: string, name: string) {
-  const list = [{ dir, name, openedAt: Date.now() }, ...recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name: n, openedAt }) => ({ dir: d, name: n, ...(openedAt ? { openedAt } : {}) }))].slice(0, 12)
+  const now = Date.now()
+  const known = recentProjects().map(({ dir: d, name: n, openedAt }) => ({ dir: d, name: n, ...(openedAt ? { openedAt } : {}) }))
+  let list = known.some((p) => p.dir === dir) ? known.map((p) => (p.dir === dir ? { dir, name, openedAt: now } : p)) : [{ dir, name, openedAt: now }, ...known]
+  while (list.length > 12) {
+    const oldest = list.reduce((a, b) => ((b.openedAt ?? 0) < (a.openedAt ?? 0) ? b : a))
+    list = list.filter((p) => p !== oldest)
+  }
   fs.mkdirSync(path.dirname(recentFile()), { recursive: true })
   fs.writeFileSync(recentFile(), JSON.stringify(list, null, 2))
 }
@@ -777,7 +832,33 @@ const renderPage = () => (devURL ? new URL("render.html", devURL).toString() : `
 // A project is any folder; ones made before the rename stay where they are,
 // in ~/Movies/eyeoh (moving them would break the pictures their designs link).
 function projectsHome(): string {
-  return process.env.EYEOH_PROJECTS_DIR || path.join(app.getPath("videos"), "jovio")
+  return process.env.EYEOH_PROJECTS_DIR || readSettings().projectsDir || path.join(app.getPath("videos"), "jovio")
+}
+
+// freshFolder is a new folder in the projects home, named for a hint
+// (numbered if it's taken).
+function freshFolder(hint: string): string {
+  const root = projectsHome()
+  fs.mkdirSync(root, { recursive: true })
+  const base = folderName(hint)
+  let folder = base
+  for (let n = 2; fs.existsSync(path.join(root, folder)); n++) folder = `${base} ${n}`
+  const dir = path.join(root, folder)
+  fs.mkdirSync(dir)
+  // jovio made it: it's jovio's to delete (what came in was copied in).
+  fs.mkdirSync(path.join(dir, EYEOH_DIR), { recursive: true })
+  fs.writeFileSync(path.join(dir, EYEOH_DIR, MADE_MARK), new Date().toISOString() + "\n")
+  return dir
+}
+
+// madeByJovio: a project jovio made (New video, or recordings dropped on the
+// projects page, copied in), so its folder can go to the Trash; or one in
+// the projects folder from before the mark. A folder the creator opened as
+// a project is theirs, and jovio never deletes it.
+const MADE_MARK = "made-by-jovio"
+function madeByJovio(dir: string): boolean {
+  if (fs.existsSync(path.join(dir, EYEOH_DIR, MADE_MARK))) return true
+  return path.resolve(path.dirname(dir)) === path.resolve(projectsHome())
 }
 
 function store(): ProjectStore {
@@ -975,10 +1056,111 @@ function start() {
     return recentProjects()
   })
 
+  // A project jovio made, deleted: closed if it's open, its folder to the
+  // Trash (it can be put back from there), and off the list.
+  ipcMain.handle(IPC.deleteProject, async (e, dir: unknown): Promise<RecentProject[]> => {
+    checkSender(e)
+    if (typeof dir !== "string" || !recentProjects().some((p) => p.dir === dir)) throw new Error("that isn't a recent project")
+    if (!madeByJovio(dir)) throw new Error("this folder is yours, not one jovio made, so it stays; Remove from list takes it off")
+    const open = projects?.dir === path.resolve(dir)
+    if (open) {
+      if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+      watcher?.close()
+      watcher = null
+      reading.clear()
+      readQueue.length = 0
+      projects?.close()
+    }
+    // (The smoke test's projects are its own temporary ones: removed, not
+    // left in the Trash.)
+    if (process.env.EYEOH_SMOKE) fs.rmSync(dir, { recursive: true, force: true })
+    else await shell.trashItem(dir)
+    const list = recentProjects().filter((p) => p.dir !== dir).map(({ dir: d, name, openedAt }) => ({ dir: d, name, ...(openedAt ? { openedAt } : {}) }))
+    fs.writeFileSync(recentFile(), JSON.stringify(list, null, 2))
+    if (open) toUI(IPC.projectChanged)
+    return recentProjects()
+  })
+
   ipcMain.handle(IPC.showProjectsHome, async (e) => {
     checkSender(e)
     fs.mkdirSync(projectsHome(), { recursive: true })
     await shell.openPath(projectsHome())
+  })
+
+  // Starting in one step, from the projects page: a folder dropped alone
+  // opens as the project; recordings (and pictures, music) get a project
+  // of their own in the projects home, named for the brief, and come into
+  // it (cloned, so it's instant and takes no space on a Mac's disk).
+  ipcMain.handle(IPC.start, (e, paths: unknown, name: unknown) => {
+    checkSender(e)
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    const list = (Array.isArray(paths) ? paths : []).filter((p): p is string => typeof p === "string" && fs.existsSync(p))
+    if (list.length === 0) throw new Error("drop your recordings first")
+    const folders = list.filter((p) => fs.statSync(p).isDirectory())
+    const files = list.filter((p) => fs.statSync(p).isFile())
+    if (files.length === 0 && folders.length === 1) return openProject(folders[0]!)
+    if (files.length === 0) throw new Error("drop recordings, or one folder")
+    watcher?.close()
+    watcher = null
+    reading.clear()
+    readQueue.length = 0
+    projects?.close()
+    const hint = typeof name === "string" && name.trim() ? name.trim() : path.basename(files[0]!, path.extname(files[0]!))
+    const dir = freshFolder(hint)
+    openProject(dir)
+    for (const f of files) projects!.copyIn(f)
+    scheduleScan(0)
+  })
+
+  // New video: a new, empty project in the projects home, open; its home
+  // asks what we're making, and takes the recordings.
+  ipcMain.handle(IPC.newVideo, (e) => {
+    checkSender(e)
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    watcher?.close()
+    watcher = null
+    reading.clear()
+    readQueue.length = 0
+    projects?.close()
+    openProject(freshFolder("New video"))
+  })
+
+  // Settings.
+  const settingsNow = async (): Promise<Settings> => {
+    await mcp.refresh().catch(() => {})
+    return {
+      model: model(),
+      models: MODELS,
+      keySet: !!process.env.OPENROUTER_API_KEY || (loadSavedKey(), !!process.env.OPENROUTER_API_KEY),
+      keyFromEnv,
+      projectsDir: tildify(projectsHome()),
+      services: { config: tildify(servicesFile()), count: mcp.status().filter((x) => x.state === "connected").length },
+    }
+  }
+  ipcMain.handle(IPC.settings, (e) => {
+    checkSender(e)
+    return settingsNow()
+  })
+  ipcMain.handle(IPC.setModel, (e, id: unknown) => {
+    checkSender(e)
+    if (typeof id !== "string" || !/^[\w.:/-]{3,100}$/.test(id.trim())) throw new Error("that isn't a model id OpenRouter knows (like anthropic/claude-sonnet-5.5)")
+    writeSettings({ model: id.trim() })
+    assistant = undefined // the next request uses it
+    return settingsNow()
+  })
+  ipcMain.handle(IPC.chooseProjectsDir, async (e) => {
+    checkSender(e)
+    const options: OpenDialogOptions = { title: "Where new projects go", buttonLabel: "Choose", defaultPath: projectsHome(), properties: ["openDirectory", "createDirectory"] }
+    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (!r.canceled && r.filePaths[0]) writeSettings({ projectsDir: r.filePaths[0] })
+    return settingsNow()
+  })
+
+  ipcMain.handle(IPC.chooseRecordings, async (e): Promise<string[]> => {
+    checkSender(e)
+    const options: OpenDialogOptions = { title: "Choose your recordings", buttonLabel: "Choose", properties: ["openFile", "multiSelections"], filters: [{ name: "Recordings, pictures and music", extensions: [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS, "mp3", "wav", "m4a", "aac", "aiff", "flac"] }] }
+    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return r.canceled ? [] : r.filePaths
   })
 
   ipcMain.handle(IPC.openDroppedFolder, (e, dir: unknown) => {
@@ -1407,6 +1589,51 @@ function start() {
   ipcMain.handle(IPC.aiStatus, (e): AiStatus => {
     checkSender(e)
     return aiStatus()
+  })
+
+  // Planning a production from a brief: what to make, nothing made yet.
+  ipcMain.handle(IPC.planProduction, async (e, brief: unknown, context: unknown): Promise<ProductionPlan> => {
+    checkSender(e)
+    const status = aiStatus()
+    if (!status.ready) throw new Error(`the AI isn't set up: ${status.why}`)
+    if (typeof brief !== "string" || !brief.trim()) throw new Error("say what we're making")
+    if (!projects?.project) throw new Error("open a project first")
+    if (asking.size > 0) throw new Error("the AI is already working on something; wait, or stop it")
+    const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id) && !s.still).map((s) => ({ source: s, index: indexes.get(s.id)! }))
+    if (recordings.length === 0) throw new Error(reading.size > 0 ? "jovio is still reading the recordings; plan once they're read" : "add your recordings to the project first")
+    const pageArg = (context as { page?: unknown } | null)?.page
+    const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
+    assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
+    const controller = new AbortController()
+    asking.set("plan", controller)
+    try {
+      const project = projects.project
+      return await assistant.propose(
+        brief.trim().slice(0, 4000),
+        {
+          board: null,
+          recording: recordings[0] ?? null,
+          boards: project.boards,
+          recordings,
+          sourceOf: Object.fromEntries(boardSources),
+          notes: projects.readNotes(),
+          assets: projects.listFiles(),
+          brand: brandOf(projects.readNotes()),
+          effects: allEffects(),
+          selection: null,
+          playheadMs: null,
+          takenIds: project.boards.map((b) => b.id),
+          takenNames: project.boards.map((b) => b.name),
+          pages: project.pages,
+          page,
+        },
+        controller.signal,
+      )
+    } catch (err) {
+      throw new Error(aiError(err, controller.signal.aborted))
+    } finally {
+      asking.delete("plan")
+    }
   })
 
   ipcMain.handle(IPC.ask, async (e, boardId: unknown, request: unknown, context: unknown): Promise<AskResult> => {

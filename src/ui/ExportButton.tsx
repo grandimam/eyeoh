@@ -36,7 +36,7 @@ export function ExportButton({ state, onExport }: { state: ExportState; onExport
         aria-haspopup={presets ? "menu" : undefined}
         aria-expanded={presets ? menu : undefined}
         title={"why" in state ? `Export: ${state.why}` : "Export the selected board"}
-        className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium tabular-nums ${running ? "bg-sulfur-soft text-sulfur-ink" : "bg-primary text-on-primary hover:brightness-110 disabled:cursor-not-allowed disabled:bg-raised disabled:text-fg3 disabled:hover:brightness-100"}`}
+        className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium tabular-nums ${running ? "bg-sulfur-soft text-sulfur-ink" : "btn-primary hover:brightness-110 disabled:cursor-not-allowed disabled:hover:brightness-100"}`}
       >
         {running ? (
           `Exporting ${Math.round(state.progress * 100)}%`
@@ -49,7 +49,7 @@ export function ExportButton({ state, onExport }: { state: ExportState; onExport
         )}
       </button>
       {menu && presets && (
-        <div role="menu" aria-label="Export" className="absolute top-[calc(100%+8px)] right-0 z-30 flex w-[210px] flex-col rounded-xl border border-line bg-panel p-1 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
+        <div role="menu" aria-label="Export" className="absolute top-[calc(100%+8px)] right-0 z-30 flex w-[210px] flex-col rounded-xl bg-panel p-1 elev-float">
           {presets.map((p) => (
             <button
               key={p.id}

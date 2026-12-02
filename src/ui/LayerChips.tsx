@@ -66,7 +66,7 @@ export function LayerChips({ cut, images, onSeek, onLayer, durationMs }: Props) 
         </button>
       ))}
       {layer && (
-        <div data-layer-editor={layer.id} className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-[300px] flex-col gap-2.5 rounded-xl border border-line bg-panel p-3 shadow-[0_8px_30px_rgb(0_0_0/0.12)]">
+        <div data-layer-editor={layer.id} className="absolute bottom-[calc(100%+8px)] left-0 z-30 flex w-[300px] flex-col gap-2.5 rounded-xl bg-panel p-3 elev-float">
           <div className="flex items-center">
             <span className="t-label">{name(layer.html)}</span>
             <button type="button" aria-label="Close" onClick={() => setOpen(null)} className="ml-auto grid size-5 place-items-center rounded text-fg3 hover:text-fg">

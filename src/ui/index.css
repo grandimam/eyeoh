@@ -1,61 +1,95 @@
 @import "tailwindcss";
 
-/* Two themes. Io, dark: basalt grounds and cream text, so footage is the
-   brightest thing on screen. Paper, light: white panels, true neutral grays,
-   black ink. Both mark where you are in amber (sulfur) and what was cut in
-   red (lava). Tokens and rules: docs/brand.md. Io's values are the defaults;
-   Paper overrides them on <html data-theme="paper">. */
-@theme {
-  --color-chrome: #100e0c;
-  --color-panel: #15120f;
-  --color-canvas: #0b0908;
-  --color-raised: #221d18;
-  --color-line: #2b251f;
-  --color-boardline: #3a3229;
-  --color-fg: #f1e9dc;
-  --color-fg2: #b0a593;
-  --color-fg3: #918674;
-  --color-sulfur: #f2b33d; /* fills and outlines: the playhead, the selected board */
-  --color-sulfur-ink: #f2b33d; /* amber text */
-  --color-sulfur-soft: rgb(242 179 61 / 0.15);
-  --color-primary: #f2b33d; /* the primary button */
-  --color-on-primary: #15120f;
-  --color-mark: #f2b33d;
-  --color-lava: #e5532b;
+/* jove's palette, as the jove family shares it: quiet neutrals, one indigo
+   accent (the playhead, the selection, the main button), red for what's cut
+   or failed. Dark ("io") and light ("paper"); the light one is jove's
+   default. Tokens: docs/brand.md. The page is a raised panel on the
+   sidebar's grey, as in jove. */
+/* Inter, bundled (public/fonts), for the interface as jove sets it. */
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
-  /* The interface speaks in the system's face (SF Pro on a Mac, with its
-     optical sizes for small text), as Final Cut and Logic do; Inter where
-     there's none. Mono is for time alone: timecodes and durations. */
-  --font-sans: system-ui, -apple-system, "Inter Variable", "Segoe UI", sans-serif;
+@theme {
+  --color-sidebar: #0c0d0f;
+  --color-chrome: #151619;
+  --color-panel: #1b1c20;
+  --color-canvas: #0f1012;
+  --color-raised: #24252a;
+  --color-line: #26272b;
+  --color-boardline: #2c2d32;
+  --color-fg: #e6e6e8;
+  --color-fg2: #b4b6bc;
+  --color-fg3: #8a8f98;
+  --color-sulfur: #6e79e0; /* the accent: the playhead, the selected board */
+  --color-sulfur-ink: #9aa2f0; /* accent text */
+  --color-sulfur-soft: rgb(110 121 224 / 0.16);
+  --color-primary: #6e79e0; /* the primary button */
+  --color-on-primary: #ffffff;
+  --color-mark: #6e79e0;
+  --color-lava: #eb5757;
+  --color-dot: #262830; /* the canvas's grid */
+  --color-violet: #a084f0; /* effects */
+  --color-teal: #3dbfae; /* zooms */
+  --color-amber: #e3a63d;
+  --color-green: #3fae7a;
+
+  /* jove's face: Inter (bundled), then the system's. Mono is for time
+     alone: timecodes and durations. */
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono Variable", Menlo, monospace;
   --font-display: "Space Grotesk Variable", "Instrument Sans Variable", sans-serif;
 }
 
 :root {
   color-scheme: dark;
+  /* Depth: how high each surface sits. A card (a project, a section), what
+     floats (menus, the player's controls), a board on the canvas, the page
+     on the sidebar, and the deck (the timeline) over the canvas. Each
+     carries its own hairline, so it needs no border. */
+  --elev-card: 0 0 0 1px rgb(255 255 255 / 0.055), 0 1px 2px rgb(0 0 0 / 0.4), 0 3px 10px -3px rgb(0 0 0 / 0.35);
+  --elev-float: 0 0 0 1px rgb(255 255 255 / 0.07), 0 14px 36px -10px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.45);
+  --elev-board: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 40px -12px rgb(0 0 0 / 0.75);
+  --elev-page: 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 48px -20px rgb(0 0 0 / 0.8);
+  --elev-deck: 0 -1px 0 rgb(255 255 255 / 0.05), 0 -14px 30px -18px rgb(0 0 0 / 0.75);
   /* A select's chevron, in the secondary text colour of each theme. */
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%23918674' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%238a8f98' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="paper"] {
   color-scheme: light;
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%236b6b6b' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%236b6f76' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --color-sidebar: #f0f0f4;
   --color-chrome: #ffffff;
   --color-panel: #ffffff;
-  --color-canvas: #ededec;
-  --color-raised: #f2f2f1;
-  --color-line: #e3e3e1;
-  --color-boardline: #dadad8;
-  --color-fg: #121212;
-  --color-fg2: #4f4f4f;
-  --color-fg3: #6b6b6b; /* 5.3:1 on white, 4.5:1 on the canvas */
-  --color-sulfur: #e39b12;
-  --color-sulfur-ink: #8a5300; /* sulfur is too pale for text on white */
-  --color-sulfur-soft: #fdf1d8;
-  --color-primary: #121212;
+  --color-canvas: #f5f5f8;
+  --color-raised: #f0f0f3;
+  --color-line: #e7e7ec;
+  --color-boardline: #e2e2e7;
+  --color-fg: #1b1b1f;
+  --color-fg2: #3c3f45;
+  --color-fg3: #6b6f76;
+  --color-sulfur: #5e6ad2;
+  --color-sulfur-ink: #4f5bc4;
+  --color-sulfur-soft: #ececfb;
+  --color-primary: #5e6ad2;
   --color-on-primary: #ffffff;
-  --color-mark: #e09a1f;
-  --color-lava: #c2410c; /* 5.2:1 on white */
+  --color-mark: #5e6ad2;
+  --color-lava: #d64545;
+  --color-dot: #d3d4dd;
+  --color-violet: #7c5fd9;
+  --color-teal: #1f9e8f;
+  --color-amber: #c98a1c;
+  --color-green: #2f9e6b;
+  --elev-card: 0 0 0 1px rgb(24 26 48 / 0.07), 0 1px 2px rgb(24 26 48 / 0.06), 0 3px 8px -2px rgb(24 26 48 / 0.07);
+  --elev-float: 0 0 0 1px rgb(24 26 48 / 0.07), 0 14px 34px -10px rgb(24 26 48 / 0.22), 0 4px 10px -4px rgb(24 26 48 / 0.1);
+  --elev-board: 0 0 0 1px rgb(24 26 48 / 0.07), 0 2px 4px rgb(24 26 48 / 0.05), 0 18px 40px -14px rgb(24 26 48 / 0.28);
+  --elev-page: 0 0 0 1px rgb(24 26 48 / 0.075), 0 1px 2px rgb(24 26 48 / 0.05), 0 14px 36px -18px rgb(24 26 48 / 0.18);
+  --elev-deck: 0 -1px 0 rgb(24 26 48 / 0.07), 0 -12px 26px -18px rgb(24 26 48 / 0.2);
 }
 
 html,
@@ -103,6 +137,49 @@ pre {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-fg3);
+}
+
+/* Elevations (see :root): for surfaces that sit above another. */
+@utility elev-card {
+  box-shadow: var(--elev-card);
+}
+@utility elev-float {
+  box-shadow: var(--elev-float);
+}
+@utility elev-board {
+  box-shadow: var(--elev-board);
+}
+@utility elev-page {
+  box-shadow: var(--elev-page);
+}
+@utility elev-deck {
+  box-shadow: var(--elev-deck);
+}
+
+/* The primary button: the accent, lit from above, as if it can be pressed. */
+@utility btn-primary {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--color-primary) 86%, white), var(--color-primary));
+  color: var(--color-on-primary);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 0 0 1px color-mix(in oklab, var(--color-primary) 82%, black),
+    0 1px 2px rgb(0 0 0 / 0.18),
+    0 4px 12px -4px color-mix(in oklab, var(--color-primary) 70%, transparent);
+  &:disabled {
+    background: var(--color-raised);
+    color: var(--color-fg3);
+    box-shadow: none;
+  }
+}
+
+/* A segmented control's track and its raised, picked segment. */
+@utility seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--color-raised);
 }
 
 @utility t-tc {
