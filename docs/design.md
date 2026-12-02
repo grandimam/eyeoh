@@ -216,7 +216,7 @@ for the creator's say-so: a plan is a proposal, never an edit.
 ## Point and ask
 
 As Claude Design does for designs: with Point and ask (C, the speech bubble
-in the top bar), click something in a video, or drag a box, and a small box
+at the right of the tab strip), click something in a video, or drag a box, and a small box
 opens right there to say what should change. The board pauses at that
 moment. What's under the pointer is found on the stage, topmost first:
 what's on top, a layer's element (found inside its frame, not just its
@@ -413,8 +413,8 @@ task); the agent saves one with `save_recipe` when asked, and writes text
 files into the folder (Markdown, text, subtitles, CSV, JSON) with
 `write_text_file`.
 
-The top bar opens the notes in the creator's editor and the assets folder in
-Finder.
+The notes are jove's own, kept hidden in `.jovio/notes.md`; the project's
+Settings tab shows its folder in Finder.
 
 ## The one rule: the AI edits the project, never the pixels
 
@@ -633,110 +633,82 @@ Rules:
 ## The interface
 
 ```
-┌──────────────┬──────────────────────────────────────────┐
-│ chat (a log) │ ▣  canvas: boards side by side           │
-│              │ ▣   [launch cut 16:9] [teaser 9:16]      │
-│ you          │ ▣   [thumbnail] [end card]               │
-│ tighten it   │                                          │
-│ jove design        ├──────────┬───────────────────────────────┤
-│ −1:36 pauses │ 00:31.4  │ ▢▢▢▢▢▢▢▢ shots                │
-│ +cc captions │  ⏮ ▶ ⏭  │ the script: the transcript,   │
-│ [ask…]       │          │ cut words struck in lava      │
-└──────────────┴──────────┴───────────────────────────────┘
+┌───────────┬──────────────────────────────────────────────┬──────────────┐
+│ jove      │ My channel › launch video › Page 1   Export  │ jove         │
+│ design    │ Canvas  Media  Insights  Settings   ↖ ✋ 💬 −%+ │              │
+│           ├──────────────────────────────────────────────┤ you          │
+│ Home      │  launch cut ✓      teaser 9:16 ◐   ┌┄┄┄┄┄┄┄┐ │ tighten it   │
+│ My channel│  [▶ the video ]   [ the Short ]    ┆ Make  ┆ │              │
+│  # launch │  [▶ 00:31 ─────]                   └┄┄┄┄┄┄┄┘ │ jove: −1:36  │
+│ Your AI   │  thumbnail ◐  [ design ]          planned    │ pauses, +cc  │
+│ you       │                                              │ [ask…]       │
+└───────────┴──────────────────────────────────────────────┴──────────────┘
 ```
 
-- **A canvas of boards.** A project holds several boards: video boards (the
-  16:9 cut, a 9:16 cut) and design boards (a thumbnail, an end card, a post),
-  each where it was put on an endless canvas, as in Figma. Two fingers pan; a
-  pinch or ⌘ and scroll zooms where the pointer is; dragging empty canvas, or
-  the Hand (H), pans too; ⇧1 fits everything, ⇧2 the selection, ⌘0 is 100%,
-  ⌘+ and ⌘− zoom. A click selects a whole board, and dragging it (or its
-  name) moves it, one step to undo. New boards, copies and versions find room beside what they came from; a
-  file dropped on the canvas lands where it's dropped (an image as a board of
-  its own, with no fill behind it). Space stays play and pause, as in a video
-  editor, not a pan.
+- **The shell is jove's** (see "The window: jove's shell"): the sidebar,
+  the page header with where you are and Export, the tab strip (Canvas,
+  Media, Insights, Settings) with the canvas's tools at its right, and
+  jove's panel on the right.
+- **A canvas of boards.** Video boards (a 16:9 cut, a 9:16 cut) and design
+  boards (a thumbnail, an end card, a post), each where it was put on an
+  endless canvas, as in Figma. Two fingers pan; a pinch or ⌘ and scroll
+  zooms where the pointer is; dragging empty canvas, or the Hand (H), pans
+  too; ⇧1 fits everything, ⇧2 the selection, ⌘0 is 100%, ⌘+ and ⌘− zoom. A
+  click selects a whole board, and dragging it (or its name) moves it, one
+  step to undo. New boards and versions find room beside what they came
+  from; a file dropped on the canvas lands where it's dropped. Space plays
+  and pauses. Each board's label ends with its piece's state, and planned
+  pieces are empty frames with Make.
 - **Nothing under the canvas.** A selected video has its player bar to
-  watch it; there's no dock, script or inspector, as nothing is edited by
-  hand.
-- **The chat is a log.** What you asked, and what jove design changed as short
-  deltas (`−1:36` pauses and filler, `+cc` captions), each change one version
-  you can undo. What you've selected travels with every message.
-- **Comments pinned to a moment** ("at 0:42 this drags"), which the AI acts on.
+  watch it; there's no timeline, script or inspector, as nothing is edited
+  by hand.
+- **The chat is a log.** What you asked, and what jove changed as short
+  deltas (`−1:36` pauses and filler, `+cc` captions), each task one step to
+  undo, its steps each with "Back to here". What's selected, and what you
+  point at, travel with the request.
 - **One editor: jove.** You direct; history shows each task, step by step.
 
-Look and feel: two themes, Paper (light) and Io (dark), Instrument Sans with JetBrains Mono for time and
-data, and borders only between regions. See [brand.md](brand.md).
+Look and feel: jove's (light by default, `.dark` for dark), Inter, with a
+mono face for time and data, and borders only between regions. See
+[brand.md](brand.md).
 
-**Built so far** (`src/ui/`): the header with Export; jove's panel, where
-you ask and which logs its changes (with what each request cost) and
-exports; the canvas with its tools (select, the hand, Point and ask, the
-zoom), a video board for each cut that plays it, with captions and layers
-drawn over it as export draws them, and a player bar under the selected
-one; design boards drawn as export draws them (`src/ui/DesignView.tsx`,
-patched in place as jove changes them, so nothing flashes). ⌘Z undoes and
-⇧⌘Z redoes, ⌘D duplicates the selected board, ⌫ removes it. Files open
-from the dialog, from the command line (`npm run dev -- demo.mov`,
-`jove design demo.mov`), or with Open With on macOS. Export offers PNG,
-PNG @2x and JPEG for a design; full size, 1080p and 720p (when smaller) and
-a small file for a video.
+**Built** (`src/ui/`): the shell (`App.tsx`, `design/`); jove's panel,
+where you ask and which logs its changes (with what each request cost) and
+exports (`AskBar.tsx`); the canvas with its tools (select, the hand, Point
+and ask, the zoom), a video board for each cut that plays it with captions
+and layers drawn over it as export draws them, and a player bar under the
+selected one (`CanvasView.tsx`, `PlayerControls.tsx`); design boards drawn
+as export draws them, patched in place as jove changes them, so nothing
+flashes (`DesignView.tsx`). ⌘Z undoes and ⇧⌘Z redoes, ⌘D duplicates the
+selected board, ⌫ removes it, N makes a piece, ⌘B shows Media. Export
+offers PNG, PNG @2x and JPEG for a design; full size, 1080p and 720p (when
+smaller) and a small file for a video.
 
-The project is a folder. As a repo is for Claude Code: jove design opens a
-folder (Open, New project, or a recent one; `jove design <folder or file>` opens
-that folder; with nothing given, the last project), and the creator's files
-stay in it, organised however they like. the notes is at the top, exports/
-holds what jove design renders, and jove design's own files are hidden in .jovio/ (the
-edit, working copies, what it knows about each recording), so reopening a
-project picks up where it left off. There's no import: files go in with
-Finder, or by dropping them on the window (copied in). jove design watches the
-folder and reads every video in it in the background (transcript, shots,
-pauses), cached in .jovio/index. Nothing lands on the canvas by itself.
-Files (⌘B, or the top bar), hidden until wanted, shows the folder as it is,
-with how far each video has been read: drag a file onto the canvas (or
-double-click it) to make a board of it, a recording as a video board at its
-own shape from the start, an image as a design; drag it into the ask box to
-mention it. In the ask box, @ mentions a file with autocomplete, and the
-project's name sits there as an identifier. The agent sees the folder's
-files, and makes a video board from a recording with new_video_board when a
-task needs one. Without a project, jove design offers to open or make one.
+**The project is a folder**, as a repo is for Claude Code: the creator's
+files stay in it, organised however they like; `exports/` holds what jove
+design renders, and its own files are hidden in `.jovio/` (the edit,
+working copies, the index, the notes, chats), so reopening a project picks
+up where it left off. Files go in with Finder, from Media, or by dropping
+them on the window (copied in). jove design watches the folder and reads
+every recording in it in the background (the index:
+[media-index.md](media-index.md)). Nothing lands on the canvas by itself:
+from Media, a click or a drag puts a recording on as a video board, a
+picture as a design; dragged into the ask box, a file is mentioned (and @
+completes one). jove makes a board from a recording with new_video_board
+when a task needs one. What happened (imports, exports with Show in Finder,
+problems) shows as toasts.
 
-The AI, in one place. There's no chat column: the ask bar sits at the
-bottom of the canvas and never moves. It knows what's selected and offers
-what it could do with that, one click each, each sending a request written
-out in full. A video: cut pauses and fillers, add captions, make a
-thumbnail, a 9:16 version (less what's already done). Words in its script:
-cut these, a title card here, zoom in here. A design: 3 variations, bolder,
-cleaner, a story size. A layer inside one, by what it is: text (shorter,
-punchier, bigger, try 3 fonts), an image, a shape, a group. Typing works too
-("Ask about this text…"); with nothing selected it offers to make
-something. ⌘K or / focuses it; the open chat unfolds above it while you ask
-and the AI works, and folds away on esc or a click elsewhere; its history
-lists the chats. What happened (imports, exports with Show in Finder, undo,
-problems) shows as toasts at the top right.
-
-The first pass (since removed: jove never edits on its own; /tidy does this
-when asked). jove design did the obvious work itself, so you started from a
-draft rather than a raw recording. Once a recording is imported, it
-tightens pauses longer than 0.7 s (keeping a breath beside each word), cuts
-filler words (um, uh), turns captions on and evens the loudness to −14 LUFS:
-free, sure, and one step to undo. The top of the video's dock says what it
-did ("jove design tidied this"), each item a switch to take it back or do it
-again, read off the board so undo shows there too. It runs once, and only
-on a board still as it was imported. What costs a request (thumbnails, a
-short) the ask bar offers rather than does.
-
-Pages and chats. A project has pages, as in Figma: the pill at the top left
-of the canvas shows the page you're on, and its menu switches pages, makes,
-renames (double-click, or the pencil) and removes them (the boards move to
-the page before), and moves the selected board to another. Opening a
-recording gives it a page named after it; new boards go on the page you're
-on, versions beside their original; the AI files designs onto a page by name
-("three thumbnails on a new page called Thumbnails"), and the canvas follows.
-Pages are in `project.json` and changes to them undo like any other. The chat
-is separate conversations, as in Claude: the bar's history lists them,
-newest first, and New chat starts another. Each has its own memory with the
-AI (it's told about a recording the first time a chat touches it) and its
-own log, where what you do while it's open (undo, exports) is noted too. A chat is
-named after the first thing you do in it. Chats last for the session for now.
+**Pages and chats.** A project has pages, as in Figma: the header shows the
+page you're on, and its menu switches pages, makes, renames and removes
+them (the boards move to the page before), and moves the selected board to
+another. New boards go on the page you're on, versions beside their
+original; jove files designs onto a page by name ("three thumbnails on a
+new page called Thumbnails"), and the canvas follows. Pages are in
+`project.json` and changes to them undo like any other. Chats are separate
+conversations, as in Claude: the panel's history lists them, newest first,
+and New chat starts another. Each carries on with jove where it left off
+(kept in the project, and with Claude Code, its own session), and has its
+own log. A chat is named after the first thing asked in it.
 
 How a cut is made (`src/shared/edit.ts`): deleting words cuts from the start
 of the first to the end of the last, plus up to 200 ms of the pause on each

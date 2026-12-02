@@ -1017,19 +1017,6 @@ function tildify(p: string): string {
   return p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
 }
 
-// Videos opened some other way than the dialog wait here until the UI asks
-// for them (takeOpened); after that they go straight to it.
-const pendingOpens: OpenedVideo[] = []
-let uiListening = false
-
-// openFile grants a file and puts it on the canvas.
-function openFile(file: string): OpenedVideo {
-  const video = grant(file)
-  if (uiListening && win && !win.isDestroyed()) win.webContents.send(IPC.videoOpened, video)
-  else pendingOpens.push(video)
-  return video
-}
-
 // binDir is where the bundled tools are: inside the app once packaged, else
 // resources/bin/<arch> in the repository.
 function binDir(): string {
@@ -1078,19 +1065,6 @@ function start() {
 
   worker = new WorkerClient(path.join(__dirname, "..", "worker", "worker.js"), { [BIN_DIR_ENV]: binDir() })
 
-  ipcMain.handle(IPC.open, async (e, page: unknown): Promise<OpenResult | null> => {
-    checkSender(e)
-    const options: OpenDialogOptions = {
-      title: "Open a video or an image",
-      properties: ["openFile"],
-      filters: [{ name: "Videos and images", extensions: [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS] }],
-    }
-    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    const file = r.filePaths[0]
-    if (r.canceled || !file) return null
-    return openAny(file, typeof page === "string" ? page : undefined)
-  })
-
   // A file dropped on the canvas: the person chose it as much as from the
   // dialog.
   ipcMain.handle(IPC.openPath, (e, file: unknown, page: unknown, at: unknown): OpenResult => {
@@ -1108,59 +1082,6 @@ function start() {
       return { id: (m as { id: string }).id, ...p }
     })
     return store().place(clean)
-  })
-
-  ipcMain.handle(IPC.probe, async (e, file: unknown) => {
-    checkSender(e)
-    return worker!.call("probe", { file: openedFile(file) })
-  })
-
-  ipcMain.handle(IPC.importVideo, async (e, file: unknown): Promise<ImportedVideo> => {
-    checkSender(e)
-    const p = openedFile(file)
-    const info = await worker!.call("probe", { file: p })
-    const projects = store()
-    const { sourceId, boardId } = projects.addVideo(p, info)
-    boardSources.set(boardId, sourceId)
-    const dir = projects.dir!
-    access.allowDir(dir)
-    const sender = e.sender
-    const index = await worker!.call(
-      "import",
-      { source: p, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath(), analyzers: analyzerChoices() },
-      (progress) => {
-        if (!sender.isDestroyed()) sender.send(IPC.importProgress, { path: p, progress })
-      },
-    )
-    indexes.set(sourceId, index)
-    return {
-      project: { name: projects.project!.name, dir, displayDir: tildify(dir) },
-      sourceId,
-      board: projects.videoBoard(boardId),
-      pages: projects.pages,
-      index: { ...index, proxy: mediaURL(index.proxy), shots: index.shots.map((s) => ({ ...s, frame: mediaURL(s.frame) })) },
-    }
-  })
-
-  // Projects are folders: open one, make one (a new folder), reopen one.
-  ipcMain.handle(IPC.openFolder, async (e): Promise<boolean> => {
-    checkSender(e)
-    const options: OpenDialogOptions = { title: "Open a project folder", buttonLabel: "Open", properties: ["openDirectory", "createDirectory"] }
-    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    const dir = r.filePaths[0]
-    if (r.canceled || !dir) return false
-    openProject(dir)
-    return true
-  })
-
-  ipcMain.handle(IPC.newProject, async (e): Promise<boolean> => {
-    checkSender(e)
-    const options = { title: "New project", buttonLabel: "Create", nameFieldLabel: "Project", defaultPath: path.join(store().root, "untitled") }
-    const r = win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
-    if (r.canceled || !r.filePath) return false
-    fs.mkdirSync(r.filePath, { recursive: true })
-    openProject(r.filePath)
-    return true
   })
 
   ipcMain.handle(IPC.openRecent, (e, dir: unknown) => {
@@ -1388,19 +1309,6 @@ function start() {
     return settingsNow()
   })
 
-  ipcMain.handle(IPC.chooseRecordings, async (e): Promise<string[]> => {
-    checkSender(e)
-    const options: OpenDialogOptions = { title: "Choose your recordings", buttonLabel: "Choose", properties: ["openFile", "multiSelections"], filters: [{ name: "Recordings, pictures and music", extensions: [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS, "mp3", "wav", "m4a", "aac", "aiff", "flac"] }] }
-    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    return r.canceled ? [] : r.filePaths
-  })
-
-  ipcMain.handle(IPC.openDroppedFolder, (e, dir: unknown) => {
-    checkSender(e)
-    if (typeof dir !== "string" || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error("that isn't a folder")
-    openProject(dir)
-  })
-
   ipcMain.handle(IPC.projectState, (e): ProjectState => {
     checkSender(e)
     return projectState()
@@ -1418,20 +1326,10 @@ function start() {
     return rel
   })
 
-  ipcMain.handle(IPC.components, (e) => {
-    checkSender(e)
-    return projects?.dir ? projects.listComponents() : []
-  })
-
   ipcMain.handle(IPC.recipes, (e) => {
     checkSender(e)
     const own = projects?.dir ? projects.listRecipes() : []
     return [...BUILT_IN_RECIPES.filter((r) => !own.some((o) => o.name === r.name)), ...own]
-  })
-
-  ipcMain.handle(IPC.projectBrand, (e) => {
-    checkSender(e)
-    return projects?.dir ? brandOf(projects.readNotes()) : DEFAULT_BRAND
   })
 
   ipcMain.handle(IPC.listFiles, (e): AssetEntry[] => {
@@ -1614,15 +1512,6 @@ function start() {
     return allEffects()
   })
 
-  ipcMain.handle(IPC.showLibrary, async (e) => {
-    checkSender(e)
-    const dir = libraryDir()
-    fs.mkdirSync(dir, { recursive: true })
-    const readme = path.join(dir, "README.md")
-    if (!fs.existsSync(readme)) fs.writeFileSync(readme, LIBRARY_README)
-    await shell.openPath(dir)
-  })
-
   // Files picked in the media panel, copied into the folder (the watch then
   // reads recordings).
   ipcMain.handle(IPC.addFiles, async (e): Promise<string[]> => {
@@ -1634,13 +1523,6 @@ function start() {
     return r.filePaths.filter((f) => fs.statSync(f).isFile()).map((f) => projects!.copyIn(f))
   })
 
-  // What jove can do: its own tools, and the connected services'.
-  ipcMain.handle(IPC.toolsOverview, async (e): Promise<ToolsOverview> => {
-    checkSender(e)
-    await mcp.refresh().catch(() => {})
-    return { builtIn: toolList(), services: mcp.status(), config: tildify(servicesFile()) }
-  })
-
   ipcMain.handle(IPC.editServices, async (e) => {
     checkSender(e)
     const file = servicesFile()
@@ -1649,13 +1531,6 @@ function start() {
     const readme = path.join(path.dirname(file), "README-services.md")
     if (!fs.existsSync(readme)) fs.writeFileSync(readme, SERVICES_README)
     await shell.openPath(file)
-  })
-
-  ipcMain.handle(IPC.reconnectServices, async (e): Promise<ToolsOverview> => {
-    checkSender(e)
-    await mcp.close()
-    await mcp.refresh().catch(() => {})
-    return { builtIn: toolList(), services: mcp.status(), config: tildify(servicesFile()) }
   })
 
   // Keep one of a task's options: the others go, as one step.
@@ -1954,22 +1829,6 @@ function start() {
     if (typeof id === "string" && typeof answer === "string") questions.get(id)?.(answer.slice(0, 2000))
   })
 
-  ipcMain.handle(IPC.projectNotes, (e) => {
-    checkSender(e)
-    if (!projects?.dir) return { project: false, empty: true }
-    return { project: true, empty: notesEmpty(projects.readNotes()) }
-  })
-
-  // the notes in the person's own editor, and the assets folder in Finder.
-  ipcMain.handle(IPC.openNotes, async (e) => {
-    checkSender(e)
-    const dir = store().ensure("untitled")
-    access.allowDir(dir)
-    if (!fs.existsSync(projects!.notesPath)) projects!.writeNotes(NOTES_TEMPLATE)
-    const err = await shell.openPath(projects!.notesPath)
-    if (err) throw new Error(err)
-  })
-
   ipcMain.handle(IPC.openAssets, async (e) => {
     checkSender(e)
     store().ensure("untitled")
@@ -1981,12 +1840,6 @@ function start() {
     checkSender(e)
     if (typeof file !== "string" || !exported.has(file)) throw new Error("jove can only show files it exported")
     shell.showItemInFolder(file)
-  })
-
-  ipcMain.handle(IPC.takeOpened, (e): OpenedVideo[] => {
-    checkSender(e)
-    uiListening = true
-    return pendingOpens.splice(0)
   })
 
   if (smoke && process.platform === "darwin") app.dock?.hide()
@@ -2024,16 +1877,11 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       backgroundThrottling: !smoke,
-      additionalArguments: [`--eyeoh-origin=${uiOrigin}`, `--eyeoh-version=${app.getVersion()}`],
+      additionalArguments: [`--eyeoh-origin=${uiOrigin}`],
     },
   })
   const w = win
   if (!smoke) w.once("ready-to-show", () => w.show())
-  // A page that's loading again (a reload while developing) has to ask
-  // for videos again before it gets any.
-  w.webContents.on("did-start-loading", () => {
-    uiListening = false
-  })
   // The window only ever shows jove's UI. Web links open in the browser.
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)

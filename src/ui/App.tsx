@@ -493,16 +493,6 @@ export function App() {
     [bridge, optionGroups, designs, applied, note],
   )
 
-  // Open a folder as the project.
-  const open = useCallback(async () => {
-    if (!bridge) return
-    try {
-      await bridge.openFolder()
-    } catch (e) {
-      note({ who: "eyeoh", text: "Couldn't open that folder.", detail: cleanError(e), problem: true })
-    }
-  }, [bridge, note])
-
   // Files dropped on the window, from Finder: copied into the folder (a
   // recording is then read in the background).
   const dropFiles = useCallback(
@@ -985,7 +975,6 @@ export function App() {
     [],
   )
 
-  const onOpen = bridge ? () => void open() : undefined
   // What's selected, as the AI's suggestions see it.
   const selectionKind: SelectionKind = selDesign ? "design" : sel?.cut ? "video" : "none"
 
@@ -1255,28 +1244,12 @@ export function App() {
             pieces={canvasPieces}
             exportButton={null}
             onHome={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
-            projectsPage={
-              bridge
-                ? {
-                    home,
-                    onStart: (paths, brief) => void startNew(paths, brief),
-                    onNewVideo: newVideo,
-                    onChoose: () => bridge.chooseRecordings().catch(() => []),
-                    onShowHome: () => void bridge.showProjectsHome().catch(() => {}),
-                    onShowProject: (dir) => void bridge.showProject(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show that folder.", detail: cleanError(e), problem: true })),
-                    onForget: (dir) => void bridge.forgetRecent(dir).then(setRecent, (e: unknown) => note({ who: "eyeoh", text: "Couldn't take it off the list.", detail: cleanError(e), problem: true })),
-                    onDelete: setDeleting,
-                    onDropFolder: (dir) => void bridge.openDroppedFolder(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that as a project.", detail: cleanError(e), problem: true })),
-                  }
-                : undefined
-            }
             theme={theme}
             onTheme={(t) => {
               applyTheme(t)
               setTheme(t)
             }}
             playback={sel?.cut ? { clock, onToggle: toggle, onSeek: seek, onSeekSource: seekSource } : null}
-            home={null}
             boards={boards.filter((b) => !b.cut || !currentPage || pageOf(pages, b.cut) === currentPage)}
             designs={designs.filter((d) => !currentPage || pageOf(pages, d) === currentPage)}
             pages={pages}
@@ -1295,11 +1268,6 @@ export function App() {
                 note({ who: "eyeoh", text: "Couldn't move that.", detail: cleanError(e), problem: true })
               }
             }}
-            onOpen={onOpen}
-            project={!!project}
-            recent={recent}
-            onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
-            onOpenRecent={bridge ? (dir) => void bridge.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true })) : undefined}
             tool={tool}
             onTool={setTool}
             onDropFiles={bridge ? (files) => void dropFiles(files) : undefined}

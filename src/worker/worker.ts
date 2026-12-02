@@ -4,7 +4,6 @@
 import { exportVideo } from "./exporter"
 import { frame } from "./frame"
 import { importVideo } from "./importer"
-import { peaks } from "./peaks"
 import { lengthMs, probe } from "./probe"
 import type { Jobs, WorkerRequest, WorkerResponse } from "./protocol"
 import { still } from "./still"
@@ -16,7 +15,6 @@ const handlers: { [K in keyof Jobs]: Handler<K> } = {
   import: (a, progress) => importVideo(a, progress),
   export: (a, progress) => exportVideo(a, progress),
   frame: (a) => frame(a),
-  peaks: (a) => peaks(a),
   still: (a) => still(a),
   length: (a) => lengthMs(a.file),
 }

@@ -12,21 +12,16 @@ import type { Aspect, Board, DesignSize, Page, Piece, PieceKind, PieceStatus, Vi
 export const IPC = {
   // Import a video into the session's project: the working copy, transcript,
   // shots, silences and loudness. Progress arrives on importProgress.
-  importVideo: "eyeoh:video:import",
   // The import flow: pick files (any kind), import a recording (analysed:
   // transcript, shots, pauses) or any other file (copied into assets/), list
   // what's there, and make a board from an asset.
   // Projects are folders: open one, make one, reopen a recent one; its state
   // for the window; files copied in (a drop); and events as it changes.
-  openFolder: "eyeoh:project:open-folder",
-  newProject: "eyeoh:project:new",
   openRecent: "eyeoh:project:open-recent",
   projectState: "eyeoh:project:state",
   copyIn: "eyeoh:project:copy-in",
   listFiles: "eyeoh:project:files",
-  projectBrand: "eyeoh:project:brand",
   recipes: "eyeoh:project:recipes",
-  components: "eyeoh:project:components",
   chats: "eyeoh:project:chats",
   saveChats: "eyeoh:project:save-chats",
   projectChanged: "eyeoh:project:changed",
@@ -38,15 +33,11 @@ export const IPC = {
   importProgress: "eyeoh:import:progress",
   // Open a file from the dialog, or one dropped on the canvas: a video
   // becomes a video board, an image a design board.
-  open: "eyeoh:file:open",
   placeBoards: "eyeoh:boards:place",
   openPath: "eyeoh:file:open-path",
-  probe: "eyeoh:video:probe",
   // Videos opened some other way than the dialog (the command line, the
   // self-check) before the UI was listening; taking them clears the queue.
-  takeOpened: "eyeoh:video:take-opened",
   // main → UI: a video opened that way once the UI is listening.
-  videoOpened: "eyeoh:video:opened",
   // Edits to a board, saved to project.json at once, and undo and redo.
   undo: "eyeoh:project:undo",
   redo: "eyeoh:project:redo",
@@ -79,7 +70,6 @@ export const IPC = {
   forgetChat: "eyeoh:ai:forget",
   rewindTask: "eyeoh:ai:rewind",
   effects: "eyeoh:library:effects",
-  showLibrary: "eyeoh:library:show",
   closeProject: "eyeoh:project:close",
   showProject: "eyeoh:project:show",
   forgetRecent: "eyeoh:project:forget-recent",
@@ -91,7 +81,6 @@ export const IPC = {
   addPieces: "eyeoh:pieces:add",
   updatePiece: "eyeoh:pieces:update",
   removePiece: "eyeoh:pieces:remove",
-  openDroppedFolder: "eyeoh:project:open-dropped",
   start: "eyeoh:project:start",
   newVideo: "eyeoh:project:new-video",
   settings: "eyeoh:settings:get",
@@ -99,18 +88,13 @@ export const IPC = {
   setEngine: "eyeoh:settings:engine",
   setClaudeModel: "eyeoh:settings:claude-model",
   chooseProjectsDir: "eyeoh:settings:projects-dir",
-  chooseRecordings: "eyeoh:project:choose",
   showProjectsHome: "eyeoh:project:show-home",
   addFiles: "eyeoh:project:add-files",
-  toolsOverview: "eyeoh:tools:overview",
   editServices: "eyeoh:tools:edit-services",
-  reconnectServices: "eyeoh:tools:reconnect",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
   // The project's notes (the notes) and assets folder.
-  projectNotes: "eyeoh:project:notes",
-  openNotes: "eyeoh:project:open-notes",
   openAssets: "eyeoh:project:open-assets",
   aiProgress: "eyeoh:ai:progress",
 } as const
@@ -411,28 +395,16 @@ export interface ImportProgressEvent {
 
 // EyeohBridge is window.eyeoh. It exists only on jove's own pages.
 export interface EyeohBridge {
-  version: string
   platform: string
-  // open shows the open dialog; null when the person cancels.
-  // An image goes on the given page.
-  open(page?: string): Promise<OpenResult | null>
   // openPath opens a file dropped on the canvas; an image lands at at.
   openPath(path: string, page?: string, at?: { x: number; y: number }): Promise<OpenResult>
   // placeBoards moves boards on their canvas, as one step to undo.
   placeBoards(moves: Array<{ id: string; x: number; y: number }>): Promise<EditResult>
-  // probe reads a video's details. Only files from openVideo.
-  probe(path: string): Promise<ProbeResult>
-  // importVideo brings an opened video into the project.
-  importVideo(path: string): Promise<ImportedVideo>
-  openFolder(): Promise<boolean>
-  newProject(): Promise<boolean>
   openRecent(dir: string): Promise<void>
   projectState(): Promise<ProjectState>
   copyIn(path: string): Promise<string> // a dropped file, copied into the folder
   listFiles(): Promise<AssetEntry[]>
-  projectBrand(): Promise<Brand> // from the notes, its logo a URL
   recipes(): Promise<Recipe[]> // built in, and the project's own
-  components(): Promise<CustomComponent[]> // the project's own
   onProjectChanged(listener: () => void): () => void
   onFilesChanged(listener: () => void): () => void
   onRecordingReady(listener: (r: RecordingState) => void): () => void
@@ -443,12 +415,6 @@ export interface EyeohBridge {
   // onImportProgress calls listener as imports go; returns a function that
   // stops listening.
   onImportProgress(listener: (e: ImportProgressEvent) => void): () => void
-  // takeOpened returns the videos the main process opened on its own before
-  // the UI asked, and from then on sends them to onVideoOpened listeners.
-  takeOpened(): Promise<OpenedVideo[]>
-  // onVideoOpened calls listener for each video the main process opens on
-  // its own. It returns a function that stops listening.
-  onVideoOpened(listener: (video: OpenedVideo) => void): () => void
   // undo and redo resolve to null when there's nothing to undo or redo.
   undo(): Promise<EditResult | null>
   redo(): Promise<EditResult | null>
@@ -485,7 +451,6 @@ export interface EyeohBridge {
   setEngine(engine: Engine): Promise<Settings> // who does the work: Claude Code, or OpenRouter
   setClaudeModel(model: string): Promise<Settings> // Claude Code's model: an alias, or "" for its own default
   chooseProjectsDir(): Promise<Settings>
-  chooseRecordings(): Promise<string[]>
   // planProduction reads a brief, the recordings and the notes, and plans
   // what to make for it. It makes nothing.
   planProduction(brief: string, context: { chat: string; page: string | null }): Promise<ProductionPlan>
@@ -496,7 +461,6 @@ export interface EyeohBridge {
   // The library: looks, effects and transitions, a file each (see
   // shared/library.ts), for jove to use; or show the library's folder.
   effects(): Promise<EffectDef[]>
-  showLibrary(): Promise<void>
   closeProject(): Promise<void> // back to the projects page
   showProject(dir: string): Promise<void> // a recent project's folder, in Finder
   forgetRecent(dir: string): Promise<RecentProject[]> // off the projects page (the folder stays)
@@ -511,23 +475,17 @@ export interface EyeohBridge {
   newChannel(name: string): Promise<Channel[]>
   renameChannel(id: string, name: string): Promise<Channel[]>
   moveProject(dir: string, channel: string): Promise<Channel[]>
-  openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
   showProjectsHome(): Promise<void> // where New project makes them, in Finder
   // Tools: what jove can do (its tools, the connected services'); the
   // services' config; connecting to them again.
   addFiles(): Promise<string[]> // picked, copied into the folder: their paths there
-  toolsOverview(): Promise<ToolsOverview>
   editServices(): Promise<void>
-  reconnectServices(): Promise<ToolsOverview>
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>
   answerAgent(id: string, answer: string): Promise<void>
   // setApiKey checks an OpenRouter key and keeps it, encrypted.
   setApiKey(key: string): Promise<AiStatus>
-  // projectNotes says whether the notes says anything yet.
-  projectNotes(): Promise<{ project: boolean; empty: boolean }>
-  openNotes(): Promise<void>
   openAssets(): Promise<void>
   onAiProgress(listener: (e: AiProgressEvent) => void): () => void
 }

@@ -19,22 +19,14 @@ const origin = arg("eyeoh-origin")
 // again on every call.
 if (origin && `${window.location.protocol}//${window.location.host}` === origin) {
   const bridge: EyeohBridge = {
-    version: arg("eyeoh-version") ?? "",
     platform: process.platform,
-    open: (page?: string): Promise<OpenResult | null> => ipcRenderer.invoke("eyeoh:file:open", page === undefined ? undefined : String(page)),
     openPath: (file: string, page?: string, at?: { x: number; y: number }): Promise<OpenResult> => ipcRenderer.invoke("eyeoh:file:open-path", String(file), page === undefined ? undefined : String(page), at ? { x: Number(at.x), y: Number(at.y) } : undefined),
     placeBoards: (moves: Array<{ id: string; x: number; y: number }>): Promise<EditResult> => ipcRenderer.invoke("eyeoh:boards:place", moves.map((m) => ({ id: String(m.id), x: Number(m.x), y: Number(m.y) }))),
-    probe: (file: string): Promise<ProbeResult> => ipcRenderer.invoke("eyeoh:video:probe", String(file)),
-    takeOpened: (): Promise<OpenedVideo[]> => ipcRenderer.invoke("eyeoh:video:take-opened"),
-    openFolder: (): Promise<boolean> => ipcRenderer.invoke("eyeoh:project:open-folder"),
-    newProject: (): Promise<boolean> => ipcRenderer.invoke("eyeoh:project:new"),
     openRecent: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-recent", String(dir)),
     projectState: (): Promise<ProjectState> => ipcRenderer.invoke("eyeoh:project:state"),
     copyIn: (file: string): Promise<string> => ipcRenderer.invoke("eyeoh:project:copy-in", String(file)),
     listFiles: (): Promise<AssetEntry[]> => ipcRenderer.invoke("eyeoh:project:files"),
-    projectBrand: () => ipcRenderer.invoke("eyeoh:project:brand"),
     recipes: () => ipcRenderer.invoke("eyeoh:project:recipes"),
-    components: () => ipcRenderer.invoke("eyeoh:project:components"),
     onProjectChanged: (listener: () => void) => {
       const handler = () => listener()
       ipcRenderer.on("eyeoh:project:changed", handler)
@@ -57,7 +49,6 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     },
     boardFromRecording: (sourceId: string, page?: string, at?: { x: number; y: number }) => ipcRenderer.invoke("eyeoh:assets:board-from-recording", String(sourceId), page === undefined ? undefined : String(page), at ? { x: Number(at.x), y: Number(at.y) } : undefined),
     boardFromAsset: (file: string, page?: string, at?: { x: number; y: number }) => ipcRenderer.invoke("eyeoh:assets:board-from-asset", String(file), page === undefined ? undefined : String(page), at ? { x: Number(at.x), y: Number(at.y) } : undefined),
-    importVideo: (file: string): Promise<ImportedVideo> => ipcRenderer.invoke("eyeoh:video:import", String(file)),
     onImportProgress: (listener: (e: ImportProgressEvent) => void) => {
       const handler = (_e: IpcRendererEvent, ev: ImportProgressEvent) => listener(ev)
       ipcRenderer.on("eyeoh:import:progress", handler)
@@ -87,7 +78,6 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     aiStatus: (): Promise<AiStatus> => ipcRenderer.invoke("eyeoh:ai:status"),
     ask: (boardId: string, request: string, context: AskContext): Promise<AskResult> => ipcRenderer.invoke("eyeoh:ai:ask", String(boardId), String(request), context),
     start: (paths: string[], name: string, channel?: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:start", paths.map(String), String(name), channel),
-    chooseRecordings: (): Promise<string[]> => ipcRenderer.invoke("eyeoh:project:choose"),
     newVideo: (channel?: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:new-video", channel),
     channels: () => ipcRenderer.invoke("eyeoh:channels"),
     newChannel: (name: string) => ipcRenderer.invoke("eyeoh:channels:new", String(name)),
@@ -103,7 +93,6 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     forgetChat: (chat: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:forget", String(chat)),
     rewindTask: (task: string, step: number) => ipcRenderer.invoke("eyeoh:ai:rewind", String(task), Number(step)),
     effects: () => ipcRenderer.invoke("eyeoh:library:effects"),
-    showLibrary: (): Promise<void> => ipcRenderer.invoke("eyeoh:library:show"),
     closeProject: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:close"),
     showProject: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:show", String(dir)),
     forgetRecent: (dir: string) => ipcRenderer.invoke("eyeoh:project:forget-recent", String(dir)),
@@ -111,31 +100,19 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     addPieces: (items: unknown, by?: string) => ipcRenderer.invoke("eyeoh:pieces:add", items, by),
     updatePiece: (id: string, patch: unknown) => ipcRenderer.invoke("eyeoh:pieces:update", String(id), patch),
     removePiece: (id: string) => ipcRenderer.invoke("eyeoh:pieces:remove", String(id)),
-    openDroppedFolder: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-dropped", String(dir)),
     showProjectsHome: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:show-home"),
     addFiles: (): Promise<string[]> => ipcRenderer.invoke("eyeoh:project:add-files"),
-    toolsOverview: () => ipcRenderer.invoke("eyeoh:tools:overview"),
     editServices: (): Promise<void> => ipcRenderer.invoke("eyeoh:tools:edit-services"),
-    reconnectServices: () => ipcRenderer.invoke("eyeoh:tools:reconnect"),
     chats: () => ipcRenderer.invoke("eyeoh:project:chats"),
     saveChats: (dir: string, chats: unknown[]): Promise<void> => ipcRenderer.invoke("eyeoh:project:save-chats", String(dir), chats),
     answerAgent: (id: string, answer: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:answer", String(id), String(answer)),
     setApiKey: (key: string): Promise<AiStatus> => ipcRenderer.invoke("eyeoh:ai:set-key", String(key)),
-    projectNotes: (): Promise<{ project: boolean; empty: boolean }> => ipcRenderer.invoke("eyeoh:project:notes"),
-    openNotes: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-notes"),
     openAssets: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-assets"),
     onAiProgress: (listener: (e: AiProgressEvent) => void) => {
       const handler = (_e: IpcRendererEvent, ev: AiProgressEvent) => listener(ev)
       ipcRenderer.on("eyeoh:ai:progress", handler)
       return () => {
         ipcRenderer.removeListener("eyeoh:ai:progress", handler)
-      }
-    },
-    onVideoOpened: (listener: (video: OpenedVideo) => void) => {
-      const handler = (_e: IpcRendererEvent, video: OpenedVideo) => listener(video)
-      ipcRenderer.on("eyeoh:video:opened", handler)
-      return () => {
-        ipcRenderer.removeListener("eyeoh:video:opened", handler)
       }
     },
   }

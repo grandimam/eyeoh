@@ -1,4 +1,3 @@
-import type { RecentProject } from "../shared/ipc"
 import { Clapperboard, Film, Hand, Image as ImageIcon, Loader2, MessageCircle, MousePointer, Sparkles, type LucideIcon, Moon, Sun } from "lucide-react"
 import { StatusIcon } from "@/components/icons"
 import { KIND_LABELS, STATUS_ICON, STATUS_TITLES } from "@/lib/pieces"
@@ -12,8 +11,6 @@ import { captionFontReady, drawCaption } from "./caption-draw"
 import { DesignView } from "./DesignView"
 import { HtmlFrame } from "./HtmlFrame"
 import type { Theme } from "./theme"
-import { ProjectHome } from "./ProjectHome"
-import { ProjectsPage } from "./ProjectsPage"
 import { strengthAt, type AppliedEffect } from "../shared/library"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./drag"
@@ -26,12 +23,10 @@ interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
   exportButton?: ReactNode // Export, for the selected board: the top bar's right end
   onHome?: () => void // back to all the projects
-  projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onStart" | "onChoose" | "onNewVideo" | "onShowProject" | "onForget" | "onDelete" | "onDropFolder" | "home" | "onShowHome">
   theme: Theme
   onTheme: (theme: Theme) => void
   toolbarSlot?: HTMLElement | null // where the canvas's tools go: the page's tab row
   playback: Playback | null // the selected video's controls, drawn on it
-  home: ComponentProps<typeof ProjectHome> | null // what's in the folder, while the project has nothing on its pages
   boards: Board[] // the ones on the page
   designs: DesignBoard[]
   pages: Page[]
@@ -43,11 +38,6 @@ interface CanvasProps {
   onSelect: (id: string) => void
   onDeselect: () => void // a click on empty canvas
   onMoveBoard: (boardId: string, x: number, y: number) => Promise<void>
-  onOpen?: () => void // open a project folder
-  project: boolean // one is open
-  recent: RecentProject[]
-  onNewProject?: () => void
-  onOpenRecent?: (dir: string) => void
   tool: Tool
   onTool: (tool: Tool) => void
   onDropFiles?: (files: File[], at?: At) => void // from Finder: imported
@@ -124,7 +114,7 @@ const zoomIn = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k))
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, tool, onTool, onDropFiles, onDropAsset, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
+export function CanvasView({ chromeInset, exportButton, onHome, theme, onTheme, playback, boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onMoveBoard, tool, onTool, onDropFiles, onDropAsset, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -416,12 +406,8 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, th
           e.preventDefault()
         }}
       >
-        {!project ? (
-          <ProjectsPage recent={recent} onOpenRecent={onOpenRecent} {...projectsPage} />
-        ) : everything.length === 0 ? (
-          // The project's home while it has nothing on any page (App says);
-          // an empty page of a project that does is just more canvas.
-          home ? <ProjectHome {...home} /> : <Empty onOpen={onOpen} />
+        {everything.length === 0 ? (
+          <Empty />
         ) : (
           (
             <div data-world className="absolute top-0 left-0" style={{ transform: `translate(${shownView.x}px, ${shownView.y}px)` }}>
@@ -474,8 +460,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, th
       </div>
       {/* The canvas's tools, in the page's tab row (as jove keeps a view's
           controls at the right of its tabs): the tools and the zoom. */}
-      {project &&
-        toolbarSlot &&
+      {toolbarSlot &&
         createPortal(
           <div data-topbar className="seg">
             <ToolRail theme={theme} zoom={everything.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(everything, 1) } : undefined} tool={tool} onTool={onTool} />
@@ -558,14 +543,7 @@ function ToolRail({ onHome, pages, zoom, theme, onTheme, tool, onTool }: ToolRai
 
 // Empty: a page with nothing on it yet: the same workspace, a clean area to
 // work in. A line says how to start, and nothing else.
-function Empty({ onOpen }: { onOpen?: () => void }) {
-  if (!onOpen) {
-    return (
-      <div className="grid h-full place-items-center">
-        <p className="text-fg2">Open jove in its own window to begin.</p>
-      </div>
-    )
-  }
+function Empty() {
   return (
     <div data-empty className="pointer-events-none grid h-full place-items-center pb-16">
       <div className="flex max-w-[360px] flex-col items-center gap-2.5 text-center">
