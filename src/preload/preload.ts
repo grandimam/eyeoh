@@ -107,6 +107,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     openDroppedFolder: (dir: string): Promise<void> => ipcRenderer.invoke("eyeoh:project:open-dropped", String(dir)),
     showProjectsHome: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:show-home"),
     runBoardTool: (boardId: string, name: string, args: Record<string, unknown>) => ipcRenderer.invoke("eyeoh:tools:run", String(boardId), String(name), args),
+    addFiles: (): Promise<string[]> => ipcRenderer.invoke("eyeoh:project:add-files"),
     toolsOverview: () => ipcRenderer.invoke("eyeoh:tools:overview"),
     editServices: (): Promise<void> => ipcRenderer.invoke("eyeoh:tools:edit-services"),
     reconnectServices: () => ipcRenderer.invoke("eyeoh:tools:reconnect"),

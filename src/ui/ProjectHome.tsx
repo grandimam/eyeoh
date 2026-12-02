@@ -1,8 +1,7 @@
 import { FileText, Folder, FolderOpen, Image as ImageIcon, Music, Type, Video, File as FileIcon, type LucideIcon } from "lucide-react"
 import type { AssetEntry } from "../shared/ipc"
 import { formatTimecode } from "./format"
-import type { DraggedAsset } from "./FilesDrawer"
-import { ASSET_MIME } from "./FilesDrawer"
+import { ASSET_MIME, type DraggedAsset } from "./drag"
 import type { Board } from "./types"
 
 interface Props {

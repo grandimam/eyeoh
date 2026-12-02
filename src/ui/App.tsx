@@ -19,7 +19,7 @@ import { firstPass, inEffect, untouched, type FirstPassItem } from "../shared/fi
 import type { DesignEditor } from "./DesignSurface"
 import { AskBar, type ChatSession } from "./AskBar"
 import { Toasts } from "./Toasts"
-import { FilesDrawer, type DraggedAsset } from "./FilesDrawer"
+import type { DraggedAsset } from "./drag"
 import { allComponents, DEFAULT_BRAND, registerComponents, type Brand } from "../shared/components"
 import type { EffectDef } from "../shared/library"
 import type { Edit } from "../shared/edit"
@@ -106,7 +106,7 @@ export function App() {
   // Options: designs one task made side by side, to keep one of.
   const [optionGroups, setOptionGroups] = useState<string[][]>([])
   const pendingInsert = useRef<string | null>(null)
-  const [filesOpen, setFilesOpen] = useState(false)
+  const [mediaToggle, setMediaToggle] = useState(0) // ⌘B: the media, open or closed
   const [recent, setRecent] = useState<RecentProject[]>([])
   const [home, setHome] = useState("")
   // What io did on its own to each recording it imported, by board, until
@@ -975,7 +975,7 @@ export function App() {
       } else if (mod && key === "b") {
         // The Files drawer, as an editor's sidebar.
         e.preventDefault()
-        setFilesOpen((o) => !o)
+        setMediaToggle((n) => n + 1)
       } else if (mod && key === "d" && selDesign && designElement && designEditor.current) {
         e.preventDefault()
         designEditor.current.duplicate(designElement)
@@ -1058,21 +1058,10 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
-      {filesOpen && project?.dir && (
-        <FilesDrawer
-          files={files}
-          recordings={recordings}
-          dir={project.dir}
-          onUse={(asset) => void useAsset(asset)}
-          onShowFolder={bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the folder.", detail: cleanError(e), problem: true })) : undefined}
-          onClose={() => setFilesOpen(false)}
-          chromeInset={mac}
-        />
-      )}
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
-            chromeInset={mac && !filesOpen}
+            chromeInset={mac}
             onHome={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             projectsPage={
               bridge
@@ -1094,6 +1083,26 @@ export function App() {
                     onApply: (slug) => void applyEffect(slug),
                     onShowLibrary: () => void bridge?.showLibrary().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the library.", detail: cleanError(e), problem: true })),
                     tools: bridge ? { load: () => bridge.toolsOverview(), edit: () => void bridge.editServices().catch(() => {}), reconnect: () => bridge.reconnectServices() } : undefined,
+                    toggleMedia: mediaToggle,
+                    media: project.dir
+                      ? {
+                          files,
+                          recordings,
+                          dir: project.dir,
+                          video: sel?.cut ? sel.cut.name : null,
+                          onUse: (asset) => void useAsset(asset),
+                          onMusic: (file) => void changeSound({ music: { file, volume: 25, duck: true } }),
+                          onAdd: () =>
+                            void bridge
+                              ?.addFiles()
+                              .then((added) => {
+                                if (added.length > 0) note({ who: "you", text: added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length} files.`, detail: "io reads recordings on its own" })
+                                return refreshFiles()
+                              })
+                              .catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't add those.", detail: cleanError(e), problem: true })),
+                          onShowFolder: () => void bridge?.openAssets().catch(() => {}),
+                        }
+                      : undefined,
                   }
                 : null
             }
@@ -1219,8 +1228,6 @@ export function App() {
             onOpenFolder={onOpen}
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             onAllProjects={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
-            onFiles={project?.dir ? () => setFilesOpen((o) => !o) : undefined}
-            filesOpen={filesOpen}
             onRewind={(task, step, label) => void rewind(task, step, label)}
             exportButton={sel || selDesign ? <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} /> : null}
             files={files.map((f) => f.path)}

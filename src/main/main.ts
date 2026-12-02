@@ -1099,6 +1099,17 @@ function start() {
     await shell.openPath(dir)
   })
 
+  // Files picked in the media panel, copied into the folder (the watch then
+  // reads recordings).
+  ipcMain.handle(IPC.addFiles, async (e): Promise<string[]> => {
+    checkSender(e)
+    if (!projects?.dir) throw new Error("no project is open")
+    const options: OpenDialogOptions = { title: "Add files to the project", buttonLabel: "Add", properties: ["openFile", "multiSelections"] }
+    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (r.canceled) return []
+    return r.filePaths.filter((f) => fs.statSync(f).isFile()).map((f) => projects!.copyIn(f))
+  })
+
   // A tool from the registry, from a button: the same one the agent uses,
   // as one edit to undo.
   ipcMain.handle(IPC.runBoardTool, (e, boardId: unknown, name: unknown, args: unknown): EditResult => {

@@ -100,7 +100,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
     else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
     else if (!flow.home) problems.push("the empty canvas didn't show the project (its name, and the recording as a card)")
-    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); io read ${flow.name} on its own, and the canvas showed the project with it as a card until it was double-clicked in Files`)
+    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); io read ${flow.name} on its own, and the canvas showed the project with it as a card until it was put on from Media`)
 
     // The chat kept from before is in History, and a new one is open.
     const kept = await page<string>(CHATS_CHECK)
@@ -635,6 +635,9 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     if (shot && problems.length === 0) {
       await new Promise((r) => setTimeout(r, 400))
       fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG())
+      await page(`document.querySelector("[data-board] [aria-label='Select smoke test.mp4']")?.click(); await sleep(200); if (!document.querySelector("[data-media-panel]")) key("b", { metaKey: true }); await sleep(600); return true;`)
+      fs.writeFileSync(shot.replace(/\.png$/, "-media.png"), (await win.webContents.capturePage()).toPNG())
+      await page(`if (document.querySelector("[data-media-panel]")) key("b", { metaKey: true }); await sleep(200); return true;`)
       // And the two working views: a design with an element picked, and a
       // video with its dock; then the same two in the other theme.
       const views = [
@@ -918,7 +921,8 @@ const FREE_MOVE_CHECK = `
 // project menu the notes and the theme; the Pages pill moves the window.
 const CHROME_CHECK = `
   if (document.querySelector("header")) return "the window still has a header";
-  if (!document.querySelector("[data-askbar] button[aria-label=Files]")) return "the ask bar has no Files button";
+  if (document.querySelector("[data-askbar] button[aria-label=Files]")) return "the ask bar still has a Files button (media is in the top bar)";
+  if (!document.querySelector("[data-topbar] [data-media-button]")) return "the top bar has no Media";
   if (!document.querySelector("[data-askbar] [data-export]")) return "the ask bar has no Export, with a board selected";
   if (!document.querySelector("[data-topbar].drag")) return "nothing moves the window (no top bar)";
   if (!document.querySelector("[data-topbar] [role=toolbar][aria-label=Tools]") || !document.querySelector("[data-topbar] [role=toolbar][aria-label=Library]")) return "the tools and the library aren't in the top bar";
@@ -953,20 +957,20 @@ const CHATS_CHECK = `
 
 const FOLDER_CHECK = `
   const project = (await until(() => document.querySelector("[data-project]"), 10000, "the ask bar doesn't name the project")).textContent.trim();
-  if (!document.querySelector("[data-files]")) key("b", { metaKey: true });
-  const file = await until(() => document.querySelector("[data-file='smoke test.mp4']"), 10000, "the recording isn't in Files");
+  if (!document.querySelector("[data-media-panel]")) key("b", { metaKey: true });
+  const file = await until(() => document.querySelector("[data-media-item='smoke test.mp4']"), 10000, "the recording isn't in Media");
   const emptyCanvas = !document.querySelector("[data-board]") && !document.querySelector("[data-design]");
-  const state = await until(() => { const f = document.querySelector("[data-file='smoke test.mp4']"); return f && (f.dataset.read === "done" || f.dataset.read === "failed") ? f.dataset.read : null; }, 90000, "reading the recording didn't finish");
+  const state = await until(() => { const f = document.querySelector("[data-media-item='smoke test.mp4']"); return f && (f.dataset.read === "done" || f.dataset.read === "failed") ? f.dataset.read : null; }, 90000, "reading the recording didn't finish");
   const stillEmpty = emptyCanvas && !document.querySelector("[data-board]");
   // The canvas shows the project: its name, and the recording as a card.
   const home = state === "done" && !!document.querySelector("[data-project-home] [data-home-file='smoke test.mp4']:not([disabled])") && (document.querySelector("[data-project-name]")?.textContent ?? "") === project;
   if (state === "done") {
-    document.querySelector("[data-file='smoke test.mp4']").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    document.querySelector("[data-media-item='smoke test.mp4']").click();
     await until(() => document.querySelector("[data-board]"), 5000, "double-clicking the recording didn't put a board on the canvas");
   }
-  key("b", { metaKey: true }); // Files closed again
+  if (document.querySelector("[data-media-panel]")) key("b", { metaKey: true }); // Media closed again
   await sleep(100);
-  return { name: file.dataset.file, emptyCanvas: stillEmpty, state, project, home };
+  return { name: file.dataset.mediaItem, emptyCanvas: stillEmpty, state, project, home };
 `
 
 const IMPORT_CHECK = `
@@ -1530,8 +1534,8 @@ const AI_LIBRARY_CHECK = `
 // A board from two takes: wait for the second to be read, then ask.
 const AI_TAKES_CHECK = `
   key("Escape"); key("Escape"); key("Escape"); await sleep(150);
-  if (!document.querySelector("[data-files]")) key("b", { metaKey: true });
-  const ready = !!(await until(() => { const f = document.querySelector("[data-file='take 2.mp4']"); return f && f.dataset.read === "done"; }, 90000, "").catch(() => null));
+  if (!document.querySelector("[data-media-panel]")) key("b", { metaKey: true });
+  const ready = !!(await until(() => { const f = document.querySelector("[data-media-item='take 2.mp4']"); return f && f.dataset.read === "done"; }, 90000, "").catch(() => null));
   key("b", { metaKey: true });
   if (!ready) return { ready, made: "" };
   const before = new Set([...document.querySelectorAll("[data-board]")].map((b) => b.dataset.board));

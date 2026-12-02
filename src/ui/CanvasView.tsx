@@ -16,7 +16,7 @@ import { ProjectsPage } from "./ProjectsPage"
 import { LibraryRail } from "./LibraryRail"
 import { strengthAt, type AppliedEffect } from "../shared/library"
 import { PlayerControls, type Playback } from "./PlayerControls"
-import { ASSET_MIME, type DraggedAsset } from "./FilesDrawer"
+import { ASSET_MIME, type DraggedAsset } from "./drag"
 import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
@@ -448,7 +448,7 @@ export function CanvasView({ chromeInset, onHome, projectsPage, library, onBoard
       {/* The top bar: docked, not floating. It holds the traffic lights (and
           moves the window): the tools on the left, the library on the right. */}
       {project && (
-      <div data-topbar className={`drag absolute inset-x-0 top-0 z-30 flex h-11 items-center gap-2 border-b border-line bg-panel pr-2 ${chromeInset ? "pl-[80px]" : "pl-2"}`}>
+      <div data-topbar className={`drag absolute inset-x-0 top-0 z-40 flex h-11 items-center gap-2 border-b border-line bg-panel pr-2 ${chromeInset ? "pl-[80px]" : "pl-2"}`}>
       <ToolRail onHome={onHome} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       <div className="min-w-4 flex-1" />
       {library && <LibraryRail {...library} />}

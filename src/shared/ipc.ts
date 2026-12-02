@@ -95,6 +95,7 @@ export const IPC = {
   openDroppedFolder: "eyeoh:project:open-dropped",
   showProjectsHome: "eyeoh:project:show-home",
   runBoardTool: "eyeoh:tools:run",
+  addFiles: "eyeoh:project:add-files",
   toolsOverview: "eyeoh:tools:overview",
   editServices: "eyeoh:tools:edit-services",
   reconnectServices: "eyeoh:tools:reconnect",
@@ -420,6 +421,7 @@ export interface EyeohBridge {
   // what io can do (its tools, the connected services'); the services'
   // config; connecting to them again.
   runBoardTool(boardId: string, name: string, args: Record<string, unknown>): Promise<EditResult>
+  addFiles(): Promise<string[]> // picked, copied into the folder: their paths there
   toolsOverview(): Promise<ToolsOverview>
   editServices(): Promise<void>
   reconnectServices(): Promise<ToolsOverview>

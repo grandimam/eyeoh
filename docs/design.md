@@ -31,10 +31,18 @@ them up. See [brief.md](brief.md) for who it's for and why.
 The canvas has one bar, docked along its top (it holds the traffic lights
 and moves the window); only the ask bar floats. On its left: all projects
 (the logo), the pages, the selected design's layers, the tools, Insert, the
-zoom and the theme; on its right, the library: looks, effects,
+zoom and the theme; on its right: Media (⌘B), then the library: looks, effects,
 transitions, tools and services, the library folder. Menus and panels open
 below it. The ask bar carries the rest: the project (its menu opens another
-or makes a new one), Files, and Export for the selected board.
+or makes a new one) and Export for the selected board.
+
+Media is the project's files as CapCut keeps them, in a panel below the
+bar: recordings as their first frame and length (or how far io is with
+reading them), pictures, music and other files as thumbnails, with a search
+and All/Video/Pictures/Audio/Other. A click puts a recording or a picture on
+the canvas, or music under the selected video; anything drags onto the
+canvas, or into the ask box to mention it. Add files copies files in; io's
+exports aren't listed.
 
 An open project with nothing on any page shows its home on the canvas: the
 project's name and folder, its recordings and pictures as cards (a click

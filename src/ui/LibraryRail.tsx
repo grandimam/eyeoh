@@ -1,6 +1,7 @@
-import { Blend, FolderOpen, Palette, Plug, Plus, Sparkles, X, type LucideIcon } from "lucide-react"
+import { Blend, FolderOpen, Images, Palette, Plug, Plus, Sparkles, X, type LucideIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { ToolsOverview } from "../shared/ipc"
+import { MediaPanel, type MediaProps } from "./MediaPanel"
 import type { EffectDef, EffectKind } from "../shared/library"
 
 interface Props {
@@ -11,6 +12,8 @@ interface Props {
   onShowLibrary: () => void
   // What io can do: its tools and the connected services (MCP servers).
   tools?: { load: () => Promise<ToolsOverview>; edit: () => void; reconnect: () => Promise<ToolsOverview> }
+  media?: MediaProps // the project's media
+  toggleMedia?: number // changes when ⌘B asks for the media
 }
 
 const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: string }> = [
@@ -23,8 +26,11 @@ const KINDS: Array<{ kind: EffectKind; label: string; icon: LucideIcon; how: str
 // top bar, as CapCut keeps its effects; the tools are on the left. Each is a
 // file, added like a skill: in the library folder, or by asking io. A
 // card previews it on the selected video's picture; a click puts it on.
-export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, tools }: Props) {
-  const [open, setOpen] = useState<EffectKind | "tools" | null>(null)
+export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, tools, media, toggleMedia }: Props) {
+  const [open, setOpen] = useState<EffectKind | "tools" | "media" | null>(null)
+  useEffect(() => {
+    if (toggleMedia) setOpen((o) => (o === "media" ? null : "media"))
+  }, [toggleMedia])
   const [overview, setOverview] = useState<ToolsOverview | null>(null)
   const [busy, setBusy] = useState(false)
   // Loaded when the panel opens (tools is a new object each render: kept in
@@ -56,6 +62,14 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
   const items = effects.filter((e) => e.kind === open)
   return (
     <div ref={root} role="toolbar" aria-label="Library" aria-orientation="horizontal" className="relative flex items-center gap-0.5">
+      {media && (
+        <div className="mr-0.5 border-r border-line pr-0.5">
+          <button type="button" data-media-button aria-label="Media" aria-pressed={open === "media"} title="The project's media (⌘B)" onClick={() => setOpen((o) => (o === "media" ? null : "media"))} className={`flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] ${open === "media" ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
+            <Images size={15} strokeWidth={1.75} aria-hidden="true" />
+            Media
+          </button>
+        </div>
+      )}
       {KINDS.map((k) => (
         <button key={k.kind} type="button" data-library-kind={k.kind} aria-label={k.label} aria-pressed={open === k.kind} title={`${k.label}: ${effects.filter((e) => e.kind === k.kind).length}`} onClick={() => setOpen((o) => (o === k.kind ? null : k.kind))} className={`grid size-8 place-items-center rounded-md ${open === k.kind ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>
           <k.icon size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -73,6 +87,8 @@ export function LibraryRail({ effects, frame, video, onApply, onShowLibrary, too
           <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
+
+      {open === "media" && media && <MediaPanel {...media} onClose={() => setOpen(null)} />}
 
       {open === "tools" && tools && (
         <div role="dialog" aria-label="Tools and services" data-tools-panel className="absolute top-[calc(100%+8px)] right-0 z-30 flex max-h-[min(620px,calc(100vh-220px))] w-[320px] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-[0_8px_30px_rgb(0_0_0/0.10)]">

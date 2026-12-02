@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, Folder, FolderTree, History, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
 import type { LogEntry } from "./types"
@@ -23,8 +23,6 @@ interface Props {
   onOpenFolder?: () => void
   onNewProject?: () => void
   onAllProjects?: () => void // back to the projects page
-  onFiles?: () => void // the Files drawer, open or closed
-  filesOpen?: boolean
   exportButton?: ReactNode // Export, for the selected board
   onRewind?: (task: string, step: number, label: string) => void // back to after a step (-1: before the task)
   files: string[] // the folder's files, for @mentions
@@ -48,7 +46,7 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
@@ -450,11 +448,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />
-          {onFiles && (
-            <button type="button" aria-label="Files" aria-pressed={!!filesOpen} title="The project folder's files (⌘B)" onClick={onFiles} className={`grid size-8 flex-none place-items-center rounded-lg hover:bg-raised hover:text-fg ${filesOpen ? "bg-raised text-fg" : "text-fg2"}`}>
-              <FolderTree size={14} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          )}
           {exportButton}
           {working && !(question && draft.trim()) ? (
             <button type="button" onClick={onStop} aria-label="Stop" className="grid size-8 flex-none place-items-center rounded-lg bg-raised text-fg hover:brightness-125">
