@@ -11,7 +11,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build:app": "tsc -p tsconfig.app.json",
+    "build:app": "tsc -p tsconfig.app.json && node scripts/native.mjs",
     "build:ui": "node scripts/fonts.mjs && vite build",
     "build": "npm run build:app && npm run build:ui",
     "dev": "npm run build:app && node scripts/fonts.mjs && node scripts/dev.mjs",
@@ -19,7 +19,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run test",
     "smoke": "npm run build && EYEOH_SMOKE=1 electron .",
-    "dist": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
+    "dist": "npm run build && node scripts/native.mjs --all && electron-builder --mac --arm64 --x64 --publish never",
     "fetch-model": "node scripts/fetch-model.mjs",
     "icon": "electron scripts/icon.cjs"
   },

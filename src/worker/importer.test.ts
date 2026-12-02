@@ -22,6 +22,9 @@ const hasFFmpeg = has("ffmpeg", ["-version"])
 const canSpeak = process.platform === "darwin" && has("say", ["-v", "?"])
 const model = process.env.EYEOH_WHISPER_MODEL || path.join(os.homedir(), "Library", "Application Support", "eyeoh", "models", "ggml-base.en.bin")
 const canTranscribe = canSpeak && has("whisper-cli", ["--help"]) && fs.existsSync(model)
+// The faces helper, when scripts/native.mjs has built it (macOS).
+const helperDir = path.resolve(__dirname, "..", "..", "resources", "bin", process.arch)
+const hasFacesHelper = fs.existsSync(path.join(helperDir, "jove-faces"))
 
 describe.skipIf(!hasFFmpeg)("importVideo", () => {
   let dir: string
@@ -90,7 +93,7 @@ describe.skipIf(!hasFFmpeg)("importVideo", () => {
 
   it("reports progress through every step, ending at 1", () => {
     const steps = new Set(progress.map((p) => p.step))
-    for (const s of ["proxy", "audio", "transcript", "shots", "frames", "analysis"]) expect(steps).toContain(s)
+    for (const s of ["proxy", "audio", "transcript", "shots", "frames", "analysis", "lanes"]) expect(steps).toContain(s)
     const overall = progress.map((p) => p.overall)
     expect(overall.every((v, i) => i === 0 || v >= overall[i - 1]! - 1e-9)).toBe(true)
     expect(overall.at(-1)).toBe(1)
@@ -105,6 +108,16 @@ describe.skipIf(!hasFFmpeg)("importVideo", () => {
     expect(again.shots.map((s) => s.startMs)).toEqual(index.shots.map((s) => s.startMs))
     expect(again.words).toEqual(index.words)
     if (index.transcript === "done") expect(fs.existsSync(path.join(dir, "index", "test", "audio.wav"))).toBe(false)
+  })
+
+  it.skipIf(!hasFacesHelper)("fills the faces lane with Apple's Vision (none in test patterns), and keeps it", async () => {
+    const r = await importVideo({ ...opts(), binDir: helperDir })
+    const faces = r.lanes?.find((l) => l.lane === "faces")
+    expect(faces).toMatchObject({ lane: "faces", kind: "fact", made: { by: "faces/vision" }, items: [] })
+    const file = path.join(dir, "index", "test", "faces.json")
+    const made = fs.statSync(file).mtimeMs
+    await importVideo({ ...opts(), binDir: helperDir })
+    expect(fs.statSync(file).mtimeMs).toBe(made)
   })
 
   it("handles a recording with no audio: a silent working copy, no transcript", async () => {

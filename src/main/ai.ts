@@ -19,6 +19,7 @@ import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/l
 import { BOARD_TOOLS, boardTool, RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, type ToolEnv } from "../shared/tools"
 import { shortOf } from "../shared/timeline"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
+import { describeLanes, faceFocus, facesSummary, lanesOf, type Lane } from "../shared/lanes"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
 import type { DeliverableKind, PlanItem, PointedAt, ProductionPlan } from "../shared/ipc"
 import type { Asset } from "./projects"
@@ -49,6 +50,7 @@ export interface Index {
   shots: Range[]
   silences: Range[]
   loudnessLufs: number | null
+  lanes?: Lane[] // what analyzers made (faces, …): docs/media-index.md
 }
 
 // A recording and what jove knows about it.
@@ -456,7 +458,7 @@ const SYSTEM = `You are jove, an agent that makes YouTube videos and everything 
 How to work:
 - Change only what the task asks for. Never edit a board, the notes or the brand on your own initiative; suggest it instead, and let the creator ask.
 - The notes say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. Change them only when the creator asks you to ("remember…", /init, "my brand is…"); never on your own.
-- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the other files in the folder.
+- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, read_index for what's in a stretch lane by lane (who's on screen and where, the shots, the pauses), look_at for a moment, look_at_asset for the other files in the folder.
 - For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
 - Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board. Recordings are assets: to cut one that has no board yet, make one with new_video_board.
 - Check your work: after making or changing a design, look at it with look_at_board, and fix what doesn't read well (text too small, crowded, off-brand) before you finish.
@@ -550,6 +552,7 @@ const inputs = {
   plan: z.object({ items: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "doing", "done"]) })).min(1).max(20) }),
   read_recording: z.object({ recording: recordingArg }),
   search_footage: z.object({ query: z.string().min(1).max(200) }),
+  read_index: z.object({ recording: recordingArg, from_ms: z.number().int().min(0), to_ms: z.number().int().min(0), lanes: z.array(z.string().max(40)).max(20).optional() }),
   look_at_board: z.object({ board: boardArg, at_ms: z.number().int().nonnegative().optional() }),
   look_at_asset: z.object({ file: z.string().min(1).max(500) }),
   use_asset: z.object({ file: z.string().min(1).max(500) }),
@@ -610,6 +613,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
   read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
   search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
+  read_index: { name: "read_index", description: "Read what jove knows about a stretch of a recording, lane by lane, in ms of the recording: the words, the shots, the pauses, and the lanes analyzers made, such as faces (who's on screen and where, as boxes in fractions of the frame from its top left). Everything between from_ms and to_ms, or only the lanes named. Use it to know what's on screen at a moment without looking at frames.", input_schema: obj({ recording: recordingProp, from_ms: { type: "integer" }, to_ms: { type: "integer" }, lanes: { type: "array", items: { type: "string" } } }, ["from_ms", "to_ms"]) },
   look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms; captions and layers aren't drawn).", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
   look_at_asset: { name: "look_at_asset", description: "Look at a file in the project folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the project folder, as listed" } }, ["file"]) },
   use_asset: { name: "use_asset", description: "Get the URL of an image in the project folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string", description: "its path in the project folder" } }, ["file"]) },
@@ -892,7 +896,12 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const page = pageOf(st.pages, board)
       const src = st.sourceOf[board.id] ?? board.clips[0]?.source
       if (src) st.sourceOf[id] = src
-      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", x: a.focus_x ?? 0.5, y: a.focus_y ?? 0.5 } }, `made ${vname}`)
+      // With no focus given, it keeps the main face in frame (the faces
+      // lane), written into the board as its focus; else the centre.
+      const rec = st.recordings.find((r) => r.source.id === src)
+      const face = a.focus_x === undefined && a.focus_y === undefined && rec ? faceFocus(rec.index.lanes?.find((l) => l.lane === "faces"), v.clips.filter((c) => c.source === src)) : null
+      const focus = { x: a.focus_x ?? face?.x ?? 0.5, y: a.focus_y ?? face?.y ?? 0.5 }
+      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", ...focus } }, `made ${vname}${face ? `, the main face kept in frame (focus ${face.x.toFixed(2)}, ${face.y.toFixed(2)})` : ""}`)
     }
     case "set_framing": {
       const a = parse(inputs.set_framing, raw)
@@ -1027,6 +1036,13 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       st.told.add(r.source.id)
       st.hooks.step(`reading ${recordingName(r.source)}`)
       return { content: describeRecording(r) }
+    }
+    case "read_index": {
+      const a = parse(inputs.read_index, raw)
+      const r = recNamed(a.recording)
+      if (a.to_ms <= a.from_ms) throw new Error("to_ms must be after from_ms")
+      st.hooks.step(`reading what's in ${recordingName(r.source)}, ${(a.from_ms / 1000).toFixed(1)}–${(a.to_ms / 1000).toFixed(1)} s`)
+      return { content: describeLanes(lanesOf(r.index), a.from_ms, Math.min(a.to_ms, r.source.durationMs), a.lanes) }
     }
     case "search_footage": {
       const a = parse(inputs.search_footage, raw)
@@ -1188,6 +1204,10 @@ export function describeRecording({ source: s, index }: Recording): string {
     `Shots (start–end ms): ${index.shots.map((r) => `${r.startMs}–${r.endMs}`).join(", ") || "one"}`,
     `Pauses of half a second or more (start–end ms): ${index.silences.map((r) => `${r.startMs}–${r.endMs}`).join(", ") || "none"}`,
   ]
+  const faces = facesSummary(index.lanes?.find((l) => l.lane === "faces"), s.durationMs)
+  if (faces) out.push(faces)
+  const more = (index.lanes ?? []).filter((l) => l.lane !== "faces").map((l) => l.lane)
+  if (more.length > 0) out.push(`Other lanes, for read_index: ${more.join(", ")}.`)
   if (index.transcript === "done" && index.words.length > 0) {
     out.push("Transcript, a word per line as `index start–end word`, in ms of the recording:")
     index.words.forEach((w, i) => out.push(`${i} ${w.startMs}–${w.endMs} ${w.text}`))

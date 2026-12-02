@@ -539,6 +539,11 @@ still finishes, and says why there's no transcript.
 The AI works from that index, and asks for a single frame (`look_at`) when it
 needs to see something.
 
+The index as lanes (faces, speakers, text on screen, sounds, and the
+model's judgements: sections, highlights, retakes), how each is made and
+how jove reads them: [media-index.md](media-index.md). Where it sits in
+the whole: [architecture.md](architecture.md).
+
 **Cost.** A 640×360 frame is about 300 tokens. A 10-minute recording with about
 100 shots costs about 30K tokens to index, around $0.12 on Claude Opus 5.5.
 A 1080p frame every second would be about 1.6M tokens and wouldn't fit in one

@@ -7,7 +7,9 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
+import type { AnalyzerChoices } from "../shared/lanes"
 import { IMPORT_STEPS, type ImportProgress, type ImportStep, type Range, type Shot, type TranscriptStatus, type VideoIndex, type Word } from "../shared/media-index"
+import { chosen, runAnalyzers } from "./analyzers"
 import { integratedLoudness, progressMs, sceneCuts, shotsFromCuts, silences, whisperProgress, whisperWords } from "./parse"
 import { run, ToolMissing } from "./run"
 import { fitWords } from "./words"
@@ -22,9 +24,10 @@ export interface ImportOptions {
   indexDir: string // where the rest goes
   modelPath?: string // whisper.cpp model; without one, no transcript
   binDir?: string // bundled tools; defaults to EYEOH_BIN_DIR
+  analyzers?: AnalyzerChoices // which analyzer fills each lane (~/.jovio/analyzers.json)
 }
 
-const WEIGHTS: Record<ImportStep, number> = { proxy: 0.45, audio: 0.03, transcript: 0.32, shots: 0.1, frames: 0.06, analysis: 0.04 }
+const WEIGHTS: Record<ImportStep, number> = { proxy: 0.45, audio: 0.03, transcript: 0.3, shots: 0.1, frames: 0.05, analysis: 0.04, lanes: 0.03 }
 const MAX_SHOTS = 300
 const FORMAT = 1 // of the JSON files in the index
 
@@ -141,6 +144,12 @@ export async function importVideo(o: ImportOptions, onProgress: (p: ImportProgre
 
   if (fs.existsSync(file("transcript.json")) && fs.existsSync(file("analysis.json"))) fs.rmSync(wav, { force: true })
   report("analysis", 1)
+
+  // 7. The lanes analyzers fill (faces, …), each by the adapter chosen for
+  //    it, made once and kept (docs/media-index.md, "Analyzers").
+  report("lanes", 0)
+  const lanes = await runAnalyzers(chosen(o.analyzers, undefined, { bin }), { video: o.proxyPath, durationMs: o.durationMs, bin }, o.indexDir, (f) => report("lanes", f))
+  report("lanes", 1)
   return {
     sourceId: o.sourceId,
     durationMs: o.durationMs,
@@ -153,6 +162,7 @@ export async function importVideo(o: ImportOptions, onProgress: (p: ImportProgre
     shots,
     silences: analysis.silences,
     loudnessLufs: analysis.loudnessLufs,
+    lanes,
   }
 }
 

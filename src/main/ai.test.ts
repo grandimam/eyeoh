@@ -236,6 +236,37 @@ describe("versions and zooms", () => {
   })
 })
 
+describe("the index's lanes", () => {
+  const faces = { format: 1 as const, lane: "faces", version: 1, kind: "fact" as const, items: [{ startMs: 0, endMs: 6000, ref: "face1", box: { x: 0.15, y: 0.2, w: 0.2, h: 0.3 }, value: 0.97 }] }
+  const withFaces = () => ctx({ recording: { source, index: { ...index, lanes: [faces] } } })
+
+  it("reads a stretch lane by lane, and keeps the main face in a vertical version", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "read_index", { from_ms: 1000, to_ms: 2000 }), tool("t2", "make_version", { aspect: "9:16" })], stop: "tool_use" },
+      { content: [text("Made it, with you in frame.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("a vertical version", withFaces(), hooks().h)
+    const read = String((requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[])[0]!.content)
+    expect(read).toContain("faces (fact): 1 item")
+    expect(read).toContain("0–6000 face1 at (0.15, 0.20) size 0.20×0.30")
+    expect(read).toContain("pauses (fact): 1 item")
+    const vertical = r.boards.find((b) => b.id === "b2") as VideoBoard
+    // The face's centre, (0.25, 0.35), written into the board: not the frame's centre.
+    expect(vertical.framing).toEqual({ mode: "fill", x: 0.25, y: 0.35 })
+    expect(r.actions).toEqual(["made demo 9:16, the main face kept in frame (focus 0.25, 0.35)"])
+  })
+
+  it("tells jove about a recording's faces the first time, and a focus given still wins", async () => {
+    expect(describeRecording({ source, index: { ...index, lanes: [faces] } })).toContain("Faces (the faces lane: read_index has where each is at each moment): face1 in 100% of it, mostly at (0.25, 0.35).")
+    const { call } = scripted([
+      { content: [tool("t1", "make_version", { aspect: "9:16", focus_x: 0.8 })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("vertical, on the right", withFaces(), hooks().h)
+    expect((r.boards.find((b) => b.id === "b2") as VideoBoard).framing).toEqual({ mode: "fill", x: 0.8, y: 0.5 })
+  })
+})
+
 describe("chats and pages", () => {
   it("puts a picture from the folder on top, a sound at a moment, and makes a Short of a stretch", async () => {
     const pic: Source = { id: "p", file: "/tmp/.jovio/media/stills/abc.mp4", durationMs: 30_000, width: 640, height: 360, fps: 10, hasAudio: false, still: "/tmp/sunrise.png" }

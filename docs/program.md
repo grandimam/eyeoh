@@ -1,0 +1,157 @@
+# The program: the recipe jove writes
+
+A video board isn't a file of pixels. It's a recipe: which stretches of
+which recordings play, in what order, framed how, with which captions,
+graphics, sounds and looks. The recordings are never touched. The runtime
+follows the recipe to draw the preview and to render the export, as a
+compiler turns code into a program ([runtime.md](runtime.md)). The recipe
+lives in `project.json` (schema: `src/shared/project.ts`; design.md, "The
+project file").
+
+It's half of what jove works from; the other half, what it reads, is the
+index ([media-index.md](media-index.md)). The index's lanes say what's *in*
+a recording; the program's lanes say what to *make* from it.
+
+## Lanes along the cut
+
+```
+cut time   0:00        0:10        0:20        0:30
+clips      [A 0:03–0:15][B 1:10–1:22    ][A 0:40–0:48]
+camera           [zoom 2×]                              (framing: fill, centred)
+captions   [================ on =====================]
+graphics   [title card]
+on top                   [logo.png]
+sound      [~~~~~~~~~~~~ music.m4a, dipped under the voice ~~~~]
+look       [================ teal & orange ===========]
+```
+
+| Lane | What it says | In project.json |
+|---|---|---|
+| Clips | which stretch of which recording plays, in order | `clips: [{ source, inMs, outMs }]` |
+| Camera | how the recording fills the frame (a crop around a point, or all of it), and zooms over time | `framing`, `zooms` |
+| Captions | on or off, and their style; the words come from the index | `captions` |
+| Graphics | titles, lower thirds, end screens: HTML and CSS over the video for a while | `layers` |
+| On top | B-roll, picture in picture, split screens | `overlays` |
+| Sound | the voice's volume, music under it, sounds at moments, fades | `audio`, `sounds`, `fade` |
+| Looks and effects | colour looks, effects for a while, transitions at cuts | `effects` |
+
+A design board (a thumbnail, a post) is simpler: HTML and CSS at a fixed
+size, with no time.
+
+## Two clocks
+
+Clips are in the recording's time ("A from 0:03 to 0:15"); everything else
+is in the cut's ("the title for the first 3 seconds"). When jove cuts
+something out, the clips change and everything after moves with them
+(`src/shared/timeline.ts`), so a title stays on the moment it belongs to.
+
+## Who writes it
+
+Nobody types it. jove changes it through tools, each a function that takes
+checked settings and leaves the recipe valid (`src/main/ai.ts`, and the
+registry in `src/shared/tools.ts`):
+
+| Lane | jove's tools |
+|---|---|
+| Clips | `cut_words`, `cut`, `restore`, `keep_only`, `split_clip`, `trim_clip`, `move_clip`, `delete_clip`, `cut_range`, `keep_range`, `insert_clip`, `insert_video`, `arrange` |
+| Camera | `set_framing`, `add_zoom`, `remove_zoom`, `make_version` |
+| Captions | `set_captions` |
+| Graphics | `add_layer`, `update_layer`, `remove_layer`, `add_component`, `update_component`, `create_design`, `set_design` |
+| On top | `add_overlay`, `update_overlay`, `remove_overlay` |
+| Sound | `set_audio`, `set_fades`, `add_sound`, `update_sound`, `remove_sound` |
+| Looks and effects | `apply_effect`, `remove_effect`, `save_effect` |
+
+It's Claude Code's Edit and Write made specific to video: "cut these words",
+not "change line 40". jove never writes ffmpeg commands or JSON. The cost
+is that it can only do what tools exist for; primitives and plugins are how
+that vocabulary grows. Recipes (slash commands, as Markdown files) combine
+tools into workflows without code, and the notes and brand carry standing
+wishes, as CLAUDE.md does.
+
+The recipe is saved state, not instructions run again: once made, it's
+there until something changes it, and export reads it with no AI involved.
+
+## What the index tells jove goes into the recipe as values
+
+The runtime reads the recipe and the material (recordings, pictures, music,
+fonts); never the index. What jove learns from the index it writes down as
+plain values: following a face for a 9:16 is camera positions in the
+recipe, not "read the faces lane while rendering". So the recipe alone says
+what renders: reproducible, checkable, and a better face detector next
+month doesn't change a video already approved. (Captions still read their
+words from the index when rendering; the words are a stable fact, but they
+should be copied into the recipe too.)
+
+## Effects: an entry, with its drawing copied in
+
+A look, effect or transition is defined once, in the library: a Markdown
+file with how the preview draws it (CSS) and how export renders it (an
+ffmpeg chain) (design.md, "The library"). Using one adds an entry to the
+board:
+
+```json
+{ "id": "e1", "slug": "dip-black", "name": "Dip to black", "kind": "transition",
+  "fromMs": 14650, "toMs": 15350,
+  "css": "brightness(1)", "overlay": "#000", "ffmpeg": "eq=brightness=…", "shape": "pulse" }
+```
+
+The drawing is copied in, as a lockfile pins a package: if the library's
+file changes later, the video still renders as approved.
+
+Today's transitions are effects over a cut (dips, flashes) on one
+continuous picture. A crossfade or a wipe blends two clips, which needs
+the outgoing and incoming clips to overlap for a moment; the clips lane
+plays them strictly one after another, so it can't say that yet (below).
+
+## Primitives
+
+Everything the program can use is a primitive. The core stays built in,
+since every video needs it: clips, the camera, captions, basic sound.
+Everything else becomes one generic entry, "use this primitive with these
+settings from here to there":
+
+```json
+{ "id": "u3", "use": "core/teal-orange", "version": 2, "params": { "strength": 0.8 },
+  "fromMs": 0, "toMs": null, "drawn": { "css": "…", "ffmpeg": "…" } }
+```
+
+A primitive has three forms that must agree:
+
+1. what jove calls: a name, a description for it, settings checked against
+   a schema;
+2. what the preview draws: CSS, HTML, or Web Audio;
+3. what export renders: an ffmpeg chain, or HTML drawn to frames.
+
+Kinds: look, effect, transition, graphic (an HTML component with fields),
+audio (a filter on the sound), transform (a new board from one: a Short, a
+teaser). Generators (pictures, voice, music from connected services) make
+files, which then go in as clips, things on top or sounds.
+
+The board keeps what it used, `drawn` above, so a project renders the same
+next year, on another Mac, whatever happened to the plugin since.
+
+## Plugins
+
+A plugin is a folder with a manifest and any of: looks, effects and
+transitions; graphics; recipes; analyzers (index lanes); targets; MCP
+services. jove design's own become the core plugin. What draws stays
+declarative (CSS, HTML without scripts, ffmpeg filters from an allowed set),
+and a plugin's look or graphic is only usable once it passes the preview
+and export comparison (runtime.md). What runs code (analyzers, generators)
+runs in its own process. Installed for every project in `~/.jovio/plugins/`,
+or for one in `.jovio/plugins/`.
+
+## The format
+
+`project.json` has a `format` number. Each change to the schema comes with a
+migration from the one before, so an old project always opens.
+
+## Next
+
+1. Camera positions over time (a crop that follows a face), written from the
+   faces lane.
+2. Overlapping clips at a cut, for crossfades and wipes (ffmpeg's `xfade`).
+3. The generic primitive entry; effects, components and audio filters move
+   into it.
+4. Captions' words copied into the recipe.
+5. Migrations, with the format number.

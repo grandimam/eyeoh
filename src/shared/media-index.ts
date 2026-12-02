@@ -1,7 +1,8 @@
 // What jove knows about a recording once it's imported: the index. The
 // worker builds it into a project folder's index/<source id>/, and the main
 // process hands it to the UI with eyeoh-media: URLs in place of paths.
-// See docs/design.md, "How the AI sees a video".
+// See docs/design.md, "How the AI sees a video", and docs/media-index.md.
+import type { Lane } from "./lanes"
 
 export interface Word {
   text: string
@@ -32,10 +33,11 @@ export interface VideoIndex {
   shots: Shot[]
   silences: Range[]
   loudnessLufs: number | null
+  lanes?: Lane[] // the lanes analyzers made (faces, …): docs/media-index.md
 }
 
 // Import steps, in the order they run, for progress.
-export const IMPORT_STEPS = ["proxy", "audio", "transcript", "shots", "frames", "analysis"] as const
+export const IMPORT_STEPS = ["proxy", "audio", "transcript", "shots", "frames", "analysis", "lanes"] as const
 export type ImportStep = (typeof IMPORT_STEPS)[number]
 
 export interface ImportProgress {

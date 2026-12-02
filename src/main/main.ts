@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { atBoardTime, Edit, wordsRange } from "../shared/edit"
+import type { AnalyzerChoices } from "../shared/lanes"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
 import { IPC, type Channel, type Engine, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
@@ -482,7 +483,7 @@ async function readRecording(file: string, dir: string, still?: string) {
   access.allowFile(file)
   const index = await worker!.call(
     "import",
-    { source: file, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath() },
+    { source: file, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath(), analyzers: analyzerChoices() },
     (progress) => toUI(IPC.importProgress, { path: file, progress }),
   )
   if (projects?.dir !== dir) return
@@ -752,6 +753,18 @@ noise, gblur, colortemperature and other filters that only change pixels).
 In ffmpeg, {from}, {to}, {mid} and {half} are its seconds in the cut, for a
 pulse's expression.
 `
+
+// Which analyzer fills each lane of the index, for every project, in
+// ~/.jovio/analyzers.json (docs/media-index.md, "Analyzers"); none named,
+// each lane gets jove design's own.
+function analyzerChoices(): AnalyzerChoices {
+  try {
+    const raw = JSON.parse(fs.readFileSync(process.env.EYEOH_ANALYZERS_FILE || path.join(homeDir(), "analyzers.json"), "utf8")) as unknown
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as AnalyzerChoices) : {}
+  } catch {
+    return {}
+  }
+}
 
 // Connected services (MCP servers), for every project, in ~/.jovio/mcp.json.
 function servicesFile(): string {
@@ -1114,7 +1127,7 @@ function start() {
     const sender = e.sender
     const index = await worker!.call(
       "import",
-      { source: p, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath() },
+      { source: p, sourceId, durationMs: info.durationMs, fps: info.fps, hasAudio: info.hasAudio, proxyPath: projects.proxyPath(sourceId), indexDir: projects.indexDir(sourceId), modelPath: modelPath(), analyzers: analyzerChoices() },
       (progress) => {
         if (!sender.isDestroyed()) sender.send(IPC.importProgress, { path: p, progress })
       },
