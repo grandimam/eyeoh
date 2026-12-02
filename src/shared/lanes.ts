@@ -131,3 +131,65 @@ export function faceFocus(faces: Lane | undefined, spans: Array<{ inMs: number; 
   const round = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000
   return { x: round(middle((b) => b.x + b.w / 2)), y: round(middle((b) => b.y + b.h / 2)) }
 }
+
+// facePath is where a crop should centre, moment by moment, to keep the main
+// face in frame as it moves through a cut (its clips of one recording, in
+// order): keyframes in the cut's time, written into a board's framing
+// (camera.ts eases between them). The camera stays put while the face
+// moves less than a little, and moves once it's settled somewhere new, so
+// it doesn't jitter. Null when one focus will do.
+export function facePath(faces: Lane | undefined, clips: Array<{ source: string; inMs: number; outMs: number }>, source: string, opts: { step?: number; dead?: number; settle?: number; max?: number } = {}): Array<{ atMs: number; x: number; y: number }> | null {
+  const step = opts.step ?? 250
+  const dead = opts.dead ?? 0.05 // of the recording's width or height
+  const settle = opts.settle ?? 800 // ms somewhere new before the camera follows
+  const max = opts.max ?? 30
+  if (!faces) return null
+  const mine = clips.filter((c) => c.source === source)
+  const main = faceFocus(faces, mine) ? mainFace(faces, mine) : null
+  if (!main) return null
+  // The main face's centre at each step of the cut, where it's seen.
+  const seen: Array<{ atMs: number; x: number; y: number }> = []
+  let start = 0
+  for (const c of clips) {
+    const len = c.outMs - c.inMs
+    if (c.source === source) {
+      for (let t = 0; t < len; t += step) {
+        const it = faces.items.find((f) => f.box && (f.ref ?? "face") === main && f.startMs <= c.inMs + t && c.inMs + t < f.endMs)
+        if (it) seen.push({ atMs: start + t, x: it.box!.x + it.box!.w / 2, y: it.box!.y + it.box!.h / 2 })
+      }
+    }
+    start += len
+  }
+  if (seen.length === 0) return null
+  const r3 = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000
+  const path = [{ atMs: 0, x: r3(seen[0]!.x), y: r3(seen[0]!.y) }]
+  let away: typeof seen = []
+  for (const s of seen) {
+    const at = path.at(-1)!
+    if (Math.abs(s.x - at.x) <= dead && Math.abs(s.y - at.y) <= dead) {
+      away = []
+      continue
+    }
+    // Somewhere new: once it's stayed there (near where it first went) long enough, follow.
+    if (away.length > 0 && (Math.abs(s.x - away[0]!.x) > dead || Math.abs(s.y - away[0]!.y) > dead)) away = []
+    away.push(s)
+    if (away.at(-1)!.atMs - away[0]!.atMs >= settle) {
+      const avg = (pick: (p: (typeof seen)[number]) => number) => away.reduce((n, p) => n + pick(p), 0) / away.length
+      path.push({ atMs: Math.max(at.atMs + 1, away[0]!.atMs), x: r3(avg((p) => p.x)), y: r3(avg((p) => p.y)) })
+      away = []
+      if (path.length >= max) break
+    }
+  }
+  return path.length > 1 ? path : null
+}
+
+// mainFace is the face seen longest in some stretches of a recording.
+function mainFace(faces: Lane, spans: Array<{ inMs: number; outMs: number }>): string | null {
+  const time = new Map<string, number>()
+  for (const it of faces.items) {
+    if (!it.box) continue
+    const ms = spans.reduce((sum, s) => sum + Math.max(0, Math.min(it.endMs, s.outMs) - Math.max(it.startMs, s.inMs)), 0)
+    if (ms > 0) time.set(it.ref ?? "face", (time.get(it.ref ?? "face") ?? 0) + ms)
+  }
+  return [...time.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}

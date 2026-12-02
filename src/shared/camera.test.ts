@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { baseRect, cameraAt, cameraExpressions, ease, isWhole, zoomAmount, type CameraSetup } from "./camera"
+import { baseRect, cameraAt, cameraExpressions, ease, isWhole, zoomAmount, type CameraSetup, focusAt } from "./camera"
 
 const wide = { width: 1920, height: 1080 }
 const tall = { width: 1080, height: 1920 }
@@ -58,14 +58,41 @@ describe("zooms", () => {
 
 // evaluate runs an ffmpeg expression (the subset cameraExpressions writes).
 function evaluate(expr: string, t: number): number {
-  const js = expr.replace(/\bif\(/g, "IF(").replace(/\blt\(/g, "LT(").replace(/\bbetween\(/g, "BETWEEN(")
-  return new Function("t", "IF", "LT", "BETWEEN", `return ${js}`)(
+  const js = expr.replace(/\bif\(/g, "IF(").replace(/\blt\(/g, "LT(").replace(/\bbetween\(/g, "BETWEEN(").replace(/\bclip\(/g, "CLIP(")
+  return new Function("t", "IF", "LT", "BETWEEN", "CLIP", `return ${js}`)(
     t,
     (c: number, a: number, b: number) => (c ? a : b),
     (a: number, b: number) => (a < b ? 1 : 0),
     (v: number, lo: number, hi: number) => (v >= lo && v <= hi ? 1 : 0),
+    (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi),
   ) as number
 }
+
+describe("a fill that moves", () => {
+  const path = [{ atMs: 0, x: 0.2, y: 0.5 }, { atMs: 2000, x: 0.8, y: 0.5 }, { atMs: 2300, x: 0.5, y: 0.5 }]
+
+  it("holds each focus, and eases to the next over the moment before it", () => {
+    const f = { mode: "fill" as const, x: 0.2, y: 0.5, path }
+    expect(focusAt(f, 1000)).toEqual({ x: 0.2, y: 0.5 })
+    expect(focusAt(f, 1700).x).toBeCloseTo(0.5, 5) // half way through the 600 ms move
+    expect(focusAt(f, 2000)).toEqual({ x: 0.8, y: 0.5 })
+    expect(focusAt(f, 2150).x).toBeCloseTo(0.65, 5) // a move shorter than 600 ms: as long as there is
+    expect(focusAt(f, 9000)).toEqual({ x: 0.5, y: 0.5 })
+    expect(focusAt({ mode: "fill", x: 0.3, y: 0.4 }, 500)).toEqual({ x: 0.3, y: 0.4 })
+  })
+
+  it("gives ffmpeg the same frame as the stage, with zooms on top", () => {
+    const c = setup({ output: tall, framing: { mode: "fill", x: 0.2, y: 0.5, path }, zooms: [{ id: "z1", atMs: 1500, durationMs: 900, x: 0.6, y: 0.4, scale: 2 }] })
+    expect(isWhole(c)).toBe(false)
+    const e = cameraExpressions(c, 1920, 1080, "t")
+    for (let ms = 0; ms <= 3000; ms += 29) {
+      const r = cameraAt(c, ms)
+      expect(evaluate(e.x, ms / 1000)).toBeCloseTo(r.x * 1920, 0)
+      expect(evaluate(e.y, ms / 1000)).toBeCloseTo(r.y * 1080, 0)
+      expect(evaluate(e.w, ms / 1000)).toBeCloseTo(r.w * 1920, 0)
+    }
+  })
+})
 
 describe("cameraExpressions", () => {
   it("give ffmpeg the same frame as the stage, at every moment", () => {

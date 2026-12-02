@@ -258,7 +258,7 @@ function cameraFilter(c: CameraSetup, work: { width: number; height: number }, o
     c.framing.mode === "fit"
       ? `scale=${out.width}:${out.height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${out.width}:${out.height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`
       : `scale=${out.width}:${out.height}:flags=lanczos,setsar=1`
-  if (c.zooms.length === 0) {
+  if (c.zooms.length === 0 && !((c.framing.path?.length ?? 0) > 1 && c.framing.mode === "fill")) {
     if (c.framing.mode === "fit") return toOutput
     const r = baseRect(c)
     const w = even(r.w * work.width)

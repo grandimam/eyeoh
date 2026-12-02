@@ -113,4 +113,10 @@ describe("combining, on top and sounds, as tools", () => {
     expect(pip.w).toBe(0.44)
     expect(pip.h).toBeLessThan(0.2)
   })
+
+  it("moves a moving camera's keyframes with the clips", () => {
+    const b = { ...board(), framing: { mode: "fill" as const, x: 0.2, y: 0.5, path: [{ atMs: 0, x: 0.2, y: 0.5 }, { atMs: 1500, x: 0.5, y: 0.5 }, { atMs: 4000, x: 0.8, y: 0.5 }] } }
+    expect(removeSpan(b, 1000, 2000).framing.path).toEqual([{ atMs: 0, x: 0.2, y: 0.5 }, { atMs: 3000, x: 0.8, y: 0.5 }])
+    expect(insertAt(b, 1000, [{ source: "s", inMs: 0, outMs: 500 }]).framing.path!.map((p) => p.atMs)).toEqual([0, 2000, 4500])
+  })
 })

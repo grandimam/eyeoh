@@ -192,6 +192,13 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
       expect([named(colorAt(right.dest, 0.5, 10, 160)), named(colorAt(right.dest, 0.5, 170, 160))]).toEqual(["blue", "blue"])
     })
 
+    it("follows a path across the recording: red at first, blue once it's moved", async () => {
+      const o = opts({ sources: src(halves), dest: path.join(dir, "moving.mp4"), clips: [{ source: "s", inMs: 0, outMs: 2000 }], output: tall, camera: { framing: { mode: "fill", x: 0, y: 0.5, path: [{ atMs: 0, x: 0, y: 0.5 }, { atMs: 1200, x: 1, y: 0.5 }] }, zooms: [] } })
+      await exportVideo(o)
+      expect(named(colorAt(o.dest, 0.2, 90, 160))).toBe("red")
+      expect(named(colorAt(o.dest, 1.6, 90, 160))).toBe("blue")
+    })
+
     it("fits the whole recording into 9:16, with bars", async () => {
       const o = opts({ sources: src(halves), clips: [{ source: "s", inMs: 0, outMs: 1000 }], output: tall, camera: { framing: { mode: "fit", x: 0.5, y: 0.5 }, zooms: [] } })
       await exportVideo(o)

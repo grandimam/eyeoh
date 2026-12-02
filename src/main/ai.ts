@@ -19,7 +19,7 @@ import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/l
 import { BOARD_TOOLS, boardTool, RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, type ToolEnv } from "../shared/tools"
 import { shortOf } from "../shared/timeline"
 import { ASPECTS, boardDurationMs, captionsClear, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
-import { describeLanes, faceFocus, facesSummary, itemText, lanesOf, type Lane } from "../shared/lanes"
+import { describeLanes, faceFocus, facePath, facesSummary, itemText, lanesOf, type Lane } from "../shared/lanes"
 import { describeTarget, TARGET_IDS, targetFor, type TargetId } from "../shared/targets"
 import { describeFindings, type Finding } from "../shared/checks"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
@@ -566,7 +566,7 @@ const inputs = {
   remove_layer: z.object({ board: boardArg, id: z.string() }),
   create_design: z.object({ name: z.string().min(1).max(60), size: sizeName.optional(), width: px.optional(), height: px.optional(), html: markup, css: markup, page: z.string().min(1).max(60).optional() }),
   make_version: z.object({ board: boardArg, aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...Array<keyof typeof ASPECTS>]), mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional(), from_ms: z.number().int().nonnegative().optional(), to_ms: z.number().int().nonnegative().optional(), name: z.string().min(1).max(60).optional() }),
-  set_framing: z.object({ board: boardArg, mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional() }),
+  set_framing: z.object({ board: boardArg, mode: z.enum(["fill", "fit"]).optional(), focus_x: z.number().min(0).max(1).optional(), focus_y: z.number().min(0).max(1).optional(), follow_face: z.boolean().optional() }),
   set_design: z.object({ board: boardArg, name: z.string().min(1).max(60).optional(), width: px.optional(), height: px.optional(), html: markup.optional(), css: markup.optional() }),
   new_video_board: z.object({ recording: recordingArg, name: z.string().min(1).max(60).optional() }),
   add_component: z.object({ board: boardArg, kind: z.string().min(1), props: z.record(z.string(), z.union([z.string(), z.number()])).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().positive().optional(), height: z.number().positive().optional(), at_ms: z.number().int().nonnegative().optional(), duration_ms: z.number().int().positive().optional() }),
@@ -627,7 +627,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   create_design: { name: "create_design", description: "Make a new design board: a still image of HTML and CSS. size picks a standard size (thumbnail 1280×720, post 1080×1080, story 1080×1920, card 1920×1080), or give width and height in pixels. page puts it on the page of that name, made if it's new; without it, the board goes on the page the person is looking at.", input_schema: obj({ name: { type: "string" }, size: { type: "string", enum: Object.keys(DESIGN_SIZES) }, width: { type: "integer" }, height: { type: "integer" }, html, css, page: { type: "string", description: "a page name" } }, ["name", "html", "css"]) },
   set_design: { name: "set_design", description: "Design: change the selected design board's HTML, CSS, size or name. Fields left out stay as they are; HTML and CSS replace the whole of each.", input_schema: obj({ board: boardProp, name: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, html, css }) },
   make_version: { name: "make_version", description: "Video: make a new video board from this one in a shape (9:16 for Shorts, Reels and TikTok; 1:1; 4:5; 16:9), beside it, with the same cut, sound and what's on top: the whole video, or only a stretch of it (from_ms–to_ms, ms of the cut) for a Short or a clip. A stretch gets captions on. mode fill crops the recording to fill the frame around (focus_x, focus_y), fractions of the recording from the top left; fit shows all of it with bars. The original isn't changed.", input_schema: obj({ board: boardProp, aspect: { type: "string", enum: Object.keys(ASPECTS) }, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" }, from_ms: { type: "integer", description: "only from this ms of the cut" }, to_ms: { type: "integer", description: "only to this ms of the cut" }, name: { type: "string" } }, ["aspect"]) },
-  set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" } }) },
+  set_framing: { name: "set_framing", description: "Video: change how the recording fills this board's frame: mode fill or fit, and the focus of a fill, as fractions of the recording from the top left. follow_face true keeps the main face (the faces lane) in frame as it moves, false holds still. Fields left out stay as they are.", input_schema: obj({ board: boardProp, mode: { type: "string", enum: ["fill", "fit"] }, focus_x: { type: "number" }, focus_y: { type: "number" }, follow_face: { type: "boolean" } }) },
   add_component: {
     name: "add_component",
     description: `Put a built-in component on a board: on a design, an element (in the box x, y, width, height in px, or where it usually goes); on a video, a layer over it from at_ms for duration_ms (cut time). kind is one of: ${COMPONENTS.map((c) => c.kind).join(", ")}. props are its fields (left out: the brand's defaults); images are URLs from grab_frame or use_asset. Returns its id.`,
@@ -951,13 +951,29 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       // With no focus given, it keeps the main face in frame (the faces
       // lane), written into the board as its focus; else the centre.
       const rec = st.recordings.find((r) => r.source.id === src)
-      const face = a.focus_x === undefined && a.focus_y === undefined && rec ? faceFocus(rec.index.lanes?.find((l) => l.lane === "faces"), v.clips.filter((c) => c.source === src)) : null
-      const focus = { x: a.focus_x ?? face?.x ?? 0.5, y: a.focus_y ?? face?.y ?? 0.5 }
-      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", ...focus } }, `made ${vname}${face ? `, the main face kept in frame (focus ${face.x.toFixed(2)}, ${face.y.toFixed(2)})` : ""}`)
+      const faces = rec?.index.lanes?.find((l) => l.lane === "faces")
+      const auto = a.focus_x === undefined && a.focus_y === undefined && (a.mode ?? "fill") === "fill" && rec && src
+      // Following the face as it moves, if it does; else where it mostly is.
+      const path = auto ? facePath(faces, v.clips, src) : null
+      const face = auto && !path ? faceFocus(faces, v.clips.filter((c) => c.source === src)) : null
+      const focus = { x: a.focus_x ?? path?.[0]!.x ?? face?.x ?? 0.5, y: a.focus_y ?? path?.[0]!.y ?? face?.y ?? 0.5 }
+      const said = path ? `, following the main face (${path.length - 1} ${path.length === 2 ? "move" : "moves"})` : face ? `, the main face kept in frame (focus ${face.x.toFixed(2)}, ${face.y.toFixed(2)})` : ""
+      return put({ ...v, ...(page ? { page } : {}), framing: { mode: a.mode ?? "fill", ...focus, ...(path ? { path } : {}) } }, `made ${vname}${said}`)
     }
     case "set_framing": {
       const a = parse(inputs.set_framing, raw)
-      return put(edit(needVideo(a.board), { kind: "framing", ...(a.mode ? { mode: a.mode } : {}), ...(a.focus_x !== undefined ? { x: a.focus_x } : {}), ...(a.focus_y !== undefined ? { y: a.focus_y } : {}) }, null), "changed the framing")
+      const b = edit(needVideo(a.board), { kind: "framing", ...(a.mode ? { mode: a.mode } : {}), ...(a.focus_x !== undefined ? { x: a.focus_x } : {}), ...(a.focus_y !== undefined ? { y: a.focus_y } : {}) }, null)
+      if (a.follow_face === undefined && a.focus_x === undefined && a.focus_y === undefined) return put(b, "changed the framing")
+      const { path: _, ...still } = b.framing
+      if (!a.follow_face) return put({ ...b, framing: still }, "changed the framing")
+      const src = st.sourceOf[b.id] ?? b.clips[0]?.source
+      const rec = st.recordings.find((r) => r.source.id === src)
+      const faces = rec?.index.lanes?.find((l) => l.lane === "faces")
+      if (!faces || !src) throw new Error("there's no faces lane for this recording to follow")
+      const path = facePath(faces, b.clips, src)
+      const at = faceFocus(faces, b.clips.filter((c) => c.source === src))
+      if (!path && !at) throw new Error("no face is seen in this cut")
+      return put({ ...b, framing: { ...still, mode: "fill", x: path?.[0]!.x ?? at!.x, y: path?.[0]!.y ?? at!.y, ...(path ? { path } : {}) } }, path ? `followed the main face (${path.length - 1} ${path.length === 2 ? "move" : "moves"})` : "framed the main face")
     }
     case "set_design": {
       const a = parse(inputs.set_design, raw)
@@ -1348,7 +1364,8 @@ export function describeBoard(b: VideoBoard, s: Source | null, names: Record<str
   const audio = `denoise ${b.audio.denoise ? "on" : "off"}, loudness ${b.audio.loudnessLufs === null ? "as recorded" : `${b.audio.loudnessLufs} LUFS`}, volume ${b.audio.volume}%${b.audio.music ? `, music ${b.audio.music.file} at ${b.audio.music.volume}%${b.audio.music.duck ? ", ducked" : ""}` : ", no music"}${b.fade.inMs || b.fade.outMs ? `; fades ${b.fade.inMs} ms in, ${b.fade.outMs} ms out` : ""}`
   const of = s ? ` of the ${secs(s.durationMs)} recording` : ""
   const layers = b.layers.length === 0 ? "No layers." : `Layers (ms of the cut): ${b.layers.map((l) => `${l.id} ${l.atMs}–${l.atMs + l.durationMs} "${textOf(l.html).slice(0, 60)}"`).join("; ")}.`
-  const framing = `Framing: ${b.framing.mode}${b.framing.mode === "fill" ? `, focus (${b.framing.x.toFixed(2)}, ${b.framing.y.toFixed(2)})` : ""}.`
+  const moves = b.framing.mode === "fill" && (b.framing.path?.length ?? 0) > 1 ? `, following a path of ${b.framing.path!.length} points (ms of the cut: ${b.framing.path!.map((p) => `${p.atMs} at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).join("; ")})` : ""
+  const framing = `Framing: ${b.framing.mode}${b.framing.mode === "fill" ? `, focus (${b.framing.x.toFixed(2)}, ${b.framing.y.toFixed(2)})${moves}` : ""}.`
   const zooms = b.zooms.length === 0 ? "No zooms." : `Zooms (ms of the cut): ${b.zooms.map((z) => `${z.id} ${z.atMs}–${z.atMs + z.durationMs} at (${z.x.toFixed(2)}, ${z.y.toFixed(2)}) ×${z.scale}`).join("; ")}.`
   const fx = (b.effects ?? []).length === 0 ? "" : ` Effects (ms of the cut): ${b.effects.map((e) => `${e.id} ${e.name} (${e.kind}) ${e.fromMs}–${e.toMs ?? "end"}`).join("; ")}.`
   const box = (o: VideoBoard["overlays"][number]) => (o.box.w === 1 && o.box.h === 1 ? "full frame" : `box (${o.box.x}, ${o.box.y}, ${o.box.w}×${o.box.h})`)

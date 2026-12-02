@@ -256,6 +256,21 @@ describe("the index's lanes", () => {
     expect(r.actions).toEqual(["made demo 9:16, the main face kept in frame (focus 0.25, 0.35)"])
   })
 
+  it("follows a face that moves, in a vertical version, and holds it with set_framing", async () => {
+    const moving = { ...faces, items: [{ startMs: 0, endMs: 3000, ref: "face1", box: { x: 0.1, y: 0.2, w: 0.2, h: 0.3 } }, { startMs: 3000, endMs: 6000, ref: "face1", box: { x: 0.6, y: 0.2, w: 0.2, h: 0.3 } }] }
+    const { call } = scripted([
+      { content: [tool("t1", "make_version", { aspect: "9:16" })], stop: "tool_use" },
+      { content: [tool("t2", "set_framing", { board: "demo 9:16", follow_face: false })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const steps: string[] = []
+    const r = await new Assistant(call, "m").ask("vertical, following me", ctx({ recording: { source, index: { ...index, lanes: [moving] } } }), hooks({ step: (s) => steps.push(s) }).h)
+    expect(steps).toContain("made demo 9:16, following the main face (1 move)")
+    const vertical = r.boards.find((b) => b.id === "b2") as VideoBoard
+    // Held still at the end: the path's gone, its first focus kept.
+    expect(vertical.framing).toEqual({ mode: "fill", x: 0.2, y: 0.35 })
+  })
+
   it("tells jove about a recording's faces the first time, and a focus given still wins", async () => {
     expect(describeRecording({ source, index: { ...index, lanes: [faces] } })).toContain("Faces (the faces lane: read_index has where each is at each moment): face1 in 100% of it, mostly at (0.25, 0.35).")
     const { call } = scripted([

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { describeLanes, faceFocus, facesSummary, lanesOf, within, type Lane } from "./lanes"
+import { describeLanes, faceFocus, facePath, facesSummary, lanesOf, within, type Lane } from "./lanes"
 
 const faces: Lane = {
   format: 1,
@@ -61,5 +61,22 @@ describe("lanes", () => {
     expect(line).toContain("face2 in 8% of it")
     expect(facesSummary({ ...faces, items: [] }, 6000)).toBe("Faces: none found.")
     expect(facesSummary(undefined, 6000)).toBe("")
+  })
+
+  it("follows a face that settles somewhere new, and holds still for small moves", () => {
+    const moving: Lane = {
+      format: 1, lane: "faces", version: 1, kind: "fact",
+      items: [
+        { startMs: 0, endMs: 3000, ref: "face1", box: { x: 0.1, y: 0.3, w: 0.2, h: 0.3 } },
+        { startMs: 3000, endMs: 3400, ref: "face1", box: { x: 0.12, y: 0.3, w: 0.2, h: 0.3 } }, // a small move: held
+        { startMs: 3400, endMs: 8000, ref: "face1", box: { x: 0.6, y: 0.3, w: 0.2, h: 0.3 } },
+      ],
+    }
+    const path = facePath(moving, [{ source: "s", inMs: 0, outMs: 8000 }], "s")
+    expect(path).toEqual([{ atMs: 0, x: 0.2, y: 0.45 }, { atMs: 3500, x: 0.7, y: 0.45 }])
+    // Cut so the first second is gone: the path is in the cut's time.
+    expect(facePath(moving, [{ source: "s", inMs: 1000, outMs: 8000 }], "s")![1]!.atMs).toBe(2500)
+    // A face that stays put needs no path.
+    expect(facePath(faces, [{ source: "s", inMs: 0, outMs: 3000 }], "s")).toBeNull()
   })
 })

@@ -95,7 +95,10 @@ export function removeSpan(board: VideoBoard, fromMs: number, toMs: number): Vid
     const r = minus({ atMs: e.fromMs, durationMs: Math.max(1, e.toMs - e.fromMs) }, from, to, 1)
     return r ? [{ ...e, fromMs: r.atMs, toMs: r.atMs + r.durationMs }] : []
   })
-  return { ...board, clips, layers: keep(board.layers), zooms: keep(board.zooms, 300), effects, overlays: media(board.overlays), sounds: media(board.sounds) }
+  const gap = to - from
+  const path = board.framing.path?.flatMap((p) => (p.atMs < from ? [p] : p.atMs >= to ? [{ ...p, atMs: p.atMs - gap }] : []))
+  const framing = path ? { ...board.framing, path } : board.framing
+  return { ...board, clips, framing, layers: keep(board.layers), zooms: keep(board.zooms, 300), effects, overlays: media(board.overlays), sounds: media(board.sounds) }
 }
 
 // keepSpan keeps only [fromMs, toMs) of the board's time.
@@ -126,6 +129,7 @@ export function insertAt(board: VideoBoard, atMs: number, clips: Clip[], timed?:
   const next: VideoBoard = {
     ...board,
     clips: [...split.clips.slice(0, split.index), ...clips, ...split.clips.slice(split.index)],
+    framing: board.framing.path ? { ...board.framing, path: board.framing.path.map((p) => (p.atMs >= at ? { ...p, atMs: p.atMs + added } : p)) } : board.framing,
     layers: board.layers.map(later),
     zooms: board.zooms.map(later),
     effects: board.effects.map((e) => (e.fromMs >= at ? { ...e, fromMs: e.fromMs + added, toMs: e.toMs === null ? null : e.toMs + added } : e)),

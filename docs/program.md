@@ -148,8 +148,10 @@ migration from the one before, so an old project always opens.
 
 ## Next
 
-1. Camera positions over time (a crop that follows a face), written from the
-   faces lane.
+1. ✓ Camera positions over time (`framing.path`: keyframes in the cut's
+   time, eased between, the same in the preview and export): a version in
+   another shape follows the main face as it moves (`facePath`), and jove
+   can `set_framing` with `follow_face`.
 2. Overlapping clips at a cut, for crossfades and wipes (ffmpeg's `xfade`).
 3. The generic primitive entry; effects, components and audio filters move
    into it.

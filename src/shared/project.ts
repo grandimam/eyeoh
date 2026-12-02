@@ -91,6 +91,9 @@ export const Framing = z.object({
   mode: z.enum(["fill", "fit"]),
   x: z.number().min(0).max(1),
   y: z.number().min(0).max(1),
+  // A fill that moves: where it centres, at moments of the cut, reached by
+  // easing over a moment before each (camera.ts); a face followed, say.
+  path: z.array(z.object({ atMs: z.number().int().min(0), x: z.number().min(0).max(1), y: z.number().min(0).max(1) })).max(60).optional(),
 })
 export type Framing = z.infer<typeof Framing>
 
