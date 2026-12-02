@@ -43,13 +43,15 @@ project's name and folder, its recordings and pictures as cards (a click
 puts one on the canvas), its other files, or how to add some. A new page of
 a project that has boards is just more canvas, with a line on how to start.
 
-Designs: a press on an element picks it and drags it, free of the rest,
-without going inside first; in a component, the part under the press (the
-thumbnail's headline, kicker or picture; a title card's title) moves on its
-own and keeps its place when the component's fields change. Deleting a
-part deletes its component. The board as a whole is picked by its name
-above it, Esc, or the link in the inspector, which docks under the canvas
-with its sections side by side, as the timeline does for a video.
+Designs: dragged on the canvas, a design moves whole, everything on it
+together. A double-click goes inside, where each element moves on its own;
+in a component, the part under the press (a thumbnail's headline or
+kicker, a title card's title) moves on its own and keeps its place when the
+component's fields change, while a backdrop (a thumbnail's picture,
+anything covering the whole design) is picked for its fields but never
+dragged off. Deleting a part deletes its component. The inspector docks
+under the canvas with its sections side by side, as the timeline does for
+a video.
 
 ## The library: looks, effects and transitions, added like skills
 

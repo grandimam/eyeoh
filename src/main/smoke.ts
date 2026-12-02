@@ -833,41 +833,32 @@ const LIBRARY_CHECK = `
   return "ok";
 `
 
-// A press on a design's text, with nothing selected, drags that text alone.
+// A design drags whole; inside it (a double-click), its text moves alone.
 const FREE_MOVE_CHECK = `
   key("Escape"); await sleep(80); key("Escape"); await sleep(80); key("Escape"); await sleep(150);
   const card = [...document.querySelectorAll("[data-design]")].find((c) => { const d = c.querySelector("iframe")?.contentDocument; return d && [...d.body.querySelectorAll("h1, h2, p")].some((t) => !t.closest("eyeoh-component") && t.getBoundingClientRect().width > 0); });
   if (!card) return "ok: (no design with free text to drag)";
+  card.querySelector("[role=button]").click(); await sleep(150);
+  await enter(card);
   const frame = card.querySelector("iframe");
-  const doc = frame.contentDocument;
-  const texts = [...doc.body.querySelectorAll("h1, h2, p")].filter((t) => !t.closest("eyeoh-component") && t.getBoundingClientRect().width > 0);
+  const texts = [...frame.contentDocument.body.querySelectorAll("h1, h2, p")].filter((t) => !t.closest("eyeoh-component") && t.getBoundingClientRect().width > 0);
   const el = texts[0], other = texts[1];
-  // Where the board is on the canvas, in its own units (the camera may zoom).
-  const place = () => { const st = card.style; const k = parseFloat(st.width) / Number(card.querySelector("iframe").dataset.width || parseFloat(st.width)); return Math.round(parseFloat(st.left) / parseFloat(st.width) * 1000) + "," + Math.round(parseFloat(st.top) / parseFloat(st.height) * 1000); };
-  const boxBefore = place();
   const r = el.getBoundingClientRect();
   const otherBefore = other ? other.getBoundingClientRect().left : 0;
   const at = (dx) => ({ bubbles: true, pointerId: 3, button: 0, buttons: 1, altKey: true, clientX: r.left + 5 + dx, clientY: r.top + 5 }); // alt: no snapping
-  // The press lands on the canvas, at the text's place on screen; the
-  // design says it's a free element, and the press carries on as its drag.
-  const fr = frame.getBoundingClientRect(), k = fr.width / frame.offsetWidth;
-  card.querySelector("[role=button]").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 3, button: 0, buttons: 1, clientX: fr.left + (r.left + 5) * k, clientY: fr.top + (r.top + 5) * k }));
-  await until(() => card.hasAttribute("data-inside"), 2000, "a press on the design's text didn't pick it");
-  await sleep(120);
-  const live = frame.contentDocument;
-  const target = [...live.body.querySelectorAll("h1, h2, p")].find((t) => t.textContent === el.textContent) || el;
-  target.dispatchEvent(new PointerEvent("pointermove", at(30)));
-  target.dispatchEvent(new PointerEvent("pointermove", at(60)));
-  target.dispatchEvent(new PointerEvent("pointerup", at(60)));
+  el.dispatchEvent(new PointerEvent("pointerdown", at(0)));
+  el.dispatchEvent(new PointerEvent("pointermove", at(30)));
+  el.dispatchEvent(new PointerEvent("pointermove", at(60)));
+  el.dispatchEvent(new PointerEvent("pointerup", at(60)));
   await sleep(400);
   const now = [...frame.contentDocument.body.querySelectorAll("h1, h2, p")].find((t) => t.textContent === el.textContent);
   const moved = now ? Math.round(now.getBoundingClientRect().left - r.left) : 0;
   const otherNow = other ? [...frame.contentDocument.body.querySelectorAll("h1, h2, p")].find((t) => t.textContent === other.textContent) : null;
-  if (Math.abs(moved - 60) > 3) return "dragging the text moved it " + moved + " px, not 60";
-  if (place() !== boxBefore) return "dragging the text moved the board: " + boxBefore + " → " + place();
+  if (Math.abs(moved - 60) > 3) return "inside the design, dragging the text moved it " + moved + " px, not 60";
   if (otherNow && Math.abs(otherNow.getBoundingClientRect().left - otherBefore) > 1) return "dragging the text moved the text beside it too";
   key("z", { metaKey: true }); await sleep(300);
-  return "ok:a press on a design's text, with nothing selected, picked it and dragged it 60 px on its own (the board and the text beside it stayed)";
+  key("Escape"); await sleep(100); key("Escape"); await sleep(100);
+  return "ok:inside a design, its text dragged 60 px on its own (the text beside it stayed)";
 `
 
 // No header: the ask bar has Files (and Export, with a board selected), its
