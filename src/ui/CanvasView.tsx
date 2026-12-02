@@ -12,7 +12,7 @@ import { DesignView } from "./DesignView"
 import { HtmlFrame } from "./HtmlFrame"
 import type { Theme } from "./theme"
 import { strengthAt, type AppliedEffect } from "../shared/library"
-import { previewFilter } from "../shared/css-filter"
+import { previewFilter, previewFlip } from "../shared/css-filter"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./drag"
 import { aspectLabel, formatTimecode } from "./format"
@@ -857,6 +857,11 @@ function Stage({ src, clips, captions, captionLift, layers, output, camera, inte
           // Each look as an sRGB filter built like export's chain, so the two match.
           const css = on.map((e) => previewFilter(e.css).filter).filter(Boolean).join(" ")
           if (lensEl.style.filter !== css) lensEl.style.filter = css
+          // A flip (Mirror) is a transform of the picture, as export's hflip is.
+          const flip = previewFlip(on.map((e) => e.ffmpeg))
+          const turn = flip.x || flip.y ? `scale(${flip.x ? -1 : 1}, ${flip.y ? -1 : 1})` : ""
+          const vp = viewport.current
+          if (vp && vp.style.transform !== turn) vp.style.transform = turn
         }
         for (const e of fx) {
           const el = fxEls.current.get(e.id)

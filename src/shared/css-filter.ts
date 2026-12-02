@@ -140,3 +140,16 @@ export function previewFilter(css: string): { id: string | null; defs: string; f
   const id = `jove-look-${(h >>> 0).toString(36)}`
   return { id, defs: `<filter id="${id}" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">${parts.join("")}</filter>`, filter: `url(#${id})` }
 }
+
+// previewFlip is how the stage mirrors the picture for effects whose export
+// flips it (hflip, vflip), which a CSS filter can't: a transform, while
+// they're on. Several flips the same way cancel out.
+export function previewFlip(chains: string[]): { x: boolean; y: boolean } {
+  let x = false
+  let y = false
+  for (const c of chains) {
+    if (/(^|,)\s*hflip\b/.test(c)) x = !x
+    if (/(^|,)\s*vflip\b/.test(c)) y = !y
+  }
+  return { x, y }
+}

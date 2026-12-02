@@ -29,7 +29,7 @@ import { promisify } from "node:util"
 import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
 import { boardDurationMs, Project, type Aspect, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
-import { ffmpegForCss, previewFilter } from "../shared/css-filter"
+import { ffmpegForCss, previewFilter, previewFlip } from "../shared/css-filter"
 import { layerDocument } from "../shared/layer-doc"
 import { BUILT_IN_EFFECTS } from "../shared/library"
 import { filteredPixels, renderHtml } from "./render"
@@ -581,7 +581,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         const out = path.join(dir, `compare-${e.slug}-export.png`)
         await run(ffmpeg, ["-v", "error", "-y", "-i", frame, "-vf", `${e.ffmpeg},format=rgb24`, out])
         const pf = previewFilter(e.css) // what the stage draws it with
-        const shown = await filteredPixels(b64, 320, 180, pf.defs, pf.filter)
+        const shown = await filteredPixels(b64, 320, 180, pf.defs, pf.filter, previewFlip([e.ffmpeg]))
         const exported = await rgba(out)
         let sum = 0
         let count = 0

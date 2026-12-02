@@ -202,7 +202,7 @@ export async function measureHtml(doc: string, width: number, height: number): P
 // stage does, on a canvas in a hidden window, and gives back its pixels
 // (RGBA, base64): the filter's own numbers, with no display's colour
 // management between them and the test that compares them with export's.
-export async function filteredPixels(png: string, width: number, height: number, defs: string, filter: string): Promise<Buffer> {
+export async function filteredPixels(png: string, width: number, height: number, defs: string, filter: string, flip: { x: boolean; y: boolean } = { x: false, y: false }): Promise<Buffer> {
   const win = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { javascript: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } })
   try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-pixels-"))
@@ -221,6 +221,8 @@ export async function filteredPixels(png: string, width: number, height: number,
       c.width = ${width}; c.height = ${height};
       const ctx = c.getContext("2d", { colorSpace: "srgb" });
       ctx.filter = ${JSON.stringify(filter || "none")};
+      ctx.translate(${flip.x ? width : 0}, ${flip.y ? height : 0});
+      ctx.scale(${flip.x ? -1 : 1}, ${flip.y ? -1 : 1});
       ctx.drawImage(img, 0, 0, ${width}, ${height});
       const d = ctx.getImageData(0, 0, ${width}, ${height}).data;
       let s = ""; for (let i = 0; i < d.length; i += 8192) s += String.fromCharCode(...d.subarray(i, i + 8192));

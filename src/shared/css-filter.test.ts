@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { cssFilterOps, ffmpegForCss } from "./css-filter"
+import { cssFilterOps, ffmpegForCss, previewFlip } from "./css-filter"
 
 // apply runs an ffmpegForCss chain on an RGB pixel (0–255), as ffmpeg would.
 function apply(chain: string, rgb: [number, number, number]): number[] {
@@ -52,5 +52,11 @@ describe("a look written once, in CSS", () => {
   it("leaves a look it can't do the same to its own chain", () => {
     expect(ffmpegForCss("blur(8px)")).toBeNull()
     expect(ffmpegForCss("drop-shadow(0 0 4px black)")).toBeNull()
+  })
+
+  it("mirrors the picture in the preview for an effect whose export flips it", () => {
+    expect(previewFlip(["hflip"])).toEqual({ x: true, y: false })
+    expect(previewFlip(["eq=contrast=1.1,vflip", "hflip", "hflip"])).toEqual({ x: false, y: true })
+    expect(previewFlip(["eq=saturation=1.2"])).toEqual({ x: false, y: false })
   })
 })
