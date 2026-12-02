@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, KeyRound, Sparkles, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, History, Sparkles, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
 import type { LogEntry } from "./types"
@@ -382,20 +382,21 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
           {keyProblem ? <p className="text-[11.5px] text-lava">{keyProblem}</p> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="w-fit text-[11.5px] text-fg3 underline decoration-fg3/40 hover:text-fg2">Get a key at openrouter.ai/keys</a>}
         </form>
       )}
-      {/* Folded: a small pill that opens the bar (⌘K or / too). */}
+      {/* Folded: a small "Ask io" pill that opens the bar (⌘K or / too). */}
       {!expanded && (
         <button
           type="button"
           data-ask-pill
+          title={needsKey ? "Ask io: connect the AI first" : "Ask io (⌘K)"}
           onClick={() => {
             if (needsKey) setKeyOpen(true)
             setActive(true)
           }}
-          className="pointer-events-auto mx-auto flex h-9 max-w-full items-center gap-2 rounded-full border border-line bg-panel px-3.5 text-[12.5px] text-fg2 shadow-[0_4px_16px_rgb(0_0_0/0.10)] hover:text-fg"
+          className="pointer-events-auto relative mx-auto flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-[12px] font-medium text-fg2 shadow-[0_4px_16px_rgb(0_0_0/0.10)] hover:text-fg"
         >
-          {needsKey ? <KeyRound size={13} strokeWidth={1.9} aria-hidden="true" className="flex-none text-sulfur-ink" /> : <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" className="flex-none text-fg3" />}
-          <span className="truncate">{needsKey ? "Connect the AI to ask io" : canAsk ? placeholder : status || placeholder}</span>
-          {!needsKey && <kbd className="flex-none font-sans text-[10.5px] text-fg3">⌘K</kbd>}
+          <Sparkles size={12} strokeWidth={2} aria-hidden="true" className="flex-none text-sulfur-ink" />
+          Ask io
+          {needsKey && <span aria-label="the AI isn't connected" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-sulfur ring-2 ring-panel" />}
         </button>
       )}
       {/* While it works, the chat blazes: the open chat, or else the bar. */}
