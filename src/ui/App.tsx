@@ -222,6 +222,7 @@ export function App() {
     setInside(false)
     setSelection(null)
     setFirstPasses({})
+    setToasts([]) // notes were about the project before
   }, [bridge])
 
   useEffect(() => {
@@ -1187,6 +1188,7 @@ export function App() {
             onOpenRecent={bridge ? (dir) => void bridge.openRecent(dir).catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open that project.", detail: cleanError(e), problem: true })) : undefined}
             onOpenFolder={onOpen}
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
+            onAllProjects={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             onNotes={bridge && project?.dir ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
             onFiles={project?.dir ? () => setFilesOpen((o) => !o) : undefined}
             filesOpen={filesOpen}

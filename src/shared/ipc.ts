@@ -89,6 +89,7 @@ export const IPC = {
   applyEffect: "eyeoh:library:apply",
   removeEffect: "eyeoh:library:remove",
   showLibrary: "eyeoh:library:show",
+  closeProject: "eyeoh:project:close",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
@@ -392,6 +393,7 @@ export interface EyeohBridge {
   applyEffect(boardId: string, slug: string, atMs: number): Promise<EditResult>
   removeEffect(boardId: string, id: string): Promise<EditResult>
   showLibrary(): Promise<void>
+  closeProject(): Promise<void> // back to the projects page
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>

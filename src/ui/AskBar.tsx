@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, Minus, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
 import type { LogEntry } from "./types"
@@ -23,6 +23,7 @@ interface Props {
   onOpenFolder?: () => void
   onNewProject?: () => void
   onNotes?: () => void // EYEOH.md, in the creator's editor
+  onAllProjects?: () => void // back to the projects page
   onFiles?: () => void // the Files drawer, open or closed
   filesOpen?: boolean
   exportButton?: ReactNode // Export, for the selected board
@@ -48,7 +49,7 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, onAllProjects, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
@@ -290,6 +291,12 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             )}
           </div>
           <div className="mt-1 border-t border-line pt-1">
+            {onAllProjects && (
+              <button type="button" role="menuitem" data-all-projects onClick={() => (setProjects(false), onAllProjects())} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
+                <LayoutGrid size={13} strokeWidth={1.75} aria-hidden="true" />
+                All projects
+              </button>
+            )}
             {onNotes && (
               <button type="button" role="menuitem" data-notes onClick={() => (setProjects(false), onNotes())} title="What eyeoh knows about the channel, read before every task" className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
                 <FileText size={13} strokeWidth={1.75} aria-hidden="true" />

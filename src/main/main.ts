@@ -615,6 +615,18 @@ function start() {
     openProject(dir)
   })
 
+  // Back to the projects page: the project closed, its watch and reading stopped.
+  ipcMain.handle(IPC.closeProject, (e) => {
+    checkSender(e)
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    watcher?.close()
+    watcher = null
+    reading.clear()
+    readQueue.length = 0
+    projects?.close()
+    toUI(IPC.projectChanged)
+  })
+
   ipcMain.handle(IPC.projectState, (e): ProjectState => {
     checkSender(e)
     return projectState()

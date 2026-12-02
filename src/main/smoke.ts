@@ -598,6 +598,19 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else done.push("opened an image as a 200×100 design board")
     }
 
+    // All projects: the projects page (this one a card on it, with no
+    // toolbar or ask bar), then back into the project from its card.
+    if (problems.length === 0) {
+      const pp = await page<string>(PROJECTS_PAGE_CHECK)
+      if (pp !== "ok") problems.push(pp)
+      else {
+        if (process.env.EYEOH_SCREENSHOT) fs.writeFileSync(process.env.EYEOH_SCREENSHOT.replace(/\.png$/, "-projects.png"), (await win.webContents.capturePage()).toPNG())
+        const back = await page<string>(`document.querySelector("[data-recent]").click(); await until(() => document.querySelector("[data-askbar]") && document.querySelector("[data-board]"), 8000, "the project didn't open from its card"); await sleep(300); return "ok";`)
+        if (back !== "ok") problems.push(back)
+        else done.push("All projects showed the projects page (this project a card with its picture, no toolbar or ask bar), and its card opened it again")
+      }
+    }
+
     const shot = process.env.EYEOH_SCREENSHOT
     if (shot && problems.length === 0) {
       await new Promise((r) => setTimeout(r, 400))
@@ -776,6 +789,23 @@ const REWIND_CHECK = (which: "before" | "captions") => `
   if (!ok) { const t = await newToast(seen, /./, 2000, "").catch(() => null); return "nothing said" + (t ? ": " + t.textContent : ""); }
   await sleep(300);
   return said().at(-1).querySelector("p").textContent;
+`
+
+// The project menu's All projects: the projects page.
+const PROJECTS_PAGE_CHECK = `
+  key("Escape"); await sleep(80);
+  document.querySelector("[data-project]").click();
+  (await until(() => document.querySelector("[data-all-projects]"), 2000, "the project menu has no All projects")).click();
+  const pageEl = await until(() => document.querySelector("[data-welcome]"), 5000, "").catch(() => null);
+  if (!pageEl) return "All projects didn't show the projects page";
+  await sleep(300);
+  if (document.querySelector("[data-askbar]")) return "the projects page shows the ask bar";
+  if (document.querySelector("[role=toolbar][aria-label=Tools]") || document.querySelector("[role=toolbar][aria-label=Library]")) return "the projects page shows a toolbar";
+  const card = document.querySelector("[data-recent]");
+  if (!card) return "the projects page has no card for the project just closed";
+  if (!card.querySelector("img")) return "the project's card has no picture";
+  if (!/video/.test(card.textContent)) return "the project's card doesn't say what's in it: " + card.textContent;
+  return "ok";
 `
 
 // The library rail: looks (the creator's own among them), then a transition.

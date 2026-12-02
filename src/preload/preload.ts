@@ -101,6 +101,7 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     applyEffect: (boardId: string, slug: string, atMs: number) => ipcRenderer.invoke("eyeoh:library:apply", String(boardId), String(slug), Number(atMs)),
     removeEffect: (boardId: string, id: string) => ipcRenderer.invoke("eyeoh:library:remove", String(boardId), String(id)),
     showLibrary: (): Promise<void> => ipcRenderer.invoke("eyeoh:library:show"),
+    closeProject: (): Promise<void> => ipcRenderer.invoke("eyeoh:project:close"),
     chats: () => ipcRenderer.invoke("eyeoh:project:chats"),
     saveChats: (dir: string, chats: unknown[]): Promise<void> => ipcRenderer.invoke("eyeoh:project:save-chats", String(dir), chats),
     answerAgent: (id: string, answer: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:answer", String(id), String(answer)),
