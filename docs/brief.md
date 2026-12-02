@@ -12,10 +12,13 @@ drags, the best line is buried, or the thumbnail doesn't say anything.
 
 ## What io is
 
-**Claude Code for YouTube videos and their assets.** A creative partner
-that does the work: you say what you want, and it carries the task through
-in your project, showing its plan and what it does, checking its own work,
-asking you what's yours to decide.
+**A design studio built on AI, and built out by everyone.** A creative
+partner that does the work: you say what you want, and it carries the task
+through in your project, showing its plan and what it does, checking its
+own work, asking you what's yours to decide. And a plugin platform: every
+capability (a look, a transition, a component, a recipe, a whole service)
+is a file or a tool that anyone can bring, and the agent uses it as soon as
+it's there. io is part of the jove family.
 
 ## Like Claude Code
 
