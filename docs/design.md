@@ -14,8 +14,24 @@ thumbnails, notes) and the notes, what jove design should know about the channel
 jove design's agent works in it the way Claude Code works in a repo: it reads the
 notes, explores what it needs, plans, does the work with its tools, checks
 what it made, asks when a decision is the creator's, and remembers what it's
-told. The canvas is where the results appear and where the creator touches
-them up. See [brief.md](brief.md) for who it's for and why.
+told. The canvas is where the results appear, play and get approved. See
+[brief.md](brief.md) for who it's for and why.
+
+## jove makes every change
+
+It's like code, where the artifact is a video or a picture: the creator
+directs and jove does the work, as with Claude Code you ask rather than
+type. Nothing in the window edits a board by hand: there's no timeline, no
+script to cut from, no inspector or layers panels, no going inside a
+design, no Text or Shape tools, no crop, zoom, sound or caption buttons,
+and no blank boards. The creator watches, points at what should change
+(Point and ask), asks, approves, undoes and exports. Managing what's there
+stays theirs: moving, duplicating and removing boards, pages, putting their
+media on the canvas, planning and approving pieces. Every change to what's
+on a board goes through jove's tools, so it's one step to undo, kept in the
+task's checkpoints, and something jove can be asked to do again or
+differently. (The self-check stands in for jove with hooks that call the
+same tools: `src/main/smoke.ts`.)
 
 **What jove design isn't:**
 
@@ -36,10 +52,9 @@ AI (its model, or Set up the AI) and the theme; it folds to its icons. The
 page floats on the sidebar's grey as a raised panel: its header (the
 sidebar's toggle, where you are: Projects › the project › the page, and
 Export for the selected board; it moves the window), then the project's
-two views, Canvas and Media, with the canvas's tools at their right (the
-tools, the zoom, looks, effects, transitions, services, the library). The
-main content is the creative work: the canvas, and under it the selected
-video's timeline. On the right, jove design's panel: the chat (and a
+two views, Canvas and Media, with the canvas's tools at their right
+(select, the hand, Point and ask, and the zoom). The main content is the
+canvas, nothing under it. On the right, jove design's panel: the chat (and a
 production's plan and review list) with the box at its foot; it closes to
 an Ask jove design button in the header, and ⌘K opens it.
 
@@ -47,13 +62,10 @@ an Ask jove design button in the header, and ⌘K opens it.
 
 Every capability is a tool the agent knows. The registry (shared/tools.ts)
 holds a tool as a name, what it does (for the agent), its checked input and
-what it does to a board; the agent is given every one, and the window's
-buttons call the same ones (runBoardTool), so anything done by hand the
-agent can do, and the other way round. The first tools there edit a
-video's clips: split_clip (at a moment of the cut), trim_clip (a clip's
-start or end in its recording), move_clip and delete_clip. On the
-timeline: a click picks a clip, its edges drag to trim, and Split (S), move
-left or right, and Delete (⌫) act on it, each one step to undo. The tools
+what it does to a board; the agent is given every one, and only the agent
+calls them (nothing in the window edits by hand). The first tools there
+edit a video's clips: split_clip (at a moment of the cut), trim_clip (a
+clip's start or end in its recording), move_clip and delete_clip. The tools
 from before the registry (cut, captions, zooms, designs, the library) are
 still given to the agent alongside, and move into it over time.
 
@@ -96,11 +108,8 @@ falling with a pulse); export runs the chains under titles and captions,
 each filter on only while it lasts, with {from}, {to}, {mid} and {half} put
 in for a pulse's expression.
 
-The library has its own rail on the right of the canvas (tools stay on the
-left, as CapCut keeps effects apart): Looks, Effects, Transitions, and the
-library folder. A tab opens cards that preview each on the selected
-video's picture at the playhead; a click puts it on. The timeline shows
-what's on as a lane, each removable.
+There's nothing to pick effects from in the window: jove puts them on, and
+takes them off, when asked.
 
 ## jove's design, for creative work
 
@@ -129,8 +138,8 @@ default, .dark for dark). The creative work sits on top, in jove's terms:
   come into view. A click on a state, or on a frame's title, opens the
   piece in a sheet, as jove's task does: its brief, and what can be done
   now (Make, Approve or Ask for changes, Reopen, or Remove a planned one).
-- **A project's tabs** are Canvas and Media (the canvas, the timeline,
-  jove's chat on the right), and jove's Insights (the pieces by state and
+- **A project's tabs** are Canvas and Media (the canvas, with jove's chat
+  on the right), and jove's Insights (the pieces by state and
   kind, exports and approvals per day) and Settings (its folder, its
   channel, the danger zone). A project always opens on its Canvas. N opens
   New piece (C, jove's key for it, is Point and ask here): one piece, said
@@ -160,46 +169,24 @@ asked first, its folder goes to the Trash. A folder the creator opened as a
 project is theirs: it can only be taken off the list.
 
 On the canvas, a video on the page is selected whenever nothing else is
-(the last one picked, or the first), so its timeline is always there.
+(the last one picked, or the first), so asking, playing and Export have it.
 
 The hidden names stay as they were (each project's .jovio folder, ~/.jovio,
 the app's data folder), so nothing moves.
 
-## Moving and editing inside
+## Moving boards
 
 One click selects; a drag moves the whole item (video or design), selected
-or not, wherever it's grabbed. Changing what's inside takes one deliberate
-step, a double-click: inside a design, its elements move on their own;
-inside a video in another shape than its recording (a 9:16 version), a drag
-moves the picture within its crop (also the Crop button on its player
-bar). A dashed outline and a note ("Cropping: drag the picture · Esc to
-finish", "Editing inside · Esc to finish") say so; Esc or a click away comes
-back out.
+or not, wherever it's grabbed. Nothing goes inside a board: what's on it is
+jove's to change (a double-click is a click).
 
-## The player and the timeline
+## The player
 
-The selected video carries its own player bar, attached under it: the
-shots either side, play, the time and a progress line to click or drag,
-captions and sound. The dock is
-the cut's timeline, full width, and nothing else: no row of buttons. A
-ruler (click to move the playhead, drag to pick a stretch), the video track
-(each clip a strip of retro film: its shots' frames between sprocket holes,
-the recording named when a cut plays several, fades shaded), what's on top,
-the audio track (the waveform of what plays as rounded bars that light up
-as they play; the worker reads a recording's peaks once from its working
-copy and keeps them beside its index), the sounds, music under it, then
-effects, layers and zooms laid out in time. What's on top and the sounds
-show only when there are some, or while media is dragged over the
-timeline. What has played is lit, what's ahead muted, and the playhead
-glows; grab it (its knob on the ruler, or its line on any track) or drag
-along the video or audio track to scrub. Everything else is in context:
-right-click for what's under the pointer (a clip: split here, delete, move;
-a picked stretch: cut it, keep only it, make a Short of it; something on
-top: its place, its sound, remove; a sound: louder, quieter, remove;
-anywhere: add here, put on top here, add a sound here, make a new video
-from it), S splits at the playhead, ⌫ deletes a picked clip, I and O mark
-a stretch, and a clip's edges drag to trim. The script stays below, for
-cutting by words.
+The selected video carries its own player bar, attached under it, to watch
+it: the shots either side, play, the time and a progress line to click or
+drag. Nothing is under the canvas: no timeline, script or inspector, since
+there's nothing to edit by hand. To change a video, ask jove, or point at
+it.
 
 ## A production: brief, plan, make, review
 
@@ -220,8 +207,8 @@ handles the production, the creator reviews and changes anything.
    made; Stop stops after the current one.
 4. **Review.** The same checklist: what jove design did for each (and its
    actions), Show to select it on the canvas, and "Looks good" to mark it.
-   From there the creator changes anything (by hand, or by pointing) and
-   exports.
+   From there the creator has anything changed (by asking, or by pointing)
+   and exports.
 
 The production is a chat entry, so it's kept with the chat. Making waits
 for the creator's say-so: a plan is a proposal, never an edit.
@@ -233,9 +220,7 @@ in the top bar), click something in a video, or drag a box, and a small box
 opens right there to say what should change. The board pauses at that
 moment. What's under the pointer is found on the stage, topmost first:
 what's on top, a layer's element (found inside its frame, not just its
-empty full-frame box), the captions, or the picture. On the timeline, the
-same tool's click on a clip, something on top or a sound asks about it.
-The request goes to the agent with what was pointed at (`point`: its kind,
+empty full-frame box), the captions, or the picture. The request goes to the agent with what was pointed at (`point`: its kind,
 moment, spot on the frame and on the recording, id, the layer element's
 HTML) and, for the picture, that moment of the recording with the spot
 ringed, so "make this bigger", "blur this" or "zoom in here" mean exactly
@@ -243,21 +228,18 @@ that. The pin pulses while it works; the reply is in the chat.
 
 ## Edit, transform, combine, generate
 
-Four things a creator does with videos, each a set of tools that the
-timeline and the agent share (shared/tools.ts), so anything done by hand
-can be asked for, and the other way round. Everything on the
+Four things a creator has done to videos, each a set of jove's tools
+(shared/tools.ts). Everything on the
 canvas is a board, and boards relate in three ways: edited, made into a new
 board, or put into another one, in sequence or on top.
 
 - **Edit** (one video): split, trim, move and delete clips; cut or keep a
-  stretch picked on the ruler (drag on it; I and O mark it at the
-  playhead). `cut_range` and `keep_range` work in the cut's time, whatever
+  stretch. `cut_range` and `keep_range` work in the cut's time, whatever
   plays there, and everything timed on the board (layers, zooms, effects,
   what's on top, sounds) moves with the clips (shared/timeline.ts).
 - **Transform** (a new video from one, beside it, never changing it):
-  The timeline's menu makes a stretch a Short (9:16, captions on) or a
-  clip, the whole in another shape, or asks jove design for the best Short, a
-  teaser or a 60-second cut. `shortOf` makes the board; the agent's
+  jove makes a stretch a Short (9:16, captions on), the whole in another
+  shape, the best Short, a teaser or a 60-second cut. `shortOf` makes the board; the agent's
   `make_version` takes from_ms and to_ms for a stretch.
 - **Combine**, two ways. *In sequence* (`insert_clip`, `insert_video`): a
   recording, part of one, a picture, another video board (with everything
@@ -266,10 +248,7 @@ board, or put into another one, in sequence or on top.
   while, in a box: full frame (B-roll), a corner (picture in picture, in
   its own shape) or half (a split screen), cropped to fill it, its sound
   off unless turned up. *Sounds* (`add_sound`): an audio file at a moment
-  over the voice, a voiceover or a sound effect. The timeline's menu offers
-  the project's media to add at the pointer; a drag from Media onto a
-  track does the same; on-top and sound chips move by dragging and change
-  length by their right edge.
+  over the voice, a voiceover or a sound effect.
 - **Generate**, in the chat: jove design makes what a task needs with the
   services the creator connected (pictures, video, voice, music, sound
   effects; what they make lands in the project folder) and then puts it on
@@ -297,8 +276,8 @@ action: the boards it had changed or made by then, and the pages
 actions each offer "Back to here", and "before this task" heads the list.
 Going back is an edit like any other, so ⌘Z takes it back, and it can go
 forward again to a later step. Boards keep where they are on the canvas;
-boards made after the step go. If a board changed since, by hand or another
-task, it refuses rather than lose that. Checkpoints cover boards and pages,
+boards made after the step go. If a board changed since (another task, or
+an undo), it refuses rather than lose that. Checkpoints cover boards and pages,
 not files the agent wrote (the notes, package.md).
 
 ## Chats kept with the project
@@ -319,8 +298,7 @@ one with `arrange` (ranges of named recordings), and its cutting tools take
 a recording when a board plays several. The player loads each clip's
 recording into whichever of its two video elements plays next, so a cut of
 takes plays through; preview captions come from each recording's words;
-export takes every recording as an input. A board of several recordings
-says so in its dock (its script shows its first recording's words).
+export takes every recording as an input.
 
 ## Sound and fades
 
@@ -332,8 +310,8 @@ sidechain compressor), and fades from and to black at the start and the
 end, picture and sound together, over titles and captions too. Export
 mixes the voice (cleaned, at its volume) with the music, fades the mix and
 then evens its loudness. The preview plays the music in step with the cut
-and draws the fades (its ducking is export's). The Sound button in a
-video's dock sets them; the AI uses set_audio and set_fades.
+and draws the fades (its ducking is export's). jove sets them, with
+set_audio and set_fades.
 
 ## Components
 
@@ -346,16 +324,9 @@ contrast, saturation, blur, flip, rotation, corners and shadow are fields,
 not CSS. Each kind has fields and renders plain HTML with inline styles
 inside an `<eyeoh-component>` that keeps its kind and fields, so designs stay
 plain HTML for the canvas and export, and a component is found and
-re-rendered by its id without a parser (the tag never nests in itself). On
-the canvas a component is one piece: a click selects it whole, its insides
-aren't layers, the layers list names it ("Thumbnail: Ship faster"), and the
-inspector shows its fields (pictures chosen from the folder). Making them
-is jove design's: there's no Insert. The creator asks (in the chat, or by
-pointing at the spot), and jove design places the component; the creator then
-controls it by hand. A video's Layers panel and its timeline list its
-layers, and a click opens one: its fields, when it shows and for how
-long, or remove it; an image dropped on a design becomes an image
-component. The AI adds them with `add_component` (on a
+re-rendered by its id without a parser (the tag never nests in itself).
+Making and changing them is jove's: the creator asks (in the chat, or by
+pointing at the spot). The AI adds them with `add_component` (on a
 design, or over a video as a layer) and changes them with
 `update_component`; it writes HTML itself only for what no component
 covers, and when that's something the creator will want again (a style of
@@ -423,8 +394,9 @@ through OpenRouter):
   project, ask about what it can't tell, write it.
 - While it works the chat shows the plan, its latest actions and any
   question; the finished answer keeps the plan and a list of the actions.
-  All its changes, across every board, are one step to undo; a board edited
-  by hand meanwhile voids its edit rather than being overwritten.
+  All its changes, across every board, are one step to undo; a board that
+  changed meanwhile (an undo, a move) voids its edit rather than being
+  overwritten.
 
 Options to compare: when one task makes several designs (three thumbnails,
 say), they're marked "option 1 of 3" on the canvas with Keep; keeping one
@@ -635,7 +607,8 @@ Rules:
   When the AI is done, all its actions from one request become one change to
   undo, logged with its reply, what changed and what it cost
   (`−00:06.7 · +cc captions · $0.03`). Stopping, or an error, puts the board
-  back. If you edit the board by hand while it works, its edit isn't applied.
+  back. If the board changes another way while it works (an undo), its edit
+  isn't applied.
 - The conversation about each board is remembered for the session, so "now
   tighten it more" works; what's selected in the script and the playhead
   travel with each request.
@@ -673,68 +646,34 @@ Rules:
   pinch or ⌘ and scroll zooms where the pointer is; dragging empty canvas, or
   the Hand (H), pans too; ⇧1 fits everything, ⇧2 the selection, ⌘0 is 100%,
   ⌘+ and ⌘− zoom. A click selects a whole board, and dragging it (or its
-  name) moves it, one step to undo. A double-click goes inside a design, to
-  its layers, and brings it close; esc comes back out a level at a time.
-  New boards, copies and versions find room beside what they came from; a
+  name) moves it, one step to undo. New boards, copies and versions find room beside what they came from; a
   file dropped on the canvas lands where it's dropped (an image as a board of
   its own, with no fill behind it). Space stays play and pause, as in a video
   editor, not a pan.
-- **The panels follow the selection.** Select a video board and the dock
-  below the canvas shows its clock, transport and script: time runs left to
-  right, so it gets the width. Select a design board and its panels float on
-  the canvas instead (layers at the top left, beside the tools; the inspector
-  at the right), and the design grows to fit the room between them, so a
-  tall story isn't squeezed by a panel below.
-- **The script is the timeline.** The transcript, with each shot's thumbnail,
-  is the main way to edit: select words and delete them to cut. Cut words stay
-  in the script, struck through in lava, so you can select them and restore
-  them; long cut runs will collapse to a line. Caption breaks will show between
-  words. A filmstrip and waveform zoom in for frame-exact trims.
+- **Nothing under the canvas.** A selected video has its player bar to
+  watch it; there's no dock, script or inspector, as nothing is edited by
+  hand.
 - **The chat is a log.** What you asked, and what jove design changed as short
   deltas (`−1:36` pauses and filler, `+cc` captions), each change one version
   you can undo. What you've selected travels with every message.
 - **Comments pinned to a moment** ("at 0:42 this drags"), which the AI acts on.
-- **One project, two editors.** Your hands and the AI edit the same file, and
-  history shows both.
+- **One editor: jove.** You direct; history shows each task, step by step.
 
 Look and feel: two themes, Paper (light) and Io (dark), Instrument Sans with JetBrains Mono for time and
 data, and borders only between regions. See [brand.md](brand.md).
 
-**Built so far** (`src/ui/`): the top bar with Export; the chat, where you ask
-the AI and which logs your edits, its changes (with what each request cost)
-and exports; the canvas with the tool rail, and a video board for each opened
-file that plays its cut, with captions drawn over it when they're on. The
-dock has the clock in cut time, play and pause (also on Space), previous and
-next shot, captions on and off, the filmstrip, and the script: click a word to play from it; drag
-across words, shift-click or double-click to select them; ⌫ cuts them, or
-restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open from
-the dialog, from the command line (`npm run dev -- demo.mov`,
-`jove design demo.mov`), or with Open With on macOS.
-
-Design boards come from the tool rail's New board (thumbnail 1280×720, post
-1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
-canvas beside the video boards, drawn as export draws them. A selected design
-grows and can be edited by hand (`src/ui/DesignSurface.tsx`): click an
-element to select it, drag to move it (it snaps to the board's edges and
-centre and to other elements, with a guide line; Alt drags freely), drag a
-handle to resize it (corners keep an image's shape, or anything's with
-shift), double-click text to retype it, arrows nudge it (shift for 10 px), ⌫
-deletes it. The Text tool adds a text box where you click; the Shape tool
-draws a rectangle where you drag. Drop a PNG, JPEG, GIF or WebP on it to place
-the image (copied into the project's `media/images/`). Layers, a panel that
-folds to its title, list the design's elements, outermost first. The
-inspector, at the canvas's right edge, shows the selected element in
-sections: text (font, size, weight, line height, letter spacing, colour,
-alignment), fill (colour, corner radius, opacity), align to the board, and
-arrange (forward, back, duplicate, delete). With nothing selected in the
-design, it shows the board: its name, size (or a standard one) and
-background. Never the markup: layers are text, images, shapes and groups,
-named by their words or what they are, not by tags. The scale the design is shown
-at is at the bottom left. ⌘D duplicates the selected element,
-or the board when nothing is; ⌘C and ⌘V copy and paste elements, between
-designs too. Each hand edit saves as one step to undo. ⌫ with no element
-selected removes the design. Export offers PNG, PNG @2x and JPEG.
-Layers show over the video on the stage while they're on.
+**Built so far** (`src/ui/`): the header with Export; jove's panel, where
+you ask and which logs its changes (with what each request cost) and
+exports; the canvas with its tools (select, the hand, Point and ask, the
+zoom), a video board for each cut that plays it, with captions and layers
+drawn over it as export draws them, and a player bar under the selected
+one; design boards drawn as export draws them (`src/ui/DesignView.tsx`,
+patched in place as jove changes them, so nothing flashes). ⌘Z undoes and
+⇧⌘Z redoes, ⌘D duplicates the selected board, ⌫ removes it. Files open
+from the dialog, from the command line (`npm run dev -- demo.mov`,
+`jove design demo.mov`), or with Open With on macOS. Export offers PNG,
+PNG @2x and JPEG for a design; full size, 1080p and 720p (when smaller) and
+a small file for a video.
 
 The project is a folder. As a repo is for Claude Code: jove design opens a
 folder (Open, New project, or a recent one; `jove design <folder or file>` opens
@@ -767,9 +706,10 @@ punchier, bigger, try 3 fonts), an image, a shape, a group. Typing works too
 something. ⌘K or / focuses it; the open chat unfolds above it while you ask
 and the AI works, and folds away on esc or a click elsewhere; its history
 lists the chats. What happened (imports, exports with Show in Finder, undo,
-problems) shows as toasts at the top right. The hand tools are for nudges.
+problems) shows as toasts at the top right.
 
-The first pass. jove design does the obvious work itself, so you start from a
+The first pass (since removed: jove never edits on its own; /tidy does this
+when asked). jove design did the obvious work itself, so you started from a
 draft rather than a raw recording. Once a recording is imported, it
 tightens pauses longer than 0.7 s (keeping a breath beside each word), cuts
 filler words (um, uh), turns captions on and evens the loudness to −14 LUFS:
@@ -790,23 +730,8 @@ Pages are in `project.json` and changes to them undo like any other. The chat
 is separate conversations, as in Claude: the bar's history lists them,
 newest first, and New chat starts another. Each has its own memory with the
 AI (it's told about a recording the first time a chat touches it) and its
-own log, where what you do by hand while it's open is noted too. A chat is
+own log, where what you do while it's open (undo, exports) is noted too. A chat is
 named after the first thing you do in it. Chats last for the session for now.
-
-How hand edits are kept: a moved element gets the CSS `translate` property,
-which leaves the design's own layout and transforms alone; restyling writes
-inline styles; text is edited in place. Elements are named by their path, the
-indexes of element children from `<body>` ("0.2.1"), the same in the frame
-and in a parsed copy for the layers list.
-
-Versions and zooms: with a video board selected, New board also offers its
-versions (vertical 9:16, square 1:1, portrait 4:5, wide 16:9), which sit beside
-it on the canvas, drawn in their own shape. A version in another shape has
-fill and fit in the dock, and in fill you drag the video to move the crop. The
-tool rail's zoom tool adds a zoom where you click, at the playhead (2× for two
-seconds); the dock lists them, to jump to or remove. ⌫ removes a selected
-version. Export offers presets: full size, 1080p and 720p (when smaller), and
-a small file.
 
 How a cut is made (`src/shared/edit.ts`): deleting words cuts from the start
 of the first to the end of the last, plus up to 200 ms of the pause on each
@@ -951,8 +876,8 @@ eyeoh.app
 | 3 | The AI: chat, actions, one undo per request; cut pauses and filler words; captions on the stage and in exports | ✅ |
 | 4 | Layers and design boards: title and end cards over video, thumbnails, posts and stories, made by hand or by the AI, exported as video and PNG | ✅ |
 | 5 | Versions in 9:16, 1:1 and 4:5, with fill and fit; zoom on click; export presets | ✅ |
-| · | Design by hand: select, move, retype and restyle elements, layers and properties, bundled fonts, images, duplicate, PNG @2x and JPEG | ✅ |
-| · | Design tools: text and shape tools, resize handles, snapping with guides, align to the board, layer order, copy and paste, the board's name, size and background | ✅ |
+| · | Design by hand: select, move, retype and restyle elements, layers and properties, bundled fonts, images, duplicate, PNG @2x and JPEG | removed: jove makes every change |
+| · | Design tools: text and shape tools, resize handles, snapping with guides, align to the board, layer order, copy and paste, the board's name, size and background | removed: jove makes every change |
 | · | Pages, as in Figma, and separate chats, as in Claude | ✅ |
 | 6 | Versions side by side, and comments pinned to a moment | |
 | · | Later: hosted sharing of exports, generated footage, more tracks | |

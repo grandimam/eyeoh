@@ -48,8 +48,6 @@ export const IPC = {
   // main → UI: a video opened that way once the UI is listening.
   videoOpened: "eyeoh:video:opened",
   // Edits to a board, saved to project.json at once, and undo and redo.
-  edit: "eyeoh:project:edit",
-  editMany: "eyeoh:project:edit-many",
   undo: "eyeoh:project:undo",
   redo: "eyeoh:project:redo",
   // Render a board to a video file in the project's exports/ folder.
@@ -59,12 +57,8 @@ export const IPC = {
   // Show an exported file in Finder (the file manager on Linux).
   showFile: "eyeoh:file:show",
   // Design boards: add one of a standard size, or remove one.
-  newDesign: "eyeoh:design:new",
   // Another version of a video board in a new shape (9:16, 1:1, 4:5).
-  newVersion: "eyeoh:board:version",
-  newShort: "eyeoh:board:short",
   // A design changed by hand: its HTML, CSS, size or name.
-  updateDesign: "eyeoh:design:update",
   // A copy of a board beside it.
   duplicateBoard: "eyeoh:board:duplicate",
   // Pages: add, rename, remove, and move a board to one.
@@ -73,10 +67,8 @@ export const IPC = {
   removePage: "eyeoh:page:remove",
   moveBoard: "eyeoh:board:move",
   // An image file dropped on a design: copied into the project.
-  importImage: "eyeoh:image:import",
   removeBoard: "eyeoh:board:remove",
   keepOption: "eyeoh:board:keep-option",
-  editLayer: "eyeoh:board:edit-layer",
   // The AI: whether it's set up, a request about a board, and stopping one.
   // As a request goes, aiProgress says what it's doing and shows the draft.
   aiStatus: "eyeoh:ai:status",
@@ -86,10 +78,7 @@ export const IPC = {
   // A chat that's gone: the AI forgets its conversation.
   forgetChat: "eyeoh:ai:forget",
   rewindTask: "eyeoh:ai:rewind",
-  peaks: "eyeoh:media:peaks",
   effects: "eyeoh:library:effects",
-  applyEffect: "eyeoh:library:apply",
-  removeEffect: "eyeoh:library:remove",
   showLibrary: "eyeoh:library:show",
   closeProject: "eyeoh:project:close",
   showProject: "eyeoh:project:show",
@@ -112,7 +101,6 @@ export const IPC = {
   chooseProjectsDir: "eyeoh:settings:projects-dir",
   chooseRecordings: "eyeoh:project:choose",
   showProjectsHome: "eyeoh:project:show-home",
-  runBoardTool: "eyeoh:tools:run",
   addFiles: "eyeoh:project:add-files",
   toolsOverview: "eyeoh:tools:overview",
   editServices: "eyeoh:tools:edit-services",
@@ -461,31 +449,15 @@ export interface EyeohBridge {
   // onVideoOpened calls listener for each video the main process opens on
   // its own. It returns a function that stops listening.
   onVideoOpened(listener: (video: OpenedVideo) => void): () => void
-  // edit changes a board; label says what for undo and the log.
-  edit(boardId: string, edit: Edit, label: string): Promise<EditResult>
-  // editMany makes several edits to a video board as one step to undo.
-  editMany(boardId: string, edits: Edit[], label: string): Promise<EditResult>
   // undo and redo resolve to null when there's nothing to undo or redo.
   undo(): Promise<EditResult | null>
   redo(): Promise<EditResult | null>
   // exportBoard renders a board, a video in one of the presets;
   // onExportProgress follows it.
   exportBoard(boardId: string, preset?: ExportPreset | DesignExport): Promise<Exported>
-  // newVersion adds another version of a video board in a new shape.
-  newVersion(boardId: string, aspect: Aspect): Promise<EditResult>
-  // newShort makes a new video from a stretch of one (all of it without
-  // one) in a shape, with captions on, beside it.
-  newShort(boardId: string, aspect: Aspect, range?: { fromMs: number; toMs: number }): Promise<EditResult>
-  // updateDesign saves a change made by hand to a design board.
-  updateDesign(boardId: string, change: DesignChange, label: string): Promise<EditResult>
   duplicateBoard(boardId: string): Promise<EditResult>
-  // importImage copies a dropped image into the project, for a design.
-  importImage(path: string): Promise<ImportedImage>
   // pathForFile is where a dropped file is on disk.
   pathForFile(file: File): string
-  // newDesign adds a design board of a standard size to a page, starting a
-  // project if there isn't one.
-  newDesign(size: DesignSize, page?: string): Promise<EditResult & { project: ImportedVideo["project"] }>
   newPage(name?: string): Promise<EditResult>
   renamePage(pageId: string, name: string): Promise<EditResult>
   // removePage moves the page's boards to the page before it.
@@ -495,9 +467,6 @@ export interface EyeohBridge {
   removeBoard(boardId: string): Promise<EditResult>
   // keepOption keeps one of a task's options and removes the others.
   keepOption(keep: string, drop: string[]): Promise<EditResult>
-  // editLayer changes a video's layers: a component added at a moment, its
-  // fields, its timing, or a layer removed. One step to undo each.
-  editLayer(boardId: string, op: LayerOp): Promise<EditResult>
   onExportProgress(listener: (e: ExportProgressEvent) => void): () => void
   // showFile shows an exported file in Finder.
   showFile(file: string): Promise<void>
@@ -524,15 +493,9 @@ export interface EyeohBridge {
   // rewindTask takes the boards a task changed back to how they were after
   // one of its steps (-1: before it), as an edit to undo.
   rewindTask(task: string, step: number): Promise<EditResult>
-  // peaks: a recording's waveform for the timeline, a byte every 20 ms,
-  // base64 ("" when it has no sound).
-  peaks(sourceId: string): Promise<string>
   // The library: looks, effects and transitions, a file each (see
-  // shared/library.ts); put one on a video at the playhead, take one off,
-  // or show the library's folder.
+  // shared/library.ts), for jove to use; or show the library's folder.
   effects(): Promise<EffectDef[]>
-  applyEffect(boardId: string, slug: string, atMs: number): Promise<EditResult>
-  removeEffect(boardId: string, id: string): Promise<EditResult>
   showLibrary(): Promise<void>
   closeProject(): Promise<void> // back to the projects page
   showProject(dir: string): Promise<void> // a recent project's folder, in Finder
@@ -550,10 +513,8 @@ export interface EyeohBridge {
   moveProject(dir: string, channel: string): Promise<Channel[]>
   openDroppedFolder(dir: string): Promise<void> // a folder dropped on the projects page, as the project
   showProjectsHome(): Promise<void> // where New project makes them, in Finder
-  // Tools: one from the registry on a board (the agent uses the same);
-  // what jove can do (its tools, the connected services'); the services'
-  // config; connecting to them again.
-  runBoardTool(boardId: string, name: string, args: Record<string, unknown>): Promise<EditResult>
+  // Tools: what jove can do (its tools, the connected services'); the
+  // services' config; connecting to them again.
   addFiles(): Promise<string[]> // picked, copied into the folder: their paths there
   toolsOverview(): Promise<ToolsOverview>
   editServices(): Promise<void>

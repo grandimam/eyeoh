@@ -1,25 +1,22 @@
 import type { RecentProject } from "../shared/ipc"
-import { Clapperboard, Film, Frame, Hand, Image as ImageIcon, Loader2, MessageCircle, MousePointer, Sparkles, Square, Type, ZoomIn, type LucideIcon, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { Clapperboard, Film, Hand, Image as ImageIcon, Loader2, MessageCircle, MousePointer, Sparkles, type LucideIcon, Moon, Sun } from "lucide-react"
 import { StatusIcon } from "@/components/icons"
 import { KIND_LABELS, STATUS_ICON, STATUS_TITLES } from "@/lib/pieces"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode  } from "react"
 import { createPortal } from "react-dom"
 import { cameraAt, type CameraSetup } from "../shared/camera"
-import type { Brand } from "../shared/components"
 import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
 import type { Word } from "../shared/media-index"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, freeSpot, type Aspect, type At, type Clip, type DesignBoard, type DesignSize, type Framing, type Layer, type Output, type Overlay, type Page, type Piece, type PieceKind, type Sound } from "../shared/project"
+import { boardDurationMs, freeSpot, type At, type Clip, type DesignBoard, type Layer, type Output, type Overlay, type Page, type Piece, type PieceKind, type Sound } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
-import { DesignSurface, type DesignEditor, type DesignTool } from "./DesignSurface"
+import { DesignView } from "./DesignView"
 import { HtmlFrame } from "./HtmlFrame"
-import { PagePicker } from "./PagePicker"
 import type { Theme } from "./theme"
 import { ProjectHome } from "./ProjectHome"
 import { ProjectsPage } from "./ProjectsPage"
 import { strengthAt, type AppliedEffect } from "../shared/library"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./drag"
-import { LAYERS_WIDTH } from "./LayersPanel"
 import { aspectLabel, formatTimecode } from "./format"
 import { Mark } from "./Mark"
 import { CutPlayer } from "./player"
@@ -30,8 +27,6 @@ interface CanvasProps {
   exportButton?: ReactNode // Export, for the selected board: the top bar's right end
   onHome?: () => void // back to all the projects
   projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onStart" | "onChoose" | "onNewVideo" | "onShowProject" | "onForget" | "onDelete" | "onDropFolder" | "home" | "onShowHome">
-  onBoard: (id: string) => void // a board as a whole: selected, nothing in it picked
-  layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null }
   theme: Theme
   onTheme: (theme: Theme) => void
   toolbarSlot?: HTMLElement | null // where the canvas's tools go: the page's tab row
@@ -45,9 +40,7 @@ interface CanvasProps {
   onPageAction: (what: "new" | "rename" | "remove" | "move", a?: string, b?: string) => void
   designExport: { id: string; at: number } | null
   selected: string | null
-  inside: boolean // inside the selected design, at its layers
   onSelect: (id: string) => void
-  onEnter: (id: string) => void // a double-click on a design: go inside
   onDeselect: () => void // a click on empty canvas
   onMoveBoard: (boardId: string, x: number, y: number) => Promise<void>
   onOpen?: () => void // open a project folder
@@ -55,20 +48,10 @@ interface CanvasProps {
   recent: RecentProject[]
   onNewProject?: () => void
   onOpenRecent?: (dir: string) => void
-  onNewDesign?: (size: DesignSize) => void
-  onNewVersion?: (aspect: Aspect) => void // of the selected video board
   tool: Tool
   onTool: (tool: Tool) => void
-  onReframe: (boardId: string, x: number, y: number) => void
-  onZoomAt: (boardId: string, x: number, y: number) => void
-  designElement: string | null // the selected element of the selected design
-  onDesignElement: (path: string | null) => void
-  onDesignChange: (boardId: string, change: { html?: string; css?: string }, label: string) => void
-  onDesignEditor: (editor: DesignEditor | null) => void
-  onDropImage: (boardId: string, file: File, at: { x: number; y: number }) => void
   onDropFiles?: (files: File[], at?: At) => void // from Finder: imported
   onDropAsset?: (asset: DraggedAsset, at: At) => void // from Files: a board of it, there
-  brand: Brand // for components
   options: Record<string, { index: number; total: number }> // designs that are one of a task's options
   fileUrls: Record<string, string> // the folder's files, by path
   recordingsBySource: Record<string, { proxy: string; words: Word[] }>
@@ -102,8 +85,8 @@ const PLANNED_SIZE: Record<PieceKind, { width: number; height: number }> = {
 
 // The canvas: a page's boards, each where it was put, on a surface that pans
 // and zooms, as in Figma. A click selects a whole board (drag it to move
-// it); a double-click goes inside a design to work on its layers.
-export type Tool = "select" | "hand" | "zoom" | "text" | "shape" | "point"
+// it).
+export type Tool = "select" | "hand" | "point"
 
 // A spot pointed at on a video's stage (Point and ask): on the output frame
 // (a box, if dragged), the same spot on the recording when it's on the
@@ -138,12 +121,10 @@ const zoomIn = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k))
 // The room the panels leave the boards, for fitting them: clear of the
 // toolbar (and the layers beside it, with a design selected) on the left,
 // and the ask bar below.
-const DESIGN_LEFT = 60 + LAYERS_WIDTH + 28
-const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
+export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, tool, onTool, onDropFiles, onDropAsset, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -199,7 +180,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
   live.current = { items, view, selected, everything }
 
   // (Below, room for the ask bar and its suggestions.)
-  const inset = { left: selectedDesign ? DESIGN_LEFT : 72, right: selectedDesign ? DESIGN_RIGHT : 32, top: 28, bottom: 36 }
+  const inset = { left: 72, right: 32, top: 28, bottom: 36 }
   const room = { width: Math.max(80, area.width - inset.left - inset.right), height: Math.max(80, area.height - inset.top - inset.bottom) }
 
   // fitTo zooms and pans so boards fill the room, no closer than cap.
@@ -249,15 +230,6 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
     if (sw <= room.width && sh <= room.height) setView({ k: view.k, x: inset.left + (room.width - sw) / 2 - it.at.x * view.k, y: inset.top + (room.height - sh) / 2 - it.at.y * view.k })
     else fitTo([it], 2)
   }, [selected, items, view, area, inset.left, inset.right, inset.top, inset.bottom, room.width, room.height, fitTo, setView])
-
-  // Going inside a design brings it close, to work on.
-  useEffect(() => {
-    if (!inside || !selected) return
-    const it = live.current.items.find((i) => i.id === selected)
-    if (it) fitTo([it], 2)
-    // Only on going inside, not as the room changes after.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inside, selected])
 
   // zoomBy zooms by a factor around a point of the viewport (its centre if
   // none).
@@ -443,12 +415,6 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
           e.stopPropagation()
           e.preventDefault()
         }}
-        onDoubleClick={(e) => {
-          const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item]")
-          const it = el ? items.find((i) => i.id === el.dataset.item) : undefined
-          if (it?.kind === "design" && tool !== "hand") onEnter(it.id)
-          if (it?.kind === "video" && tool !== "hand" && croppable(boards.find((b) => b.id === it.id))) onEnter(it.id)
-        }}
       >
         {!project ? (
           <ProjectsPage recent={recent} onOpenRecent={onOpenRecent} {...projectsPage} />
@@ -473,13 +439,9 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
                       fileUrls={fileUrls}
                       recordings={recordingsBySource}
                       selected={b.id === selected}
-                      inside={inside && b.id === selected}
-                      onCrop={() => (inside && b.id === selected ? onBoard(b.id) : onEnter(b.id))}
                       playback={b.id === selected ? playback : null}
                       tool={tool}
                       onSelect={() => onSelect(b.id)}
-                      onReframe={(x, y) => b.cut && onReframe(b.cut.id, x, y)}
-                      onZoomAt={(x, y) => b.cut && onZoomAt(b.cut.id, x, y)}
                       onPlayer={(p) => onPlayer(b.id, p)}
                       onPlaybackError={() => onPlaybackError(b.id)}
                       onPoint={onPoint && b.cut ? (p) => onPoint(b.cut!.id, p) : undefined}
@@ -494,20 +456,8 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
                     design={d}
                     box={box}
                     selected={d.id === selected}
-                    inside={d.id === selected && inside}
                     exporting={designExport?.id === d.id ? designExport.at : undefined}
-                    element={d.id === selected ? designElement : null}
-                    tool={tool === "text" || tool === "shape" ? tool : "select"}
-                    onToolDone={() => onTool("select")}
                     onSelect={() => onSelect(d.id)}
-                    onEnter={() => onEnter(d.id)}
-                    onBoard={() => onBoard(d.id)}
-                    onElement={onDesignElement}
-                    onChange={(change, label) => onDesignChange(d.id, change, label)}
-                    onEditor={onDesignEditor}
-                    onDropImage={(file, at) => onDropImage(d.id, file, at)}
-                    onWheel={wheelBy}
-                    brand={brand}
                     option={options[d.id]}
                     onKeep={() => onKeep(d.id)}
                     piece={pieces?.byBoard[d.id] ? <PieceTag piece={pieces.byBoard[d.id]!} pieces={pieces} /> : null}
@@ -528,7 +478,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
         toolbarSlot &&
         createPortal(
           <div data-topbar className="seg">
-            <ToolRail layers={layers} theme={theme} zoom={everything.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(everything, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+            <ToolRail theme={theme} zoom={everything.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(everything, 1) } : undefined} tool={tool} onTool={onTool} />
           </div>,
           toolbarSlot,
         )}
@@ -536,20 +486,11 @@ export function CanvasView({ chromeInset, exportButton, onHome, projectsPage, on
   )
 }
 
-const TOOLS: Array<[string, LucideIcon]> = [
-  ["Select", MousePointer],
-  ["Hand", Hand],
-  ["New board", Frame],
-  ["Text", Type],
-  ["Point and ask", MessageCircle],
+const TOOLS: Array<[string, LucideIcon, Tool, string]> = [
+  ["Select", MousePointer, "select", "Select (V): click a board, drag it to move it"],
+  ["Hand", Hand, "hand", "Hand (H): drag to move around the canvas"],
+  ["Point and ask", MessageCircle, "point", "Point and ask (C): click something in a video, or drag a box, and say what should change there"],
 ]
-
-// The tools the rail's buttons pick, and what each says on hover.
-const TOOL_OF: Record<string, Tool> = { Select: "select", Hand: "hand", Text: "text", "Point and ask": "point" }
-const TOOL_TITLE: Record<string, string> = { Select: "Select (V): click a board, double-click a design to go inside", Hand: "Hand (H): drag to move around the canvas", Text: "Text: click a design to add text", "Point and ask": "Point and ask (C): click something in a video, or drag a box, and say what should change there" }
-
-// SIZE_LABELS name the sizes in the New board menu.
-const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: "Post", story: "Story", card: "End card" }
 
 interface ToolRailProps {
   onHome?: () => void // back to all the projects
@@ -557,33 +498,14 @@ interface ToolRailProps {
   zoom?: { k: number; onIn: () => void; onOut: () => void; onFit: () => void } // the canvas's zoom
   theme: Theme
   onTheme?: (theme: Theme) => void
-  layers?: { open: boolean; onToggle: () => void; panel: ReactNode | null } // the selected design's layers, from a button
-  onNewDesign?: (size: DesignSize) => void
-  onNewVersion?: (aspect: Aspect) => void
-  video: { name: string; width: number; height: number } | null // the selected video board
   tool: Tool
   onTool: (tool: Tool) => void
 }
 
-// ToolRail: the left of the canvas's top bar: all projects, its pages, the
-// design's layers, the tools, Insert, the zoom and the theme. Menus open
-// below it.
-function ToolRail({ onHome, pages, zoom, theme, onTheme, layers, onNewDesign, onNewVersion, video, tool, onTool }: ToolRailProps) {
-  const [menu, setMenu] = useState(false)
-  useEffect(() => {
-    if (!menu) return
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return
-      if (e instanceof MouseEvent && (e.target as Element | null)?.closest("[data-new-board]")) return
-      setMenu(false)
-    }
-    window.addEventListener("keydown", close)
-    window.addEventListener("mousedown", close)
-    return () => {
-      window.removeEventListener("keydown", close)
-      window.removeEventListener("mousedown", close)
-    }
-  }, [menu])
+// ToolRail: the canvas's controls, at the right of the tab row: the tools
+// (select, the hand, Point and ask: nothing here edits a board; jove makes
+// every change), the zoom and the theme.
+function ToolRail({ onHome, pages, zoom, theme, onTheme, tool, onTool }: ToolRailProps) {
   return (
     <div role="toolbar" aria-label="Tools" aria-orientation="horizontal" className="group/rail relative flex min-w-0 items-center gap-0.5">
       {onHome && (
@@ -595,87 +517,19 @@ function ToolRail({ onHome, pages, zoom, theme, onTheme, layers, onNewDesign, on
         </div>
       )}
       {pages && <div className="mr-0.5 border-r border-boardline pr-0.5">{pages}</div>}
-      {layers && (
-        <button type="button" data-layers-button aria-label="Layers" aria-pressed={layers.open && !!layers.panel} disabled={!layers.panel} title={layers.panel ? "Layers: what's on the selected design or video" : "Select a design or a video to see its layers"} onClick={layers.onToggle} className={`grid size-7 place-items-center rounded-md disabled:opacity-40 ${layers.open && layers.panel ? "bg-panel text-fg elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}>
-          <LayersIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+      {TOOLS.map(([label, Icon, t, title]) => (
+        <button
+          key={label}
+          type="button"
+          aria-label={label}
+          aria-pressed={tool === t}
+          title={title}
+          onClick={() => onTool(t)}
+          className={`grid size-7 place-items-center rounded-md ${tool === t ? "bg-panel text-sulfur-ink elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}
+        >
+          <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
-      )}
-      {layers?.open && layers.panel}
-      {TOOLS.map(([label, Icon], i) =>
-        label === "New board" && onNewDesign ? (
-          <div key={label} data-new-board className="relative">
-            <button type="button" aria-label={label} aria-expanded={menu} aria-haspopup="menu" title={label} onClick={() => setMenu((m) => !m)} className={`grid size-7 place-items-center rounded-md ${menu ? "bg-panel text-fg elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}>
-              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            {menu && (
-              <div role="menu" aria-label="New board" className="absolute top-[calc(100%+8px)] left-0 z-30 flex w-[230px] flex-col rounded-xl bg-panel p-1 elev-float">
-                {video && onNewVersion && (
-                  <>
-                    <div className="t-label truncate px-2.5 pt-2 pb-1" title="A copy of the video in another shape, as a new board beside it">“{video.name}” in another shape</div>
-                    {(Object.keys(ASPECTS) as Aspect[])
-                      .filter((a) => Math.abs(ASPECTS[a].width / ASPECTS[a].height - video.width / video.height) > 0.01)
-                      .map((a) => (
-                        <button
-                          key={a}
-                          type="button"
-                          role="menuitem"
-                          data-aspect={a}
-                          onClick={() => {
-                            setMenu(false)
-                            onNewVersion(a)
-                          }}
-                          className="flex h-7 items-center justify-between rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised"
-                        >
-                          {a === "9:16" ? "Vertical, for Shorts" : a === "1:1" ? "Square, for feeds" : a === "4:5" ? "Portrait, for Instagram" : "Wide, for YouTube"}
-                          <span className="text-[11px] text-fg3">{a}</span>
-                        </button>
-                      ))}
-                    <div className="t-label px-2.5 pt-2.5 pb-1">Designs</div>
-                  </>
-                )}
-                {(Object.keys(DESIGN_SIZES) as DesignSize[]).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    role="menuitem"
-                    data-size={size}
-                    onClick={() => {
-                      setMenu(false)
-                      onNewDesign(size)
-                    }}
-                    className="flex h-7 items-center justify-between rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-raised"
-                  >
-                    {SIZE_LABELS[size]}
-                    <span className="text-[11px] text-fg3">
-                      {DESIGN_SIZES[size].width}×{DESIGN_SIZES[size].height}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : TOOL_OF[label] ? (
-          <button
-            key={label}
-            type="button"
-            aria-label={label}
-            aria-pressed={tool === TOOL_OF[label]}
-            title={TOOL_TITLE[label] ?? label}
-            onClick={() => onTool(TOOL_OF[label]!)}
-            className={`grid size-7 place-items-center rounded-md ${tool === TOOL_OF[label] ? "bg-panel text-sulfur-ink elev-card" : "text-fg2 hover:bg-panel/70 hover:text-fg"}`}
-          >
-            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        ) : i === 0 ? (
-          <button key={label} type="button" aria-label={label} aria-pressed="true" className="grid size-7 place-items-center rounded-md bg-panel text-sulfur-ink elev-card">
-            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        ) : (
-          <button key={label} type="button" aria-label={label} disabled title={`${label} comes with the canvas tools`} className="grid size-7 place-items-center rounded-md text-fg2 disabled:cursor-not-allowed disabled:opacity-45">
-            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        ),
-      )}
+      ))}
       {zoom && (
         <div className="ml-0.5 flex items-center border-l border-boardline pl-0.5 text-[10.5px] text-fg2">
           <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" onClick={zoom.onOut} className="grid size-7 place-items-center rounded-md text-[14px] hover:bg-panel/70 hover:text-fg">
@@ -792,20 +646,16 @@ interface BoardProps {
   fileUrls: Record<string, string> // the folder's files, by path, for music
   recordings: Record<string, { proxy: string; words: Word[] }> // every read recording, by source id
   selected: boolean
-  inside: boolean // gone inside: cropping it (a drag moves the picture, not the board)
-  onCrop: () => void // into cropping, or out of it
   playback: Playback | null // its controls, when it's selected
   tool: Tool
   onSelect: () => void
-  onReframe: (x: number, y: number) => void
-  onZoomAt: (x: number, y: number) => void
   onPlayer: (player: CutPlayer | null) => void
   onPlaybackError: () => void
   onPoint?: (p: StagePoint) => void
   piece?: ReactNode // its piece's state, at the label's end
 }
 
-function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop, playback, tool, onSelect, onReframe, onZoomAt, onPlayer, onPlaybackError, onPoint, piece }: BoardProps) {
+function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool, onSelect, onPlayer, onPlaybackError, onPoint, piece }: BoardProps) {
   // The board takes its output's shape once it has one; the recording's
   // until then.
   const w = board.cut?.output.width || board.info?.width || 16
@@ -859,7 +709,7 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
         aria-pressed={selected}
         onClick={onSelect}
         style={{ width: box.width, height: box.height }}
-        className={`relative overflow-hidden rounded-[5px] bg-black elev-board ${inside ? "outline-2 outline-offset-[3px] outline-sulfur outline-dashed" : selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : ""}`}
+        className={`relative overflow-hidden rounded-[5px] bg-black elev-board ${selected ? "outline-[1.5px] outline-offset-[3px] outline-sulfur outline-solid" : ""}`}
       >
         <Stage
           src={board.index?.proxy ?? board.video.url}
@@ -868,12 +718,10 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
           layers={board.cut?.layers ?? []}
           output={board.cut?.output ?? null}
           camera={camera}
-          // Dragged, a video moves whole; only inside it (a double-click, or
-          // Crop) does a drag move the picture within its crop.
-          interaction={tool === "point" && onPoint && cut ? "point" : selected && inside && croppable(board) ? "reframe" : "none"}
+          // A press on it selects it, and a drag moves it; with Point and
+          // ask, a click or a box on its picture says what you mean.
+          interaction={tool === "point" && onPoint && cut ? "point" : "none"}
           onPoint={onPoint}
-          onReframe={onReframe}
-          onZoomAt={onZoomAt}
           onPlayer={onPlayer}
           onPlaybackError={onPlaybackError}
           sources={used.length > 1 ? sources : undefined}
@@ -882,10 +730,9 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, inside, onCrop
           sound={cut ? { volume: cut.audio.volume, fade: cut.fade, ...(cut.audio.music && fileUrls[cut.audio.music.file] ? { music: { url: fileUrls[cut.audio.music.file]!, volume: cut.audio.music.volume } } : {}) } : undefined}
         />
         {board.cut?.clips.length === 0 && <span className="absolute inset-0 grid place-items-center text-[11px] text-fg3">everything is cut</span>}
-        {inside && <span data-inside-note className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/65 px-2.5 py-1 text-[11px] whitespace-nowrap text-white backdrop-blur">Cropping: drag the picture · Esc to finish</span>}
         {board.error && <span className="absolute inset-x-3 bottom-3 rounded bg-chrome/90 px-2 py-1 text-left text-[11px] text-lava">{board.error}</span>}
       </button>
-      {playback && board.index && <PlayerControls {...playback} cut={cut} index={board.index} compact={box.width < 120} crop={croppable(board) ? { on: inside, toggle: onCrop } : undefined} />}
+      {playback && board.index && <PlayerControls {...playback} index={board.index} compact={box.width < 120} />}
     </div>
   )
 }
@@ -900,10 +747,8 @@ interface StageProps {
   // What pressing on the stage does: drag to move a fill's crop, click to
   // add a zoom there, or nothing (the board is just selected).
   // or point at something to ask jove about it.
-  interaction: "none" | "reframe" | "zoom" | "point"
+  interaction: "none" | "point"
   onPoint?: (p: StagePoint) => void
-  onReframe: (x: number, y: number) => void
-  onZoomAt: (x: number, y: number) => void
   onPlayer: (p: CutPlayer | null) => void
   onPlaybackError: () => void
   sound?: { volume: number; fade: { inMs: number; outMs: number }; music?: { url: string; volume: number } }
@@ -916,7 +761,7 @@ interface StageProps {
 
 // Stage plays a board's cut: two video elements of the same file, which the
 // player switches between at each cut, with the captions drawn over them.
-function Stage({ src, clips, captions, layers, output, camera, interaction, onPoint, onReframe, onZoomAt, onPlayer, onPlaybackError, sound, sources, effects, onTop }: StageProps) {
+function Stage({ src, clips, captions, layers, output, camera, interaction, onPoint, onPlayer, onPlaybackError, sound, sources, effects, onTop }: StageProps) {
   const fadeEl = useRef<HTMLDivElement | null>(null)
   const fxEls = useRef(new Map<string, HTMLDivElement>())
   const effectsRef = useRef(effects ?? [])
@@ -930,11 +775,9 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onPo
   const root = useRef<HTMLDivElement | null>(null)
   const viewport = useRef<HTMLDivElement | null>(null)
   const lens = useRef<HTMLDivElement | null>(null)
-  // The camera, and while dragging a fill's crop, the framing being dragged.
+  // The camera: what part of the recording the frame shows.
   const setup = useRef(camera)
   setup.current = camera
-  const dragging = useRef<{ x0: number; y0: number; from: Framing; framing: Framing; moved: boolean } | null>(null)
-  const swallowClick = useRef(false)
   const report = useRef(onPlayer)
   report.current = onPlayer
 
@@ -962,7 +805,7 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onPo
       const c = setup.current
       const box = root.current
       if (c && box && viewport.current && lens.current) {
-        const live = dragging.current ? { ...c, framing: dragging.current.framing } : c
+        const live = c
         const r = cameraAt(live, player.current?.state().boardMs ?? 0)
         const area = contentArea(live, box.clientWidth, box.clientHeight)
         const lw = area.w / r.w
@@ -1127,51 +970,10 @@ function Stage({ src, clips, captions, layers, output, camera, interaction, onPo
               onPoint({ frame, recording: on ? { x: r3(on.x), y: r3(on.y) } : null, hit: hitAt(mx, my, m.x, m.y), client: { x: mx, y: my } })
             },
           }
-        : {
-          onPointerDown: (e: React.PointerEvent) => {
-            // The stage's own: dragging the crop, or a zoom's click, doesn't
-            // move the board.
-            e.stopPropagation()
-            if (interaction !== "reframe" || !setup.current) return
-            e.currentTarget.setPointerCapture(e.pointerId)
-            dragging.current = { x0: e.clientX, y0: e.clientY, from: setup.current.framing, framing: setup.current.framing, moved: false }
-          },
-          onPointerMove: (e: React.PointerEvent) => {
-            const d = dragging.current
-            const c = setup.current
-            const box = root.current
-            if (!d || !c || !box) return
-            const dx = e.clientX - d.x0
-            const dy = e.clientY - d.y0
-            if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
-            // Dragging the picture right moves the crop left.
-            const r = cameraAt({ ...c, zooms: [] }, 0)
-            const clamp = (v: number) => Math.min(1, Math.max(0, v))
-            d.framing = { ...d.from, x: clamp(d.from.x - (dx / box.clientWidth) * r.w), y: clamp(d.from.y - (dy / box.clientHeight) * r.h) }
-          },
-          onPointerUp: () => {
-            const d = dragging.current
-            dragging.current = null
-            if (d?.moved) {
-              swallowClick.current = true
-              onReframe(Number(d.framing.x.toFixed(3)), Number(d.framing.y.toFixed(3)))
-            }
-          },
-          onClickCapture: (e: React.MouseEvent) => {
-            if (swallowClick.current) {
-              swallowClick.current = false
-              e.stopPropagation()
-              return
-            }
-            if (interaction === "zoom") {
-              const p = where(e)
-              if (p) onZoomAt(Number(p.x.toFixed(3)), Number(p.y.toFixed(3)))
-            }
-          },
-        }
+        : {}
 
   return (
-    <div ref={root} data-stage className={`absolute inset-0 ${interaction === "zoom" ? "cursor-zoom-in" : interaction === "reframe" ? "cursor-grab active:cursor-grabbing" : interaction === "point" ? "cursor-crosshair" : ""}`} {...handlers}>
+    <div ref={root} data-stage className={`absolute inset-0 ${interaction === "point" ? "cursor-crosshair" : ""}`} {...handlers}>
       <div ref={viewport} className="absolute inset-0 overflow-hidden">
         <div ref={lens} className="absolute inset-0">
           <video ref={a} src={src} preload="auto" playsInline onError={onPlaybackError} className={`absolute inset-0 size-full ${camera ? "object-fill" : "object-contain"}`} />
@@ -1268,14 +1070,6 @@ function OnTop({ overlays, sounds, proxies, files, player }: NonNullable<StagePr
       {sounds.map((x) => (files[x.file] ? <audio key={x.id} ref={keep(x.id)} data-sound={x.id} src={files[x.file]} preload="auto" /> : null))}
     </>
   )
-}
-
-// croppable: a video in another shape than its recording, filling its frame:
-// it has a crop to move.
-function croppable(b: Board | undefined): boolean {
-  const cut = b?.cut
-  if (!cut || !b?.info || cut.framing.mode !== "fill") return false
-  return Math.abs(b.info.width / b.info.height - cut.output.width / cut.output.height) > 0.01
 }
 
 // contentArea is where the picture goes on a stage of width × height: all
@@ -1375,36 +1169,22 @@ interface DesignBoardProps {
   design: DesignBoard
   box: Box
   selected: boolean
-  inside: boolean // gone inside: its layers can be picked and moved
   exporting: number | undefined
-  element: string | null
-  tool: DesignTool
-  onToolDone: () => void
   onSelect: () => void
-  onEnter: () => void
-  onBoard: () => void // the board as a whole
-  onElement: (path: string | null) => void
-  onChange: (change: { html?: string; css?: string }, label: string) => void
-  onEditor: (editor: DesignEditor | null) => void
-  onDropImage: (file: File, at: { x: number; y: number }) => void
-  onWheel: (e: WheelLike) => void
-  brand: Brand
   option?: { index: number; total: number } // one of a task's options
   onKeep: () => void
   piece?: ReactNode // its piece's state, at the label's end
 }
 
-// DesignBoardView is a design board on the canvas, drawn as export draws it.
-// Dragged, it moves whole, everything on it together; a double-click goes
-// inside, where each element (and a component's headline) moves on its own.
-// The Text and Shape tools go straight inside.
-function DesignBoardView({ design, box, selected, inside, exporting, element, tool, onToolDone, onSelect, onEnter, onBoard, onElement, onChange, onEditor, onDropImage, onWheel, brand, option, onKeep, piece }: DesignBoardProps) {
-  const direct = tool === "text" || tool === "shape"
+// DesignBoardView is a design board on the canvas, drawn as export draws it,
+// to look at: a press selects it and a drag moves it; jove makes every
+// change to what's on it.
+function DesignBoardView({ design, box, selected, exporting, onSelect, option, onKeep, piece }: DesignBoardProps) {
   return (
-    <div data-item={design.id} data-design={design.id} data-inside={inside ? "" : undefined} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
+    <div data-item={design.id} data-design={design.id} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
       <div data-label className="@container absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
         <ImageIcon size={11} strokeWidth={2} aria-hidden="true" className={`flex-none self-center ${selected ? "text-sulfur-ink" : "text-fg3"}`} />
-        <span data-board-name onClick={onBoard} title="Select the whole design (drag to move it)" className={`-ml-1 min-w-0 cursor-default truncate font-medium hover:underline ${selected && !inside ? "text-sulfur-ink" : selected ? "text-sulfur-ink/80" : "text-fg"}`}>
+        <span data-board-name title="Select it (drag to move it)" className={`-ml-1 min-w-0 cursor-default truncate font-medium ${selected ? "text-sulfur-ink" : "text-fg"}`}>
           {design.name}
         </span>
         <span className="flex-none text-fg3">{exporting !== undefined ? `exporting · ${Math.round(exporting * 100)}%` : `${design.width}×${design.height}`}</span>
@@ -1422,29 +1202,15 @@ function DesignBoardView({ design, box, selected, inside, exporting, element, to
       </div>
       <div
         role="button"
-        tabIndex={inside ? -1 : 0}
+        tabIndex={0}
         aria-label={`Select ${design.name}`}
         aria-pressed={selected}
-        onClick={
-          inside
-            ? undefined
-            : () => {
-                onSelect()
-                if (direct) onEnter()
-              }
-        }
-        onKeyDown={(e) => !inside && e.key === "Enter" && (selected ? onEnter() : onSelect())}
+        onClick={onSelect}
+        onKeyDown={(e) => e.key === "Enter" && onSelect()}
         style={{ width: box.width, height: box.height }}
-        className={`relative rounded-[2px] elev-board ${inside ? "outline-1 outline-offset-2 outline-sulfur/60 outline-solid" : selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : "cursor-default"}`}
+        className={`relative cursor-default overflow-hidden rounded-[2px] elev-board ${selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : ""}`}
       >
-        {inside && <span data-inside-note className="pointer-events-none absolute -top-3 right-2 z-10 rounded-full bg-fg px-2.5 py-0.5 text-[10.5px] whitespace-nowrap text-chrome">Editing inside · Esc to finish</span>}
-        <div className={`absolute inset-0 rounded-[2px] ${inside ? "" : "overflow-hidden"}`}>
-          <DesignSurface
-            design={design}
-            scale={box.width / design.width}
-            active={inside}
-            tool={tool} selected={element} onSelect={onElement} onChange={onChange} onEditor={onEditor} onToolDone={onToolDone} onDropImage={onDropImage} onWheel={onWheel} brand={brand} />
-        </div>
+        <DesignView design={design} scale={box.width / design.width} />
       </div>
     </div>
   )

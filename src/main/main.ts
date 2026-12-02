@@ -9,7 +9,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
-import { atBoardTime, Edit } from "../shared/edit"
+import { atBoardTime, Edit, wordsRange } from "../shared/edit"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
 import { IPC, type Channel, type Engine, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
@@ -261,6 +261,67 @@ function placeForSmoke(boardName: string, kind: string, atMs = 0): void {
     s.commit(b.id, { ...b, layers: [...b.layers, { id: `l${n}`, atMs: at, durationMs, html, css: "" }] }, `add ${k.label.toLowerCase()}`)
   }
   toUI(IPC.projectChanged)
+}
+
+// smokeHooks change the project as jove would when asked (nothing in the
+// window edits by hand: jove makes every change), each as one step to undo,
+// and tell the window. Only the self-check uses them, standing in for the
+// AI, which needs a login or a key, and credit.
+const smokeHooks = {
+  place: placeForSmoke,
+  // cut: the words said, cut from a video, as jove's cut_words does.
+  cut(boardName: string, said: string[]): { inMs: number; outMs: number } {
+    const s = store()
+    const b = s.project!.boards.find((x) => x.kind === "video" && (x.name === boardName || x.id === boardName))
+    if (b?.kind !== "video") throw new Error(`there's no video ${boardName}`)
+    const source = boardSources.get(b.id) ?? b.clips[0]?.source
+    const index = source ? indexes.get(source) : undefined
+    if (!source || !index) throw new Error("its recording isn't read")
+    const bare = (t: string) => t.toLowerCase().replace(/[^a-z]/g, "")
+    const first = index.words.findIndex((_, i) => said.every((w, k) => index.words[i + k] && bare(index.words[i + k]!.text) === bare(w)))
+    if (first < 0) throw new Error(`"${said.join(" ")}" isn't in the transcript`)
+    const range = wordsRange(index.words, first, first + said.length - 1, index.durationMs)
+    s.edit(b.id, { kind: "cut", source, ...range }, `cut “${said.join(" ")}”`)
+    toUI(IPC.projectChanged)
+    return range
+  },
+  // edit: one of the edits jove's tools make (captions, music, a fade).
+  edit(boardName: string, edit: unknown, label: string): void {
+    const s = store()
+    const b = s.project!.boards.find((x) => x.name === boardName || x.id === boardName)
+    if (!b) throw new Error(`there's no board ${boardName}`)
+    s.edit(b.id, Edit.parse(edit), label)
+    toUI(IPC.projectChanged)
+  },
+  // tool: one of jove's registry tools on a board.
+  async tool(boardName: string, name: string, args: Record<string, unknown>): Promise<string> {
+    const s = store()
+    const b = s.project!.boards.find((x) => x.name === boardName || x.id === boardName)
+    if (!b) throw new Error(`there's no board ${boardName}`)
+    const ready = await prepareTool(name, s.board(b.id), args)
+    const out = runBoardTool(name, s.board(b.id), ready, toolEnv())
+    s.apply([{ id: b.id, after: out.board }], out.action)
+    toUI(IPC.projectChanged)
+    return out.action
+  },
+  // design: a design board of a standard size, as jove starts one.
+  design(size: DesignSize): string {
+    const r = store().addDesign(size)
+    toUI(IPC.projectChanged)
+    return r.boards[0]!.id
+  },
+  // short: a video in another shape (of a stretch, or all of it), with
+  // captions on, beside it, as jove's shortOf makes one.
+  short(boardName: string, aspect: Aspect, range?: { fromMs: number; toMs: number }): string {
+    const s = store()
+    const b = s.project!.boards.find((x) => x.kind === "video" && (x.name === boardName || x.id === boardName))
+    if (!b) throw new Error(`there's no video ${boardName}`)
+    const r = s.addShort(b.id, aspect, range)
+    const from = boardSources.get(b.id)
+    for (const x of r.boards) if (from) boardSources.set(x.id, from)
+    toUI(IPC.projectChanged)
+    return r.boards[0]!.id
+  },
 }
 
 // pointFrom is what the creator pointed at, as the window sent it, checked.
@@ -956,7 +1017,6 @@ function openFile(file: string): OpenedVideo {
   return video
 }
 
-
 // binDir is where the bundled tools are: inside the app once packaged, else
 // resources/bin/<arch> in the repository.
 function binDir(): string {
@@ -1393,20 +1453,6 @@ function start() {
     return { ...r, project: projectInfo() }
   })
 
-  ipcMain.handle(IPC.edit, (e, boardId: unknown, edit: unknown, label: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string") throw new Error("this needs a board")
-    const text = typeof label === "string" ? label.slice(0, 200) : "edit"
-    return store().edit(boardId, Edit.parse(edit), text)
-  })
-
-  ipcMain.handle(IPC.editMany, (e, boardId: unknown, edits: unknown, label: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || !Array.isArray(edits) || edits.length === 0 || edits.length > 2000) throw new Error("this needs a board and its edits")
-    const text = typeof label === "string" ? label.slice(0, 200) : "edit"
-    return store().editMany(boardId, edits.map((x) => Edit.parse(x)), text)
-  })
-
   ipcMain.handle(IPC.undo, (e): EditResult | null => {
     checkSender(e)
     return projects ? projects.undo() : null
@@ -1504,15 +1550,6 @@ function start() {
     return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width: encode.width, height: encode.height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
   })
 
-  ipcMain.handle(IPC.newDesign, (e, size: unknown, page: unknown) => {
-    checkSender(e)
-    if (typeof size !== "string" || !(size in DESIGN_SIZES)) throw new Error("there's no such size")
-    const r = store().addDesign(size as DesignSize, typeof page === "string" ? page : undefined)
-    const dir = projects!.dir!
-    access.allowDir(dir)
-    return { ...r, project: { name: projects!.project!.name, dir, displayDir: tildify(dir) } }
-  })
-
   ipcMain.handle(IPC.newPage, (e, name: unknown): EditResult => {
     checkSender(e)
     const r = store().addPage(typeof name === "string" ? name : undefined)
@@ -1539,33 +1576,6 @@ function start() {
     return projects.moveBoard(boardId, pageId)
   })
 
-  ipcMain.handle(IPC.newVersion, (e, boardId: unknown, aspect: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
-    if (typeof aspect !== "string" || !(aspect in ASPECTS)) throw new Error("there's no such shape")
-    const r = projects.addVersion(boardId, aspect as Aspect)
-    // The version plays the same recording as the board it came from.
-    const from = boardSources.get(boardId)
-    for (const b of r.boards) if (from) boardSources.set(b.id, from)
-    return r
-  })
-
-  ipcMain.handle(IPC.updateDesign, (e, boardId: unknown, change: unknown, label: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
-    const board = projects.board(boardId)
-    if (board.kind !== "design") throw new Error("that isn't a design board")
-    if (asking.has(boardId)) throw new Error("the AI is working on this board")
-    const c = (change ?? {}) as Record<string, unknown>
-    const next = { ...board }
-    if (typeof c.html === "string") next.html = cleanHtml(c.html)
-    if (typeof c.css === "string") next.css = c.css
-    if (typeof c.name === "string" && c.name.trim()) next.name = c.name.trim().slice(0, 60)
-    if (typeof c.width === "number") next.width = Math.round(c.width)
-    if (typeof c.height === "number") next.height = Math.round(c.height)
-    return projects.commit(boardId, next, typeof label === "string" ? label.slice(0, 80) : "edit")
-  })
-
   ipcMain.handle(IPC.duplicateBoard, (e, boardId: unknown): EditResult => {
     checkSender(e)
     if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
@@ -1573,13 +1583,6 @@ function start() {
     const from = boardSources.get(boardId)
     for (const b of r.boards) if (from && b.kind === "video") boardSources.set(b.id, from)
     return r
-  })
-
-  // An image someone dropped on a design.
-  ipcMain.handle(IPC.importImage, async (e, file: unknown): Promise<ImportedImage> => {
-    checkSender(e)
-    if (typeof file !== "string" || !projects?.dir) throw new Error("open a project first")
-    return copyImage(file)
   })
 
   ipcMain.handle(IPC.removeBoard, (e, boardId: unknown): EditResult => {
@@ -1591,80 +1594,11 @@ function start() {
     return projects.apply([{ id: boardId, after: null }], `remove ${board.name}`)
   })
 
-  // A video's layers, by hand: a component added at a moment, its fields,
-  // its timing, or a layer removed.
-  ipcMain.handle(IPC.editLayer, (e, boardId: unknown, raw: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || !projects || !raw || typeof raw !== "object") throw new Error("this needs a board and a change")
-    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
-    const op = raw as LayerOp
-    const b = projects.videoBoard(boardId)
-    const brand = brandOf(projects.readNotes())
-    const frame = { width: b.output.width, height: b.output.height }
-    const total = boardDurationMs(b)
-    const layer = (id: string) => {
-      const l = b.layers.find((x) => x.id === id)
-      if (!l) throw new Error("that layer is gone")
-      return l
-    }
-    if (op.op === "add") {
-      const k = componentKind(String(op.kind))
-      if (!k) throw new Error("there's no such component")
-      const ids = new Set(b.layers.map((l) => l.id))
-      let n = b.layers.length + 1
-      while (ids.has(`l${n}`)) n++
-      const at = Math.max(0, Math.min(Math.round(Number(op.atMs) || 0), Math.max(0, total - 500)))
-      const durationMs = k.kind === "logo" ? Math.max(500, total - at) : k.kind === "end-screen" ? Math.max(500, Math.min(5000, total - at)) : Math.max(500, Math.min(4000, total - at))
-      const html = componentMarkup(k, newComponentId(b.layers.map((l) => l.html).join("")), cleanProps(k, {}, brand), brand, frame, k.place(frame.width, frame.height))
-      return projects.commit(boardId, { ...b, layers: [...b.layers, { id: `l${n}`, atMs: at, durationMs, html, css: "" }] }, `add ${k.label.toLowerCase()}`)
-    }
-    if (op.op === "props") {
-      const l = layer(String(op.layerId))
-      const comp = findComponents(l.html)[0]
-      if (!comp) throw new Error("that layer isn't a component")
-      const html = updateComponent(l.html, comp.id, (op.props ?? {}) as Record<string, string | number>, brand, frame)
-      return projects.commit(boardId, { ...b, layers: b.layers.map((x) => (x.id === l.id ? { ...x, html } : x)) }, "change a layer")
-    }
-    if (op.op === "time") {
-      const l = layer(String(op.layerId))
-      const atMs = Math.max(0, Math.round(Number(op.atMs) || 0))
-      const durationMs = Math.max(200, Math.round(Number(op.durationMs) || 0))
-      return projects.commit(boardId, { ...b, layers: b.layers.map((x) => (x.id === l.id ? { ...x, atMs, durationMs } : x)) }, "time a layer")
-    }
-    if (op.op === "remove") {
-      const l = layer(String(op.layerId))
-      return projects.commit(boardId, { ...b, layers: b.layers.filter((x) => x.id !== l.id) }, "remove a layer")
-    }
-    throw new Error("there's no such change")
-  })
-
-  // Keep one of a task's options: the others go, as one step.
   // The library: looks, effects and transitions, from jove, the creator's
   // library folder and the project.
   ipcMain.handle(IPC.effects, (e): EffectDef[] => {
     checkSender(e)
     return allEffects()
-  })
-
-  ipcMain.handle(IPC.applyEffect, (e, boardId: unknown, slug: unknown, atMs: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || typeof slug !== "string" || !projects?.project) throw new Error("this needs a video and an effect")
-    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
-    const board = projects.board(boardId)
-    if (board.kind !== "video") throw new Error("effects go on a video")
-    const def = allEffects().find((d) => d.slug === slug)
-    if (!def) throw new Error(`there's no effect "${slug}" in the library`)
-    const { effects } = placeEffect(board.effects, board.clips, def, typeof atMs === "number" ? atMs : 0)
-    return projects.apply([{ id: board.id, after: { ...board, effects } }], `${def.kind === "look" ? "look" : def.kind}: ${def.name.toLowerCase()}`)
-  })
-
-  ipcMain.handle(IPC.removeEffect, (e, boardId: unknown, id: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || typeof id !== "string" || !projects?.project) throw new Error("this needs a video and an effect")
-    const board = projects.board(boardId)
-    if (board.kind !== "video") throw new Error("effects go on a video")
-    const gone = board.effects.find((x) => x.id === id)
-    return projects.apply([{ id: board.id, after: { ...board, effects: board.effects.filter((x) => x.id !== id) } }], `remove ${gone?.name.toLowerCase() ?? "an effect"}`)
   })
 
   ipcMain.handle(IPC.showLibrary, async (e) => {
@@ -1685,31 +1619,6 @@ function start() {
     const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     if (r.canceled) return []
     return r.filePaths.filter((f) => fs.statSync(f).isFile()).map((f) => projects!.copyIn(f))
-  })
-
-  // A tool from the registry, from a button: the same one the agent uses,
-  // as one edit to undo.
-  ipcMain.handle(IPC.runBoardTool, async (e, boardId: unknown, name: unknown, args: unknown): Promise<EditResult> => {
-    checkSender(e)
-    if (typeof boardId !== "string" || typeof name !== "string" || !projects?.project) throw new Error("this needs a board and a tool")
-    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
-    const s = projects
-    const ready = await prepareTool(name, s.board(boardId), args && typeof args === "object" ? (args as Record<string, unknown>) : {})
-    const out = runBoardTool(name, s.board(boardId), ready, toolEnv())
-    return s.apply([{ id: boardId, after: out.board }], out.action)
-  })
-
-  // A new video from a stretch of one (or all of it) in a shape: a Short.
-  ipcMain.handle(IPC.newShort, (e, boardId: unknown, aspect: unknown, range: unknown): EditResult => {
-    checkSender(e)
-    if (typeof boardId !== "string" || !projects) throw new Error("there's no such board")
-    if (typeof aspect !== "string" || !(aspect in ASPECTS)) throw new Error("there's no such shape")
-    const r0 = range as { fromMs?: unknown; toMs?: unknown } | null
-    const span = r0 && typeof r0.fromMs === "number" && typeof r0.toMs === "number" ? { fromMs: r0.fromMs, toMs: r0.toMs } : undefined
-    const r = projects.addShort(boardId, aspect as Aspect, span)
-    const from = boardSources.get(boardId)
-    for (const b of r.boards) if (from) boardSources.set(b.id, from)
-    return r
   })
 
   // What jove can do: its own tools, and the connected services'.
@@ -1736,6 +1645,7 @@ function start() {
     return { builtIn: toolList(), services: mcp.status(), config: tildify(servicesFile()) }
   })
 
+  // Keep one of a task's options: the others go, as one step.
   ipcMain.handle(IPC.keepOption, (e, keep: unknown, drop: unknown): EditResult => {
     checkSender(e)
     if (typeof keep !== "string" || !Array.isArray(drop) || !projects) throw new Error("this needs the option to keep")
@@ -1982,16 +1892,6 @@ function start() {
     }
   })
 
-  ipcMain.handle(IPC.peaks, async (e, sourceId: unknown): Promise<string> => {
-    checkSender(e)
-    if (typeof sourceId !== "string" || !projects?.project || !worker) return ""
-    const src = projects.project.sources.find((s) => s.id === sourceId)
-    if (!src?.hasAudio) return ""
-    const file = projects.proxyPath(sourceId)
-    if (!fs.existsSync(file)) return ""
-    return worker.call("peaks", { file, cache: path.join(projects.indexDir(sourceId), "peaks.bin") })
-  })
-
   ipcMain.handle(IPC.rewindTask, (e, task: unknown, step: unknown): EditResult => {
     checkSender(e)
     if (typeof task !== "string" || typeof step !== "number" || !projects?.project) throw new Error("this needs a task and a step")
@@ -2081,7 +1981,7 @@ function start() {
   // Electron's icon in the Dock: show jove's. A packaged app has its own.
   else if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "..", "resources", "icon.png"))
   createWindow()
-  if (smoke) void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath(), place: placeForSmoke })
+  if (smoke) void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath(), hooks: smokeHooks })
   else {
     // The folder it's started on (or the folder of a file it's given), as
     // `claude` works where it's started; else the last project.

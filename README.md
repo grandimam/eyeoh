@@ -54,8 +54,8 @@ voice, burned into the export.
 
 **Turn one video into Shorts.** *"Find the two best moments and make them
 vertical Shorts."* jove design picks the strongest parts, reframes them to 9:16 and
-captions them. Or drag across the timeline to pick a moment yourself and
-press *Make a Short*. Your original video stays as it is.
+captions them. Or point at a moment and ask for a Short from there. Your
+original video stays as it is.
 
 **Join videos, add B-roll.** *"Put my intro at the start and the outro at
 the end, and cover the part about pricing with the screen recording."*
@@ -90,10 +90,10 @@ whenever you're talking.
 video and say what to change: *"bigger"*, *"zoom in here for two seconds"*,
 *"something calmer"*. jove design changes exactly that.
 
-**Make it by hand when you want to.** Delete words from the transcript to
-cut them from the video. Split, trim and reorder clips on the timeline, or
-drag across it to pick a stretch, and right-click for the rest. Drop
-clips, pictures and sounds onto it from your media. Drag a title, retype it, change its colour. Undo anything.
+**You direct; jove does the editing.** There are no editing tools to
+learn: no timeline, no layers, no inspector. Like code with Claude Code,
+you say what you want (or point at it) and jove makes the change, one step
+you can undo. You arrange the canvas, approve what's made, and export.
 
 ## What it's like
 
@@ -110,7 +110,7 @@ clips, pictures and sounds onto it from your media. Drag a title, retype it, cha
 > **jove design:** *does exactly that.*
 
 Everything jove design does appears on the canvas as it works: your videos and
-designs side by side, each video with its own player and timeline. When jove design
+designs side by side, each video with its own player. When jove design
 isn't needed, it's a small *Ask jove design* button out of your way.
 
 ## Make it yours
@@ -256,7 +256,7 @@ src/main/      the app's main process: the window, projects, the AI, services, e
 src/preload/   the bridge between the window and the rest of the app
 src/worker/    heavy work in its own process: import, export, waveforms
 src/shared/    the project format, the tools, the library, components
-src/ui/        the interface: canvas, top bar, timeline, Ask jove design
+src/ui/        the interface: canvas, top bar, player, Ask jove design
 docs/          the brief, the design and the brand
 ```
 

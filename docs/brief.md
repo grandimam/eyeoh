@@ -58,11 +58,12 @@ taste out of nowhere.
 
 ## Principles
 
-- **The creator controls; jove design makes.** Editing is by hand when the
-  creator wants it: cut, trim, arrange, combine their own media, make
-  Shorts, change what's there. Anything new (a title, a lower third, a
-  thumbnail, a design, generated pictures or sound) comes from asking
-  jove design, in the chat or by pointing at the spot.
+- **The creator directs; jove makes every change.** It's like code, where
+  the artifact is a video or a picture: nothing in the window edits by hand.
+  The creator asks (in the chat, or by pointing at the spot), watches,
+  approves, undoes and exports; jove cuts, arranges, combines, makes Shorts
+  and makes anything new (a title, a thumbnail, a design, generated
+  pictures or sound).
 - **It does the work; the creator steers.** No blank canvas, no tool hunt.
 - **Context first.** the notes and the creator's files outrank generic taste.
 - **Everything visible, everything reversible.** The plan and every action
@@ -81,9 +82,8 @@ The creator stays the author.
 
 Built: the project folder, the agent (plan, search, check its work, ask,
 remember, checkpoints, chats kept), recipes, options, components, several
-takes in one cut, the timeline, the library (looks, effects and
-transitions added like skills), and the four things a creator does with
-videos, by hand or by asking: edit (clips, and any stretch of the cut),
+takes in one cut, the library (looks, effects and transitions added like
+skills), and the four things done to videos, by asking jove: edit (clips, and any stretch of the cut),
 transform (a Short or another shape from a stretch or the whole, beside
 it), combine (clips, pictures and other videos in sequence; B-roll,
 pictures in picture and split screens on top; voiceovers and sound
