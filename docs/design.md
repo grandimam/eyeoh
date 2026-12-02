@@ -62,6 +62,14 @@ covers. Every component uses the brand: EYEOH.md's Brand section (heading
 and body fonts, background, text and accent colours, a logo file), set by
 hand or by the AI's `set_brand`.
 
+## The AI's key
+
+The AI runs on the creator's OpenRouter key. Without one, the ask box asks
+for it (with a link to get one); it's checked with OpenRouter, then kept
+encrypted by the system (the Keychain on a Mac, via Electron's safeStorage)
+in eyeoh's own folder, and used from then on. A key in the environment
+(.env while developing) comes first.
+
 ## The agent
 
 Built (`src/main/ai.ts`, a tool loop of up to 50 model calls per task,

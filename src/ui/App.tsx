@@ -1043,6 +1043,20 @@ export function App() {
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             files={files.map((f) => f.path)}
             recipes={recipes}
+            needsKey={!!ai && !ai.ready}
+            onSetKey={
+              bridge
+                ? async (key) => {
+                    try {
+                      setAi(await bridge.setApiKey(key))
+                      note({ who: "eyeoh", text: "The AI is ready.", detail: "your OpenRouter key is kept, encrypted, on this Mac" })
+                      return null
+                    } catch (e) {
+                      return cleanError(e)
+                    }
+                  }
+                : undefined
+            }
             canAsk={!!ai?.ready && !working}
             placeholder={placeholderFor(selectionKind)}
             status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}

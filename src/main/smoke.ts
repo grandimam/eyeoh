@@ -425,6 +425,15 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       else done.push("inserted a thumbnail component, changed its headline in the inspector, saw it named in the layers")
     }
 
+    // The key: without one, the ask box asks for it, and refuses nonsense.
+    if (problems.length === 0) {
+      const kc = await page<{ ready: boolean; form: boolean; problem: string }>(KEY_CHECK)
+      if (kc.ready && kc.form) problems.push("the key form shows though the AI is set up")
+      else if (!kc.ready && !kc.form) problems.push("without a key, the ask box doesn't ask for one")
+      else if (!kc.ready && !/look like an OpenRouter key/.test(kc.problem)) problems.push(`a nonsense key got "${kc.problem}"`)
+      else done.push(kc.ready ? "the AI is set up, so no key form" : "without a key, the ask box asked for one and refused nonsense")
+    }
+
     // Sound: music from the folder and a fade, from the Sound panel, saved
     // (and undone, so what follows is as it was).
     if (problems.length === 0) {
@@ -1257,6 +1266,19 @@ const AI_CHIP_CHECK = `
   await until(() => !document.querySelector("[data-working]"), 120000, "the AI didn't answer");
   await sleep(500);
   return { before, after: size() };
+`
+
+const KEY_CHECK = `
+  const ready = !!(await window.eyeoh.aiStatus()).ready;
+  const form = document.querySelector("[data-key-form]");
+  if (ready || !form) return { ready, form: !!form, problem: "" };
+  const input = form.querySelector("input[aria-label='OpenRouter key']");
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  set.call(input, "nonsense"); input.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(50);
+  form.querySelector("button[type=submit]").click();
+  const problem = (await until(() => form.querySelector(".text-lava"), 3000, "no problem shown").catch(() => null))?.textContent ?? "";
+  return { ready, form: true, problem };
 `
 
 const SOUND_CHECK = `

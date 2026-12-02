@@ -80,6 +80,7 @@ export const IPC = {
   forgetChat: "eyeoh:ai:forget",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
+  setApiKey: "eyeoh:ai:set-key",
   // The project's notes (EYEOH.md) and assets folder.
   projectNotes: "eyeoh:project:notes",
   openNotes: "eyeoh:project:open-notes",
@@ -337,6 +338,8 @@ export interface EyeohBridge {
   stopAsking(boardId: string): Promise<void>
   forgetChat(chat: string): Promise<void>
   answerAgent(id: string, answer: string): Promise<void>
+  // setApiKey checks an OpenRouter key and keeps it, encrypted.
+  setApiKey(key: string): Promise<AiStatus>
   // projectNotes says whether EYEOH.md says anything yet.
   projectNotes(): Promise<{ project: boolean; empty: boolean }>
   openNotes(): Promise<void>

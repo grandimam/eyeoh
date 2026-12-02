@@ -31,6 +31,8 @@ interface Props {
   run: { plan: PlanItem[]; steps: string[]; question: AgentQuestion | null } | null // the agent's task, as it goes
   onAsk: (request: string) => void
   onAnswer: (id: string, answer: string) => void // to a question the agent asked
+  needsKey?: boolean // no OpenRouter key yet: the box asks for one
+  onSetKey?: (key: string) => Promise<string | null> // a problem, or null when it's kept
   onStop: () => void
 }
 
@@ -41,7 +43,10 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+  const [key, setKey] = useState("")
+  const [keyProblem, setKeyProblem] = useState<string | null>(null)
+  const [savingKey, setSavingKey] = useState(false)
   const [draft, setDraft] = useState("")
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -314,6 +319,31 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             </button>
           ))}
         </div>
+      )}
+      {needsKey && onSetKey && (
+        <form
+          data-key-form
+          className={`mb-2 flex flex-col gap-2 p-3 ${card}`}
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!key.trim() || savingKey) return
+            setSavingKey(true)
+            void onSetKey(key.trim()).then((problem) => {
+              setSavingKey(false)
+              setKeyProblem(problem)
+              if (!problem) setKey("")
+            })
+          }}
+        >
+          <p className="text-[12px] text-fg">eyeoh's AI runs on your OpenRouter key: paste it once and it's kept, encrypted, on this Mac.</p>
+          <div className="flex gap-1.5">
+            <input aria-label="OpenRouter key" type="password" autoComplete="off" spellCheck={false} placeholder="sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} className="h-8 min-w-0 flex-1 rounded-md bg-raised px-2.5 text-[12px] text-fg outline-none" />
+            <button type="submit" disabled={!key.trim() || savingKey} className="h-8 rounded-md bg-primary px-3 text-[12px] font-medium text-on-primary hover:brightness-110 disabled:opacity-50">
+              {savingKey ? "Checking…" : "Save"}
+            </button>
+          </div>
+          {keyProblem ? <p className="text-[11.5px] text-lava">{keyProblem}</p> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="w-fit text-[11.5px] text-fg3 underline decoration-fg3/40 hover:text-fg2">Get a key at openrouter.ai/keys</a>}
+        </form>
       )}
       <div className={card}>
         <div className="flex items-end gap-1.5 p-1.5">

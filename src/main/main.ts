@@ -1,7 +1,7 @@
 // eyeoh's main process: the window, the eyeoh: and eyeoh-media: protocols,
 // file dialogs, and the worker that does heavy work. The UI reaches all of it
 // only through window.eyeoh (preload.ts), and every call is checked here.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
 import Anthropic from "@anthropic-ai/sdk"
 import fs from "node:fs"
 import os from "node:os"
@@ -84,8 +84,34 @@ let questionCount = 0
 const model = () => process.env.EYEOH_MODEL || DEFAULT_MODEL
 
 function aiStatus(): AiStatus {
-  if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), why: "set OPENROUTER_API_KEY (in .env while developing)" }
+  if (!process.env.OPENROUTER_API_KEY) loadSavedKey()
+  if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), why: "add your OpenRouter key to use the AI" }
   return { ready: true, model: model() }
+}
+
+// The OpenRouter key the person entered in eyeoh, kept encrypted by the
+// system (the Keychain on a Mac) in eyeoh's own folder. A key in the
+// environment (.env while developing) comes first.
+function keyFile(): string {
+  return path.join(app.getPath("userData"), "openrouter.key")
+}
+
+function loadSavedKey() {
+  try {
+    if (!safeStorage.isEncryptionAvailable() || !fs.existsSync(keyFile())) return
+    const key = safeStorage.decryptString(fs.readFileSync(keyFile()))
+    if (key.trim()) process.env.OPENROUTER_API_KEY = key.trim()
+  } catch {
+    // unreadable: as if there were none
+  }
+}
+
+function saveKey(key: string) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("this system can't keep the key safely")
+  fs.mkdirSync(path.dirname(keyFile()), { recursive: true })
+  fs.writeFileSync(keyFile(), safeStorage.encryptString(key))
+  process.env.OPENROUTER_API_KEY = key
+  assistant = undefined // the next request uses the new key
 }
 
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"]
@@ -915,6 +941,17 @@ function start() {
     if (typeof boardId === "string") asking.get(boardId)?.abort()
   })
 
+  // The OpenRouter key, entered in eyeoh: checked with OpenRouter, then kept.
+  ipcMain.handle(IPC.setApiKey, async (e, key: unknown): Promise<AiStatus> => {
+    checkSender(e)
+    if (typeof key !== "string" || !/^sk-or-[A-Za-z0-9_-]{20,}$/.test(key.trim())) throw new Error("that doesn't look like an OpenRouter key (sk-or-…)")
+    const res = await net.fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key.trim()}` } })
+    if (res.status === 401 || res.status === 403) throw new Error("OpenRouter didn't accept that key")
+    if (!res.ok) throw new Error(`OpenRouter couldn't check the key (${res.status})`)
+    saveKey(key.trim())
+    return aiStatus()
+  })
+
   ipcMain.handle(IPC.answerAgent, (e, id: unknown, answer: unknown) => {
     checkSender(e)
     if (typeof id === "string" && typeof answer === "string") questions.get(id)?.(answer.slice(0, 2000))
@@ -1040,7 +1077,7 @@ app.on("will-quit", () => worker?.stop())
 // aiError says what went wrong with a request in words a person can act on.
 function aiError(err: unknown, stopped: boolean): string {
   if (stopped || err instanceof Anthropic.APIUserAbortError) return "stopped"
-  if (err instanceof Anthropic.AuthenticationError) return "OpenRouter didn't accept the key in OPENROUTER_API_KEY"
+  if (err instanceof Anthropic.AuthenticationError) return "OpenRouter didn't accept the key; add it again"
   if (err instanceof Anthropic.RateLimitError) return "OpenRouter is limiting requests; try again in a moment"
   if (err instanceof Anthropic.APIConnectionError) return "couldn't reach OpenRouter; check the connection"
   if (err instanceof Anthropic.APIError) return err.status === 402 ? "the OpenRouter account is out of credits" : `OpenRouter said ${err.status ?? "no"}: ${err.message}`
