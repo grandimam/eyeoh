@@ -1,6 +1,6 @@
 // Builds jove design's native helpers, on macOS, into resources/bin/<arch>/,
-// where the bundled tools live (resources/bin/README.md): jove-faces, from
-// native/faces (Apple's Vision framework; docs/media-index.md, "Faces").
+// where the bundled tools live (resources/bin/README.md): jove-faces and
+// jove-text, from native/ (Apple's Vision framework; docs/media-index.md).
 //
 //   node scripts/native.mjs          this Mac's architecture, if it changed
 //   node scripts/native.mjs --all    arm64 and x64, for a release
@@ -14,7 +14,10 @@ import { fileURLToPath } from "node:url"
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 if (process.platform !== "darwin") process.exit(0)
 
-const helpers = [{ name: "jove-faces", sources: ["native/faces/main.swift"] }]
+const helpers = [
+  { name: "jove-faces", sources: ["native/faces/main.swift"] },
+  { name: "jove-text", sources: ["native/text/main.swift"] },
+]
 const targets = { arm64: "arm64-apple-macos13", x64: "x86_64-apple-macos13" }
 const arches = process.argv.includes("--all") ? Object.keys(targets) : [process.arch]
 

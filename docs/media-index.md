@@ -83,15 +83,16 @@ it, the quick ones first, and Media shows how far each recording has got.
 | Silences | fact | Quieter than −35 dB for half a second or more | ffmpeg `silencedetect` | built |
 | Loudness | fact | Integrated loudness, as YouTube measures it | ffmpeg `ebur128` | built (one number) |
 | Waveform | fact | A peak every 20 ms | ffmpeg | built (nothing reads it now) |
-| Loudness over time, clipping | fact | Short-term loudness; samples at full scale | ffmpeg `ebur128`, `astats` | planned |
-| Black, frozen, dark frames; shake | fact | Filters over the working copy | ffmpeg `blackdetect`, `freezedetect`, `signalstats`, `vidstabdetect` | planned |
-| Faces | fact | A few frames a second; faces found in each; joined into stretches ("centre, 0:00–0:28"), each face followed across them | Apple Vision | planned, first |
-| Text on screen | fact | The same sampling, reading text | Apple Vision | planned |
+| Loudness (a second each) | fact | Momentary loudness through each second, averaged; silence left out | ffmpeg `ebur128` (`loudness/ffmpeg`) | built |
+| Picture: black, frozen | fact | Stretches that are black, or don't change for a second or more | ffmpeg `blackdetect`, `freezedetect` (`picture/ffmpeg`) | built |
+| Clipping, dark frames, shake | fact | Samples at full scale; low brightness; motion | ffmpeg `astats`, `signalstats`, `vidstabdetect` | planned |
+| Faces | fact | A few frames a second; faces found in each; joined into stretches ("centre, 0:00–0:28"), each face followed across them | Apple Vision (`faces/vision`) | built |
+| Text on screen | fact | A frame a second, its text read; the same words in the same place joined into one stretch | Apple Vision (`text/vision`, `jove-text`) | built |
 | Speakers | fact | Speech turns found; each turn a voice fingerprint; alike ones grouped as one person | candidate: sherpa-onnx | planned |
 | Sounds | fact | Each second labelled: speech, laughter, applause, music, noise | candidate: YAMNet | planned |
-| Retakes, false starts | judgement | Sentences said again nearly word for word, found by comparing text; the model settles close calls | text, then the model | planned |
-| Sections | judgement | The model reads the words lane and marks where topics change, with a title each | the model | planned |
-| Highlights | judgement | The model scores moments: a hook, a punchline, a strong claim | the model | planned |
+| Retakes, false starts | judgement | Sentences said again nearly word for word; the model marks the better take | jove, saved with `save_lane` | built (as jove's judgement) |
+| Sections | judgement | jove reads the words and marks where topics change, with a title each | jove, saved with `save_lane` | built (as jove's judgement) |
+| Highlights | judgement | jove scores moments: a hook, a punchline, a strong claim | jove, saved with `save_lane` | built (as jove's judgement) |
 | Shot descriptions | judgement | The model looks at each shot's frame and writes a line | the model | planned |
 
 Notes on the planned ones:
@@ -180,7 +181,10 @@ run here (its tool missing) leaves the lane as it was.
 
 | Adapter | Lane | What |
 |---|---|---|
+| `picture/ffmpeg` | picture | ffmpeg's `blackdetect` and `freezedetect` (`src/worker/analyzers/ffmpeg-lanes.ts`) |
+| `loudness/ffmpeg` | loudness | ffmpeg's `ebur128`, a second each |
 | `faces/vision` | faces | `jove-faces` (`native/faces/main.swift`, Apple's Vision), joined by `joinFaces` (`src/worker/faces.ts`). Built into `resources/bin/<arch>/` by `scripts/native.mjs`, macOS only |
+| `text/vision` | text | `jove-text` (`native/text/main.swift`, Vision's text recognition, a frame a second), joined by `joinText` (`src/worker/text.ts`); macOS only |
 
 Another face detector (MediaPipe, an ONNX model) is one more adapter for
 the same lane: it gives `joinFaces` the faces it saw in each frame, and
@@ -241,8 +245,11 @@ Now:
 
 Next:
 
-- **`search_index(query, lanes?)`**: across words, text on screen, shot
-  descriptions and section titles.
+- **`search_index(query, lanes?)`** ✓: across what's said, what's on
+  screen, and the lanes jove saved (section titles, highlights).
+- **`save_lane(recording, lane, items)`** ✓: jove keeps what it worked out
+  (sections, highlights, retakes) as a judgement lane, read back by later
+  tasks and chats; the measured lanes can't be written.
 - **A summary, not everything**, the first time a chat touches a
   recording: its length, its lanes (how many speakers, faces, sections),
   and the words; the rest on request, to keep requests small.
@@ -272,12 +279,13 @@ use, and nothing leaves the machine.
 2. ✓ Faces, through the Vision adapter; a version in another shape keeps
    the main face in frame (`make_version` with no focus given). Caption
    placement next.
-3. The quality lanes (ffmpeg): loudness over time, clipping, black and
-   frozen frames.
+3. ✓ The quality lanes (ffmpeg): loudness a second each, black and frozen
+   stretches (clipping next).
 4. Speakers, and retakes.
-5. Text on screen.
+5. ✓ Text on screen.
 6. Sounds.
-7. The judgement lanes: sections, highlights, shot descriptions.
+7. ✓ The judgement lanes, as jove's own (`save_lane`): sections,
+   highlights, retakes; shot descriptions next.
 8. ✓ Analyzers from your own programs (the lane protocol); plugins next.
 
 ## Open questions

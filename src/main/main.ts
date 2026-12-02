@@ -1743,6 +1743,14 @@ function start() {
           lookAt: (atMs, sid) => worker!.call("frame", { file: projects!.proxyPath(sid ?? recording!.source.id), atMs, width: 768 }),
           moment: (b, atMs) => renderMoment(b, atMs),
           check: (b) => checkBoard(b, checkEnv()),
+          saveLane: (sid, lane) => {
+            // A judgement lane, beside the measured ones; the next import gives it back.
+            const file = path.join(projects!.indexDir(sid), `${lane.lane}.json`)
+            fs.mkdirSync(path.dirname(file), { recursive: true })
+            fs.writeFileSync(file, JSON.stringify(lane))
+            const idx = indexes.get(sid)
+            if (idx) idx.lanes = [...(idx.lanes ?? []).filter((l) => l.lane !== lane.lane), lane]
+          },
           render: async (d) => {
             const png = await renderHtml(layerDocument(d.html, d.css, d.width, d.height, false, inlineFonts(d.html, d.css)), d.width, d.height)
             return smallJpeg(nativeImage.createFromBuffer(png))

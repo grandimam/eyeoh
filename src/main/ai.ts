@@ -19,7 +19,7 @@ import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/l
 import { BOARD_TOOLS, boardTool, RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, type ToolEnv } from "../shared/tools"
 import { shortOf } from "../shared/timeline"
 import { ASPECTS, boardDurationMs, captionsClear, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
-import { describeLanes, faceFocus, facesSummary, lanesOf, type Lane } from "../shared/lanes"
+import { describeLanes, faceFocus, facesSummary, itemText, lanesOf, type Lane } from "../shared/lanes"
 import { describeTarget, TARGET_IDS, targetFor, type TargetId } from "../shared/targets"
 import { describeFindings, type Finding } from "../shared/checks"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
@@ -94,6 +94,7 @@ export interface AskHooks {
   render?: (board: DesignBoard) => Promise<string> // a design as export draws it: a JPEG, base64
   moment?: (board: VideoBoard, boardMs: number) => Promise<string> // a video board's moment as export draws it (captions, layers, looks): a JPEG, base64
   check?: (board: Board) => Promise<Finding[]> // the checks' findings on a board (docs/checks.md)
+  saveLane?: (sourceId: string, lane: Lane) => void // a judgement lane jove made, kept in the recording's index
   lookAtAsset?: (file: string) => Promise<{ data?: string; text?: string; about: string }> // a picture (JPEG, base64), or text
   assetUrl?: (file: string) => string // an asset's URL, for a design
   remember?: (note: string) => void // a line added to the notes
@@ -484,7 +485,8 @@ const SYSTEM = `You are jove, an agent that makes YouTube videos and everything 
 How to work:
 - Change only what the task asks for. Never edit a board, the notes or the brand on your own initiative; suggest it instead, and let the creator ask.
 - The notes say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. Change them only when the creator asks you to ("remember…", /init, "my brand is…"); never on your own.
-- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, read_index for what's in a stretch lane by lane (who's on screen and where, the shots, the pauses), look_at for a moment, look_at_asset for the other files in the folder.
+- Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, search_index to find anything in any lane (what's said, what's on screen, sections saved before), read_index for what's in a stretch lane by lane (who's on screen and where, the shots, the pauses, what's on screen), look_at for a moment, look_at_asset for the other files in the folder.
+- When you work out something lasting about a recording (its sections, its best moments for Shorts, its retakes), save it with save_lane, so you and later chats read it instead of working it out again.
 - For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
 - Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board. Recordings are assets: to cut one that has no board yet, make one with new_video_board.
 - Check your work: after making or changing a design, look at it with look_at_board, and fix what doesn't read well (text too small, crowded, off-brand) before you finish.
@@ -580,6 +582,12 @@ const inputs = {
   read_recording: z.object({ recording: recordingArg }),
   search_footage: z.object({ query: z.string().min(1).max(200) }),
   run_checks: z.object({ board: boardArg }),
+  search_index: z.object({ query: z.string().min(1).max(200), lanes: z.array(z.string().max(40)).max(20).optional() }),
+  save_lane: z.object({
+    recording: recordingArg,
+    lane: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/),
+    items: z.array(z.object({ start_ms: z.number().int().min(0), end_ms: z.number().int().min(0), label: z.string().max(300).optional(), value: z.number().optional() })).max(500),
+  }),
   read_index: z.object({ recording: recordingArg, from_ms: z.number().int().min(0), to_ms: z.number().int().min(0), lanes: z.array(z.string().max(40)).max(20).optional() }),
   look_at_board: z.object({ board: boardArg, at_ms: z.number().int().nonnegative().optional() }),
   look_at_asset: z.object({ file: z.string().min(1).max(500) }),
@@ -644,6 +652,8 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
   read_index: { name: "read_index", description: "Read what jove knows about a stretch of a recording, lane by lane, in ms of the recording: the words, the shots, the pauses, and the lanes analyzers made, such as faces (who's on screen and where, as boxes in fractions of the frame from its top left). Everything between from_ms and to_ms, or only the lanes named. Use it to know what's on screen at a moment without looking at frames.", input_schema: obj({ recording: recordingProp, from_ms: { type: "integer" }, to_ms: { type: "integer" }, lanes: { type: "array", items: { type: "string" } } }, ["from_ms", "to_ms"]) },
   look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms), as export draws it, with its captions, layers and looks.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
+  search_index: { name: "search_index", description: "Find something in every recording's lanes: what's said (the words), what's on screen (the text lane), and the lanes saved before (sections, highlights, …). Returns each place with its recording, lane and times (ms of the recording).", input_schema: obj({ query: { type: "string" }, lanes: { type: "array", items: { type: "string" } } }, ["query"]) },
+  save_lane: { name: "save_lane", description: "Save what you worked out about a recording as a lane of its index, so you, and later chats, read it instead of working it out again: its sections (a title each), its best moments for Shorts (a label and a score as value), its retakes (the better take labelled). Items are stretches in ms of the recording. It replaces a lane of that name you saved before; the measured lanes (words, shots, pauses, faces, text, picture, loudness) can't be written.", input_schema: obj({ recording: recordingProp, lane: { type: "string" }, items: { type: "array", items: obj({ start_ms: { type: "integer" }, end_ms: { type: "integer" }, label: { type: "string" }, value: { type: "number" } }, ["start_ms", "end_ms"]) } }, ["lane", "items"]) },
   run_checks: { name: "run_checks", description: "Check a board against its target's rules and the recording (docs/checks.md): its shape and length for the platform, loudness, cuts inside words, captions or text in the part of the frame the platform covers, text over faces, a thumbnail's type too small to read. Each finding says what's wrong, where, and how to fix it. They run on their own when you finish; run them as you go when it helps.", input_schema: obj({ board: boardProp }) },
   look_at_asset: { name: "look_at_asset", description: "Look at a file in the project folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the project folder, as listed" } }, ["file"]) },
   use_asset: { name: "use_asset", description: "Get the URL of an image in the project folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string", description: "its path in the project folder" } }, ["file"]) },
@@ -1079,6 +1089,34 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       st.hooks.step(`reading ${recordingName(r.source)}`)
       return { content: describeRecording(r) }
     }
+    case "search_index": {
+      const a = parse(inputs.search_index, raw)
+      const q = a.query.toLowerCase().trim()
+      const hits: string[] = []
+      for (const r of st.recordings) {
+        for (const lane of lanesOf(r.index)) {
+          if (a.lanes && a.lanes.length > 0 && !a.lanes.includes(lane.lane)) continue
+          if (lane.lane === "words") continue
+          for (const it of lane.items) if (it.label && it.label.toLowerCase().includes(q)) hits.push(`"${recordingName(r.source)}" ${lane.lane}: ${itemText(it)}`)
+        }
+      }
+      const said = !a.lanes || a.lanes.length === 0 || a.lanes.includes("words") ? searchFootage(st.recordings, a.query) : []
+      st.hooks.step(`searched every lane for “${a.query}”`)
+      const all = [...said.map((h) => `words: ${h}`), ...hits]
+      return { content: all.length === 0 ? `Nothing in the lanes matches "${a.query}".` : all.slice(0, 200).join("\n") }
+    }
+    case "save_lane": {
+      const a = parse(inputs.save_lane, raw)
+      const r = recNamed(a.recording)
+      if (MEASURED_LANES.includes(a.lane)) throw new Error(`"${a.lane}" is a measured lane; save yours under another name (sections, highlights, retakes, …)`)
+      if (!st.hooks.saveLane) throw new Error("lanes can't be saved here")
+      const items = a.items.filter((it) => it.end_ms > it.start_ms && it.start_ms < r.source.durationMs).map((it) => ({ startMs: it.start_ms, endMs: Math.min(it.end_ms, r.source.durationMs), ...(it.label ? { label: it.label } : {}), ...(it.value !== undefined ? { value: it.value } : {}) }))
+      const lane: Lane = { format: 1, lane: a.lane, version: 1, kind: "judgement", made: { by: "jove", at: new Date().toISOString() }, items }
+      st.hooks.saveLane(r.source.id, lane)
+      // This task reads it at once, as later ones will.
+      r.index.lanes = [...(r.index.lanes ?? []).filter((l) => l.lane !== a.lane), lane]
+      return { content: `Saved ${items.length} ${items.length === 1 ? "item" : "items"} as the "${a.lane}" lane of "${recordingName(r.source)}".`, action: `saved the ${a.lane} of ${recordingName(r.source)}` }
+    }
     case "run_checks": {
       const a = parse(inputs.run_checks, raw)
       const b = pick(a.board)
@@ -1252,6 +1290,9 @@ export function searchFootage(recordings: Recording[], query: string): string[] 
 
 // describeRecording is what the AI knows about a recording: the selected
 // board's sent once per conversation, and cached; others read when needed.
+// The lanes tools measure, which jove's own judgements can't overwrite.
+const MEASURED_LANES = ["words", "shots", "pauses", "faces", "text", "picture", "loudness"]
+
 // CHECK_ROUNDS is how many times the checks' errors go back to jove before
 // it's left to the creator.
 const CHECK_ROUNDS = 2

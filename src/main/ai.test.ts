@@ -281,6 +281,29 @@ describe("targets", () => {
   })
 })
 
+describe("searching and saving lanes", () => {
+  it("finds a phrase in what's said and what's on screen, and saves its own sections", async () => {
+    const text = { format: 1 as const, lane: "text", version: 1, kind: "fact" as const, items: [{ startMs: 2000, endMs: 5000, label: "jovio pricing", box: { x: 0.1, y: 0.1, w: 0.5, h: 0.1 } }] }
+    const saved: Array<[string, unknown]> = []
+    const { call, requests } = scripted([
+      { content: [tool("t1", "search_index", { query: "jovio" }), tool("t2", "save_lane", { lane: "sections", items: [{ start_ms: 0, end_ms: 1600, label: "Hello" }, { start_ms: 1600, end_ms: 6000, label: "Pricing" }] }), tool("t3", "save_lane", { lane: "faces", items: [] })], stop: "tool_use" },
+      { content: [tool("t4", "read_index", { from_ms: 0, to_ms: 6000, lanes: ["sections"] })], stop: "tool_use" },
+      { content: [{ type: "text", text: "Saved its sections." }], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("find jovio, and mark the sections", ctx({ recording: { source, index: { ...index, lanes: [text] } } }), hooks({ saveLane: (sid, lane) => saved.push([sid, lane]) }).h)
+    const results = requests[1]!.messages[2]!.content as Anthropic.ToolResultBlockParam[]
+    const found = String(results[0]!.content)
+    expect(found).toContain("words: ") // what's said: "jovio."
+    expect(found).toContain('"demo" text: 2000–5000 jovio pricing')
+    expect(String(results[1]!.content)).toContain('Saved 2 items as the "sections" lane')
+    expect(String(results[2]!.content)).toMatch(/"faces" is a measured lane/)
+    expect(saved).toEqual([["s", expect.objectContaining({ lane: "sections", kind: "judgement", made: expect.objectContaining({ by: "jove" }), items: [{ startMs: 0, endMs: 1600, label: "Hello" }, { startMs: 1600, endMs: 6000, label: "Pricing" }] })]])
+    // Read back in the same task.
+    expect(String((requests[2]!.messages[4]!.content as Anthropic.ToolResultBlockParam[])[0]!.content)).toContain("sections (judgement): 2 items")
+    expect(r.actions).toEqual(["saved the sections of demo"])
+  })
+})
+
 describe("checks", () => {
   it("sends what the checks find back to jove when it's done, until there are no errors", async () => {
     const { call, requests } = scripted([

@@ -12,6 +12,8 @@ import path from "node:path"
 import type { AnalyzerChoices, Lane, LaneItem } from "../../shared/lanes"
 import { commandAnalyzer } from "./command"
 import { visionFaces } from "./faces-vision"
+import { loudnessFfmpeg, pictureFfmpeg } from "./ffmpeg-lanes"
+import { visionText } from "./text-vision"
 import { checkItems } from "./items"
 
 export { checkItems }
@@ -35,7 +37,7 @@ export interface Analyzer {
 }
 
 // BUILT_IN is jove design's own analyzers, in the order a lane prefers them.
-export const BUILT_IN: Analyzer[] = [visionFaces]
+export const BUILT_IN: Analyzer[] = [pictureFfmpeg, loudnessFfmpeg, visionFaces, visionText]
 
 // chosen is the analyzers to run: for each lane, the one the choices name,
 // or the first built-in one that can run here. A lane set to false has
@@ -107,5 +109,14 @@ export async function runAnalyzers(analyzers: Analyzer[], input: Omit<AnalyzerIn
     step(1)
   }
   progress(1)
-  return analyzers.flatMap((a) => (lanes[a.lane] ? [lanes[a.lane]!] : []))
+  // And the judgement lanes jove saved (sections, highlights, …): kept until
+  // it saves them again.
+  const judged = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .flatMap((f) => {
+      const l = readLane(path.join(dir, f))
+      return l && l.kind === "judgement" && !analyzers.some((a) => a.lane === l.lane) ? [l] : []
+    })
+  return [...analyzers.flatMap((a) => (lanes[a.lane] ? [lanes[a.lane]!] : [])), ...judged]
 }

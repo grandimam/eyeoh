@@ -83,6 +83,12 @@ require("fs").writeFileSync(v("--out"), JSON.stringify({ items: [{ startMs: 0, e
     expect(steps).toContain(0.5)
   })
 
+  it("gives back the judgement lanes jove saved, with the analyzers' lanes", async () => {
+    fs.writeFileSync(path.join(dir, "sections.json"), JSON.stringify({ format: 1, lane: "sections", version: 1, kind: "judgement", made: { by: "jove", at: "x" }, items: [{ startMs: 0, endMs: 900, label: "Intro" }] }))
+    const lanes = await runAnalyzers([fake("faces/vision").a], input, dir)
+    expect(lanes.map((l) => l.lane)).toEqual(["faces", "sections"])
+  })
+
   it("keeps only items with a start and an end", () => {
     expect(checkItems([{ startMs: 0, endMs: 10 }, { startMs: 5, endMs: 2 }, { endMs: 3 }, { startMs: 1, endMs: 2, box: { x: 1 } }])).toEqual([
       { startMs: 0, endMs: 10 },
