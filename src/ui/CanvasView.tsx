@@ -48,6 +48,7 @@ interface CanvasProps {
   onKeep: (id: string) => void
   onPlayer: (id: string, player: CutPlayer | null) => void
   onPoint?: (boardId: string, p: StagePoint) => void // Point and ask, on a video
+  onPointDesign?: (designId: string, p: DesignPoint) => void // Point and ask, on a design: what's under the pointer
   onPlaybackError: (id: string) => void
   pieces?: CanvasPieces
 }
@@ -77,6 +78,32 @@ const PLANNED_SIZE: Record<PieceKind, { width: number; height: number }> = {
 // and zooms, as in Figma. A click selects a whole board (drag it to move
 // it).
 export type Tool = "select" | "hand" | "point"
+
+// DesignPoint: what was pointed at in a design (Point and ask): an element,
+// by its path (child indexes from <body>) and its HTML, and what to call it;
+// or the design as a whole.
+export interface DesignPoint {
+  element: { path: string; html: string } | null
+  label: string
+  client: { x: number; y: number }
+}
+
+// designPoint finds what's at a spot of a design's document (in its own
+// pixels): the element there, how to reach it, and its words.
+export function designPoint(doc: Document | null, x: number, y: number, client: { x: number; y: number }): DesignPoint {
+  const hit = doc?.elementFromPoint(x, y) ?? null
+  if (!doc || !hit || hit === doc.body || hit === doc.documentElement) return { element: null, label: "the design", client }
+  const path: number[] = []
+  for (let el: Element | null = hit; el && el !== doc.body; el = el.parentElement) {
+    const parent: Element | null = el.parentElement
+    if (!parent) break
+    path.unshift([...parent.children].indexOf(el))
+  }
+  const words = (hit.textContent ?? "").trim().replace(/\s+/g, " ")
+  const tag = hit.tagName.toLowerCase()
+  const label = words ? `“${words.slice(0, 40)}${words.length > 40 ? "…" : ""}”` : tag === "img" ? "the picture" : "this shape"
+  return { element: { path: path.join("."), html: hit.outerHTML.slice(0, 4000) }, label, client }
+}
 
 // A spot pointed at on a video's stage (Point and ask): on the output frame
 // (a box, if dragged), the same spot on the recording when it's on the
@@ -114,7 +141,7 @@ const zoomIn = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k))
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, exportButton, onHome, theme, onTheme, playback, boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onMoveBoard, tool, onTool, onDropFiles, onDropAsset, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
+export function CanvasView({ chromeInset, exportButton, onHome, onPointDesign, theme, onTheme, playback, boards, designs, pages, page, onPage, onPageAction, designExport, selected, onSelect, onDeselect, onMoveBoard, tool, onTool, onDropFiles, onDropAsset, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError, onPoint, toolbarSlot, pieces }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -444,6 +471,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, theme, onTheme, 
                     selected={d.id === selected}
                     exporting={designExport?.id === d.id ? designExport.at : undefined}
                     onSelect={() => onSelect(d.id)}
+                    onPoint={tool === "point" && onPointDesign ? (p) => onPointDesign(d.id, p) : undefined}
                     option={options[d.id]}
                     onKeep={() => onKeep(d.id)}
                     piece={pieces?.byBoard[d.id] ? <PieceTag piece={pieces.byBoard[d.id]!} pieces={pieces} /> : null}
@@ -474,7 +502,7 @@ export function CanvasView({ chromeInset, exportButton, onHome, theme, onTheme, 
 const TOOLS: Array<[string, LucideIcon, Tool, string]> = [
   ["Select", MousePointer, "select", "Select (V): click a board, drag it to move it"],
   ["Hand", Hand, "hand", "Hand (H): drag to move around the canvas"],
-  ["Point and ask", MessageCircle, "point", "Point and ask (C): click something in a video, or drag a box, and say what should change there"],
+  ["Point and ask", MessageCircle, "point", "Point and ask (C): click something in a video or a design (or drag a box on a video) and say what should change there"],
 ]
 
 interface ToolRailProps {
@@ -1151,6 +1179,7 @@ interface DesignBoardProps {
   selected: boolean
   exporting: number | undefined
   onSelect: () => void
+  onPoint?: (p: DesignPoint) => void // Point and ask: on, a click names what's under it
   option?: { index: number; total: number } // one of a task's options
   onKeep: () => void
   piece?: ReactNode // its piece's state, at the label's end
@@ -1158,8 +1187,9 @@ interface DesignBoardProps {
 
 // DesignBoardView is a design board on the canvas, drawn as export draws it,
 // to look at: a press selects it and a drag moves it; jove makes every
-// change to what's on it.
-function DesignBoardView({ design, box, selected, exporting, onSelect, option, onKeep, piece }: DesignBoardProps) {
+// change to what's on it. With Point and ask, a click finds what's under
+// the pointer in the design and says what it is.
+function DesignBoardView({ design, box, selected, exporting, onSelect, onPoint, option, onKeep, piece }: DesignBoardProps) {
   return (
     <div data-item={design.id} data-design={design.id} data-export={exporting !== undefined ? "running" : undefined} className="absolute" style={box}>
       <div data-label className="@container absolute bottom-[calc(100%+6px)] left-0 flex w-full min-w-[120px] items-baseline gap-2 text-[11px] whitespace-nowrap">
@@ -1191,6 +1221,20 @@ function DesignBoardView({ design, box, selected, exporting, onSelect, option, o
         className={`relative cursor-default overflow-hidden rounded-[2px] elev-board ${selected ? "outline-2 outline-offset-2 outline-sulfur outline-solid" : ""}`}
       >
         <DesignView design={design} scale={box.width / design.width} />
+        {onPoint && (
+          <div
+            data-point-design
+            className="absolute inset-0 cursor-crosshair"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              const r = e.currentTarget.getBoundingClientRect()
+              const doc = e.currentTarget.parentElement?.querySelector("iframe")?.contentDocument
+              const scale = box.width / design.width
+              onPoint(designPoint(doc ?? null, (e.clientX - r.left) / scale, (e.clientY - r.top) / scale, { x: e.clientX, y: e.clientY }))
+            }}
+          />
+        )}
       </div>
     </div>
   )

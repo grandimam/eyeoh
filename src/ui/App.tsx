@@ -62,7 +62,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null)
   // Point and ask: what the creator pointed at, where on screen, and
   // whether jove is working on it.
-  const [pointing, setPointing] = useState<{ boardId: string; point: PointedAt; at: { x: number; y: number }; busy: boolean } | null>(null)
+  const [pointing, setPointing] = useState<{ boardId: string; point?: PointedAt; element?: { path: string; html: string } | null; label: string; at: { x: number; y: number }; busy: boolean } | null>(null)
   // Chats, as in Claude: each its own conversation with the AI and its own
   // log of what happened while it was open.
   const [chats, setChats] = useState<ChatSession[]>(() => [freshChat()])
@@ -551,7 +551,7 @@ export function App() {
   // selected words and the playhead. The board changes as the AI works; if
   // it fails or is stopped, the board goes back to how it was.
   const ask = useCallback(
-    async (request: string, about?: ProjectBoard, point?: PointedAt) => {
+    async (request: string, about?: ProjectBoard, point?: PointedAt, element: { path: string; html: string } | null = null) => {
       // About a board named, or what's selected; with nothing selected, the
       // AI makes new boards.
       const target: ProjectBoard | null = about ?? sel?.cut ?? selDesign ?? null
@@ -572,7 +572,7 @@ export function App() {
       setRun({ plan: [], steps: [], question: null })
       setWorking({ boardId: target?.id ?? "", step: target ? "reading the board" : "thinking" })
       try {
-        const r = await bridge.ask(target?.id ?? "", task, { selection: null, playheadMs: sel && !about ? clock.sourceMs : null, element: null, chat, page: currentPage, ...(point ? { point } : {}) })
+        const r = await bridge.ask(target?.id ?? "", task, { selection: null, playheadMs: sel && !about ? clock.sourceMs : null, element, chat, page: currentPage, ...(point ? { point } : {}) })
         applied(r.result)
         // Boards it made on another page: go there to see them.
         const made = r.result.boards.find((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id))
@@ -801,7 +801,7 @@ export function App() {
         const clip = playing ? b.cut.clips[playing.clip] : undefined
         point = { kind: "picture", atMs, frame: sp.frame, ...(clip && playing && sp.recording ? { recording: { sourceId: clip.source, ms: Math.round(playing.sourceMs), x: sp.recording.x, y: sp.recording.y } } : {}), label: `${sp.frame.w ? "this part of the picture" : "here in the picture"} at ${formatTimecode(atMs)[0]}` }
       }
-      setPointing({ boardId, point, at: sp.client, busy: false })
+      setPointing({ boardId, point, label: point.label, at: sp.client, busy: false })
     },
     [boards, working, recordings],
   )
@@ -810,16 +810,16 @@ export function App() {
   const askPointed = useCallback(
     async (text: string) => {
       const p = pointing
-      const board = p ? boards.find((x) => x.cut?.id === p.boardId)?.cut : undefined
+      const board = p ? (boards.find((x) => x.cut?.id === p.boardId)?.cut ?? designs.find((d) => d.id === p.boardId)) : undefined
       if (!p || !board) return
       setPointing({ ...p, busy: true })
       try {
-        await ask(text, board, p.point)
+        await ask(text, board, p.point, p.element ?? null)
       } finally {
         setPointing(null)
       }
     },
-    [pointing, boards, ask],
+    [pointing, boards, designs, ask],
   )
 
   // rewind goes back to a step of a task the agent did (-1: before it).
@@ -1285,6 +1285,12 @@ export function App() {
             onPlayer={registerPlayer}
             onPlaybackError={playbackError}
             onPoint={pointAt}
+            onPointDesign={(id, p) => {
+              if (working) return
+              setSelected(id)
+              const name = designs.find((d) => d.id === id)?.name ?? "the design"
+              setPointing({ boardId: id, element: p.element, label: p.element ? `${p.label} in ${name}` : name, at: p.client, busy: false })
+            }}
           />
                 </div>
               </main>
@@ -1390,7 +1396,7 @@ export function App() {
         }}
       />
       {pointing && (
-        <PointAsk key={`${pointing.at.x},${pointing.at.y}`} at={pointing.at} label={pointing.point.label} busy={pointing.busy} onSend={(text) => void askPointed(text)} onClose={() => setPointing((p) => (p?.busy ? p : null))} />
+        <PointAsk key={`${pointing.at.x},${pointing.at.y}`} at={pointing.at} label={pointing.label} busy={pointing.busy} onSend={(text) => void askPointed(text)} onClose={() => setPointing((p) => (p?.busy ? p : null))} />
       )}
       {deleting && bridge && (
         <DeleteProject

@@ -614,6 +614,14 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
       else done.push("opened an image as a 200×100 design board")
     }
 
+    // Point and ask on a design: with the tool (C), a click on the
+    // thumbnail's title names it, and the box opens about it.
+    if (problems.length === 0) {
+      const pointed = await page<string>(DESIGN_POINT_CHECK)
+      if (pointed.startsWith("ok:")) done.push(`pointed at a design: the box was about ${pointed.slice(3)}`)
+      else problems.push(pointed)
+    }
+
     // All projects: the projects page (this one a card on it, with no
     // toolbar or ask bar), then back into the project from its card.
     if (problems.length === 0) {
@@ -898,6 +906,39 @@ const REWIND_CHECK = (which: "before" | "captions") => `
 // jove's pieces, on the canvas: each board's state on its label, a piece's
 // sheet, and New piece (N) as a planned frame where it'll be made, to Make.
 // There's no Board or List.
+// Point and ask on a design: C, a click on the opened picture's board, the
+// box about what's there.
+const DESIGN_POINT_CHECK = `
+  key("Escape"); await sleep(80);
+  const pill = () => document.querySelector("button[aria-label=Pages]");
+  const open = async () => { if (!document.querySelector("[role=menu][aria-label=Pages]")) pill().click(); return await until(() => document.querySelector("[role=menu][aria-label=Pages]"), 2000, "the pages menu didn't open"); };
+  const covers = [...(await open()).querySelectorAll("[data-page]")].find((p) => /Covers/.test(p.textContent));
+  if (!covers) return "there's no Covers page with the thumbnail";
+  covers.click();
+  const card = await until(() => [...document.querySelectorAll("[data-design]")].find((d) => d.querySelector("[data-board-name]")?.textContent === "thumbnail"), 3000, "").catch(() => null);
+  if (!card) return "the thumbnail isn't on the Covers page (designs: " + [...document.querySelectorAll("[data-design] [data-board-name]")].map((n) => n.textContent).join(", ") + ")";
+  await sleep(300);
+  key("c"); await sleep(150);
+  const over = await until(() => card.querySelector("[data-point-design]"), 2000, "").catch(() => null);
+  if (!over) return "with Point and ask, the design has nothing to click";
+  // Its starting title, at the left, low down.
+  const frame = card.querySelector("iframe");
+  const title = [...frame.contentDocument.body.querySelectorAll("*")].find((el) => el.children.length === 0 && /Your title/.test(el.textContent));
+  if (!title) return "the thumbnail has no title to point at";
+  const tb = title.getBoundingClientRect(), r = over.getBoundingClientRect(), k = r.width / frame.contentDocument.documentElement.clientWidth;
+  over.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + (tb.left + tb.width / 2) * k, clientY: r.top + (tb.top + tb.height / 2) * k }));
+  const box = await until(() => document.querySelector("[data-point-ask]"), 2000, "").catch(() => null);
+  if (!box) return "pointing at the design didn't open a box";
+  const label = box.querySelector("[data-point-label]").textContent;
+  box.querySelector("[data-point-input]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(100);
+  key("v");
+  (await open()).querySelector("[data-page=p1]").click();
+  await until(() => document.querySelector("[data-board]"), 3000, "couldn't go back to the first page");
+  await sleep(200);
+  return /Your title/.test(label) && /thumbnail/.test(label) ? "ok:" + label : "the box didn't say what was pointed at: " + label;
+`
+
 const PIECES_CHECK = `
   key("Escape"); await sleep(80);
   if (document.querySelector("[data-tabs] [data-view=board], [data-tabs] [data-view=list]")) return "the project still has a Board or List tab";

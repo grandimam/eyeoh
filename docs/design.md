@@ -220,7 +220,10 @@ at the right of the tab strip), click something in a video, or drag a box, and a
 opens right there to say what should change. The board pauses at that
 moment. What's under the pointer is found on the stage, topmost first:
 what's on top, a layer's element (found inside its frame, not just its
-empty full-frame box), the captions, or the picture. The request goes to the agent with what was pointed at (`point`: its kind,
+empty full-frame box), the captions, or the picture. On a design, a click
+finds the element under the pointer (its words, a picture, a shape), and
+the request carries it (its path from `<body>` and its HTML), so "make
+this bigger" means that title. The request goes to the agent with what was pointed at (`point`: its kind,
 moment, spot on the frame and on the recording, id, the layer element's
 HTML) and, for the picture, that moment of the recording with the spot
 ringed, so "make this bigger", "blur this" or "zoom in here" mean exactly
