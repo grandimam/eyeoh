@@ -46,6 +46,8 @@ interface SmokeOptions {
     tool: (board: string, name: string, args: Record<string, unknown>) => Promise<string> // a registry tool
     design: (size: DesignSize) => string // a design board, as jove starts one: its id
     short: (board: string, aspect: Aspect, range?: { fromMs: number; toMs: number }) => string // a video in another shape, with captions: its id
+    check: (board: string) => Promise<Array<{ check: string; severity: string; message: string }>> // what the checks find
+    moment: (board: string, atMs: number) => Promise<string> // a moment as export draws it: a JPEG, base64
   }
 }
 
@@ -381,6 +383,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
 
     // 8. A zoom and a 9:16 version, as jove makes them: both show in their
     // exports.
+    let verticalId: string | null = null
     if (problems.length === 0) {
       const selectVideo = `key("Escape"); await sleep(80); document.querySelector("[data-board] [aria-label='Select smoke test.mp4']").click(); await sleep(200);`
       const before = await page<string>(`${selectVideo} return await exportSelected("full");`)
@@ -389,6 +392,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
       await page<boolean>(`await sleep(600); return true;`)
       const after = await page<string>(`${selectVideo} return await exportSelected("full");`)
       const id = hooks.short("smoke test", "9:16")
+      verticalId = id
       const m = await page<{ tall: boolean | string; version: string }>(VERSION_CHECK(id))
       saved = savedProject(dir)
       const videos = saved?.project.boards.filter((b): b is VideoBoard => b.kind === "video") ?? []
@@ -415,6 +419,36 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         if (size !== "720,1280") problems.push(`the 9:16 version exported at 720p is ${size}`)
         if (problems.length === 0) done.push(`jove's zoom (${zoom.scale}× at ${zoom.atMs} ms) shows in the export; its 9:16 version is drawn tall and exported at 720p (720×1280)`)
       }
+    }
+
+    // Checks: a lower third jove places on the 9:16 version reaches into the
+    // bottom Shorts covers, which its captions were lifted clear of; a moment
+    // of it, rendered as export draws it, shows the layer where it's drawn
+    // and nothing else changed. Undone after.
+    if (problems.length === 0 && verticalId) {
+      const ffmpeg = binPath("ffmpeg", binDir)
+      const shot = async (name: string) => {
+        const f = path.join(dir, `${name}.jpg`)
+        fs.writeFileSync(f, Buffer.from(await hooks.moment(verticalId!, 1000), "base64"))
+        return f
+      }
+      const before = await shot("moment-before")
+      const tallBoard = savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.id === verticalId)
+      hooks.place(verticalId, "lower-third", 0)
+      await new Promise((r) => setTimeout(r, 600))
+      const found = await hooks.check(verticalId)
+      const after = await shot("moment-after")
+      const size = pngSizeOf(after)
+      const strip = (fromTop: number, fraction: number) => `${size.width}:${Math.round(size.height * fraction)}:0:${Math.round(size.height * fromTop)}`
+      if (process.env.EYEOH_SCREENSHOT) for (const f of [before, after]) fs.copyFileSync(f, process.env.EYEOH_SCREENSHOT.replace(/\.png$/, `-${path.basename(f)}`))
+      const layerDiff = await frameDiff(ffmpeg, before, after, 0, strip(0.78, 0.12))
+      const topDiff = await frameDiff(ffmpeg, before, after, 0, strip(0, 0.4))
+      await page<boolean>(`key("z", { metaKey: true }); await sleep(400); return true;`)
+      const kinds = found.map((f) => f.check)
+      if (!kinds.includes("safe-area")) problems.push(`the checks didn't find the lower third in the bottom Shorts covers: ${JSON.stringify(found)}`)
+      else if (kinds.includes("captions-covered")) problems.push(`the 9:16 version's captions weren't lifted clear (lift ${tallBoard?.captions.lift}): ${JSON.stringify(found)}`)
+      else if (!(layerDiff > 8 && topDiff < 3)) problems.push(`the moment rendered as export draws it doesn't show the layer where it's drawn (differs by ${layerDiff.toFixed(1)} there, ${topDiff.toFixed(1)} above)`)
+      else done.push(`checks: a lower third on the 9:16 version was found reaching into the bottom 22% Shorts covers (${found.length} finding${found.length === 1 ? "" : "s"}: ${kinds.join(", ")}); its captions sit lifted at ${tallBoard?.captions.lift}; a moment rendered as export draws it (${size.width}×${size.height}) shows the layer, nothing else changed`)
     }
 
     // The canvas: a board moves where it's dragged, as one step to undo; two
@@ -711,18 +745,35 @@ async function makeVideo(ffmpeg: string, dir: string, out: string, speaks: boole
 async function frameDiff(ffmpeg: string, a: string, b: string, seconds: number, crop: string): Promise<number> {
   const grab = async (file: string) => {
     const { stdout } = await new Promise<{ stdout: Buffer }>((resolve, reject) =>
-      execFile(ffmpeg, ["-v", "error", "-ss", String(seconds), "-i", file, "-frames:v", "1", "-vf", `crop=${crop}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 24 }, (err, out) => (err ? reject(err) : resolve({ stdout: out }))),
+      // (No -ss for the start: before a still picture it skips its only frame.)
+      execFile(ffmpeg, ["-v", "error", ...(seconds > 0 ? ["-ss", String(seconds)] : []), "-i", file, "-frames:v", "1", "-vf", `crop=${crop}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 24 }, (err, out) => (err ? reject(err) : resolve({ stdout: out }))),
     )
     return stdout
   }
   const [x, y] = await Promise.all([grab(a), grab(b)])
   let sum = 0
   const n = Math.min(x.length, y.length)
+  if (n === 0) throw new Error(`comparing ${path.basename(a)} with ${path.basename(b)}: no pixels at ${seconds} s in ${crop}`)
   for (let i = 0; i < n; i++) sum += Math.abs(x[i]! - y[i]!)
-  return n ? sum / n : 0
+  return sum / n
 }
 
 // pngSize reads a PNG's size from its header.
+// pngSizeOf: a JPEG's or a PNG's size, read by ffprobe's way of reading it: its header.
+function pngSizeOf(file: string): { width: number; height: number } {
+  const b = fs.readFileSync(file)
+  if (b[0] === 0x89) return pngSize(file)
+  // JPEG: the first start-of-frame marker holds the size.
+  for (let i = 2; i < b.length - 9; ) {
+    if (b[i] !== 0xff) break
+    const marker = b[i + 1]!
+    const len = b.readUInt16BE(i + 2)
+    if (marker >= 0xc0 && marker <= 0xc3) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) }
+    i += 2 + len
+  }
+  return { width: 0, height: 0 }
+}
+
 function pngSize(file: string): { width: number; height: number } {
   const b = fs.readFileSync(file)
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) }

@@ -9,8 +9,8 @@ runs the tests.
 |---|---|---|
 | Types, compiler errors | Every tool's settings are checked, and `project.json` against its schema: a clip past its recording's end, two layers with one id, can't be written | ✓ |
 | It builds | It renders: export finishes, the preview plays, every file and font it uses is there | partly: failures show at export |
-| Linters | Rules on the recipe and the index, without rendering: a cut inside a word, a title over a face, text outside the target's safe area, a Short too long for its target, captions under a lower third | to build |
-| Tests | Render, then measure: loudness against the target, black or frozen frames, silence at the start, the thumbnail shrunk to the size YouTube shows it and its title read back, faces found on rendered frames against where text is | to build |
+| Linters | Rules on the recipe and the index, without rendering: a cut inside a word, a board in the wrong shape or too long for its target, captions or text in what the platform covers, text over faces, a thumbnail's type too small to read, loudness against the target | ✓ (`src/shared/checks.ts`; text measured where it's drawn, `src/main/checks.ts`) |
+| Tests | Render, then measure: a moment rendered through export's own pipeline (✓, what jove looks at); next, black or frozen frames and the export's own loudness, the thumbnail's title read back small | partly |
 | Snapshots | The same frame from the preview and from export, compared; reference renders of each built-in look and graphic (runtime.md) | to build (the self-check does some) |
 | Review | jove looks at its render ("does the thumbnail read at a glance? is there a hook in the first 3 seconds?"), then the creator: In review, Approve | partly: jove looks at designs; pieces have review |
 | Monitoring | After publishing: where viewers drop off, the thumbnail's click-through, fed back into the next video | later (architecture.md, layer 9) |
@@ -68,18 +68,28 @@ A finding says where, so jove can act on it, and the review can show it.
 4. Errors block "done"; warnings go to the review, beside Approve.
 5. What measuring can't decide, jove's look and the creator's review do.
 
-jove also has `run_checks(board, target)`, to check as it goes.
+jove also has `run_checks(board)`, to check as it goes. Built: findings go
+back to jove when it finishes, in the same task (and with Claude Code, the
+same session), up to two rounds; what's left shows under its reply.
 
-## The first checks
+## The checks
 
-1. Export loudness against the target (ebur128 on the render).
-2. Text inside the target's safe area (layer geometry against the target).
-3. Cuts inside a word (clip edges against the words lane).
-4. The thumbnail legible small: drawn at the size YouTube shows it, its text
-   read back, its contrast measured.
-5. Black or frozen frames (blackdetect, freezedetect on the render), and
-   length against the target.
-6. Text over faces, once the faces lane exists (media-index.md).
+Built (`src/shared/checks.ts`, run by `src/main/checks.ts`):
+
+| Check | Severity | What |
+|---|---|---|
+| `shape` | error | a board set for a target it isn't the shape of |
+| `length` | error (hard rule) or warning (soft) | longer than its target takes |
+| `loudness` | warning | more than 2 LU from what its platform evens to (the board's setting, or as recorded) |
+| `cut-in-word` | warning | a clip's edge inside a word (the words lane) |
+| `captions-covered` | warning | captions in the bottom the platform covers |
+| `safe-area` | warning | a layer's or a design's text reaching into what the platform covers (text measured where it's drawn, `measureHtml`) |
+| `text-over-face` | warning | a layer's text over a face while it shows (the faces lane, seen through the board's camera) |
+| `thumbnail-legible`, `thumbnail-words` | warning | type smaller than 9 px where YouTube shows a thumbnail 168 px wide; more than eight words |
+
+Next: black or frozen frames and the export's own loudness, measured on
+the render; the thumbnail's title read back small (text recognition, the
+Vision helper); the creator's own rules, from the notes and brand.
 
 They need the faces lane, a moment rendered through export
 ([runtime.md](runtime.md)), and targets (architecture.md, layer 7).

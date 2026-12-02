@@ -18,7 +18,7 @@ import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
 import { cleanHtml } from "../shared/layer-doc"
-import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
+import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Encode, type ExportPreset } from "../shared/presets"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, PIECE_KINDS, PIECE_STATUSES, type Aspect, type Board, type DesignSize, type Page, type Piece, type PieceKind, type PieceStatus, type Source, type VideoBoard } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { checkpointsOf, rewind, type TaskCheckpoints } from "./checkpoints"
@@ -30,7 +30,11 @@ import { findClaude } from "./claude-code"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { EYEOH_DIR, folderName, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
-import { renderCaptionTrack, renderHtml } from "./render"
+import { checkBoard, type CheckEnv } from "./checks"
+import type { Finding } from "../shared/checks"
+import { keepSpan } from "../shared/timeline"
+import { measureHtml, renderCaptionTrack, renderHtml } from "./render"
+import type { ExportResult } from "../worker/exporter"
 import { runSmoke } from "./smoke"
 import { APP_ORIGIN, APP_SCHEME, CSP, originOf, uiFile } from "./ui-files"
 import { WorkerClient } from "./worker-client"
@@ -264,6 +268,110 @@ function placeForSmoke(boardName: string, kind: string, atMs = 0): void {
   toUI(IPC.projectChanged)
 }
 
+// renderVideo renders a video board to dest, as export does: the clips
+// from the original recordings, the camera, what's on top, the looks, the
+// layers and captions drawn by jove's own Chromium, and the sound.
+async function renderVideo(board: VideoBoard, dest: string, encode: Encode, progress: (overall: number) => void, quiet = false): Promise<ExportResult> {
+  if (!projects?.project) throw new Error("no project is open")
+  const sources = Object.fromEntries(projects.project.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio, width: s.width, height: s.height }]))
+  const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
+  if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-export-"))
+  const { width, height } = board.output
+  const total = boardDurationMs(board)
+  try {
+    // Layers and captions are drawn by jove, the way the stage draws them.
+    const stills = []
+    for (const l of board.layers) {
+      if (l.atMs >= total) continue
+      const file = path.join(scratch, `layer-${stills.length}.png`)
+      fs.writeFileSync(file, await renderHtml(layerDocument(l.html, l.css, width, height, true, inlineFonts(l.html, l.css)), width, height))
+      stills.push({ file, atMs: l.atMs, durationMs: Math.min(l.durationMs, total - l.atMs) })
+    }
+    let overlay
+    if (board.captions.enabled) {
+      const lines = [...new Set(board.clips.map((c) => c.source))]
+        .flatMap((id) => captionLines(indexes.get(id)?.words ?? [], board.clips, id))
+        .sort((a, b) => a.startMs - b.startMs)
+      if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch, board.captions.lift)
+    }
+    // The music and the sounds: files in the folder (gone, and export says so).
+    const musicFile = !quiet && board.audio.music ? projects.filePath(board.audio.music.file) : undefined
+    const sounds = quiet ? [] : board.sounds.filter((x) => x.atMs < total).map((x) => ({ file: projects!.filePath(x.file), inMs: x.inMs, atMs: x.atMs, durationMs: Math.min(x.durationMs, total - x.atMs), volume: x.volume }))
+    // What's on top: recordings in the project.
+    const onTop = board.overlays
+      .filter((o) => o.atMs < total && sources[o.source])
+      .map((o) => ({ file: sources[o.source]!.file, hasAudio: sources[o.source]!.hasAudio, inMs: o.inMs, atMs: o.atMs, durationMs: Math.min(o.durationMs, total - o.atMs), box: o.box, volume: o.volume }))
+    const gone = onTop.find((o) => !fs.existsSync(o.file))
+    if (gone) throw new Error(`what's on top isn't there any more: ${tildify(gone.file)}`)
+    progress(0.02)
+    return await worker!.call(
+      "export",
+      {
+        sources,
+        clips: board.clips,
+        output: board.output,
+        audio: quiet ? { ...board.audio, denoise: false, loudnessLufs: null, music: null } : board.audio,
+        dest,
+        stills,
+        camera: { framing: board.framing, zooms: board.zooms },
+        fade: board.fade,
+        effects: board.effects.map((fx) => exportChain(fx, total)),
+        ...(musicFile ? { musicFile } : {}),
+        encode,
+        ...(overlay ? { overlay } : {}),
+        overlays: onTop,
+        sounds,
+      },
+      ({ overall }) => progress(0.02 + overall * 0.98),
+    )
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+// renderMoment is a moment of a video board as export draws it (its
+// captions, layers, looks and what's on top), width pixels wide, as a JPEG
+// (base64): the board cut down to that moment and rendered by export's own
+// pipeline, then that frame taken. What jove looks at and checks measure.
+async function renderMoment(board: VideoBoard, atMs: number, width = 768): Promise<string> {
+  const total = boardDurationMs(board)
+  if (total <= 0) throw new Error(`"${board.name}" has nothing left in it`)
+  const span = Math.min(total, 400)
+  const from = Math.max(0, Math.min(Math.round(atMs), total - span))
+  const to = Math.min(total, from + span)
+  let piece = from <= 0 && to >= total ? board : keepSpan(board, from, to)
+  // A fade belongs to the whole video's start and end, not the moment's.
+  piece = { ...piece, fade: { inMs: from === 0 ? board.fade.inMs : 0, outMs: to >= total ? board.fade.outMs : 0 } }
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
+  const w = Math.min(width, board.output.width)
+  const encode: Encode = { width: even(w), height: even((w * board.output.height) / board.output.width), crf: 26, audioKbps: 64 }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-moment-"))
+  try {
+    const dest = path.join(dir, "moment.mp4")
+    await renderVideo(piece, dest, encode, () => {}, true)
+    return await worker!.call("frame", { file: dest, atMs: Math.max(0, Math.min(Math.round(atMs) - from, to - from - 34)), width: encode.width })
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// checkEnv is what checks read: the index, and text measured where it's drawn.
+function checkEnv(): CheckEnv {
+  const lanesOf = (id: string) => indexes.get(id)?.lanes ?? []
+  return {
+    words: (id) => indexes.get(id)?.words ?? [],
+    faces: (id) => lanesOf(id).find((l) => l.lane === "faces"),
+    recordedLufs: (id) => indexes.get(id)?.loudnessLufs ?? null,
+    size: (id) => {
+      const s = projects?.project?.sources.find((x) => x.id === id)
+      return s ? { width: s.width, height: s.height } : undefined
+    },
+    measure: (doc, w, h) => measureHtml(doc, w, h),
+    fonts: (html, css) => inlineFonts(html, css),
+  }
+}
+
 // smokeHooks change the project as jove would when asked (nothing in the
 // window edits by hand: jove makes every change), each as one step to undo,
 // and tell the window. Only the self-check uses them, standing in for the
@@ -304,6 +412,20 @@ const smokeHooks = {
     s.apply([{ id: b.id, after: out.board }], out.action)
     toUI(IPC.projectChanged)
     return out.action
+  },
+  // check: what the checks find on a board, as jove is told when it's done.
+  async check(boardName: string): Promise<Finding[]> {
+    const s = store()
+    const b = s.project!.boards.find((x) => x.name === boardName || x.id === boardName)
+    if (!b) throw new Error(`there's no board ${boardName}`)
+    return checkBoard(b, checkEnv())
+  },
+  // moment: a moment of a video board as export draws it, as jove sees it.
+  async moment(boardName: string, atMs: number): Promise<string> {
+    const s = store()
+    const b = s.project!.boards.find((x) => x.kind === "video" && (x.name === boardName || x.id === boardName))
+    if (b?.kind !== "video") throw new Error(`there's no video ${boardName}`)
+    return renderMoment(b, atMs)
   },
   // design: a design board of a standard size, as jove starts one.
   design(size: DesignSize): string {
@@ -1399,64 +1521,9 @@ function start() {
     }
 
     const board = any
-    const sources = Object.fromEntries(projects.project!.sources.map((s) => [s.id, { file: s.file, hasAudio: s.hasAudio, width: s.width, height: s.height }]))
-    const missing = board.clips.map((c) => sources[c.source]!.file).find((f) => !fs.existsSync(f))
-    if (missing) throw new Error(`the recording isn't there any more: ${tildify(missing)}`)
     const dest = projects.exportPath(preset === "full" ? board.name : `${board.name} ${preset}`)
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-export-"))
-    const { width, height } = board.output
     const encode = encodeFor(board.output, preset)
-    const total = boardDurationMs(board)
-    let r
-    try {
-      // Layers and captions are drawn by jove, the way the stage draws them.
-      const stills = []
-      for (const l of board.layers) {
-        if (l.atMs >= total) continue
-        const file = path.join(scratch, `layer-${stills.length}.png`)
-        fs.writeFileSync(file, await renderHtml(layerDocument(l.html, l.css, width, height, true, inlineFonts(l.html, l.css)), width, height))
-        stills.push({ file, atMs: l.atMs, durationMs: Math.min(l.durationMs, total - l.atMs) })
-      }
-      let overlay
-      if (board.captions.enabled) {
-        const lines = [...new Set(board.clips.map((c) => c.source))]
-          .flatMap((id) => captionLines(indexes.get(id)?.words ?? [], board.clips, id))
-          .sort((a, b) => a.startMs - b.startMs)
-        if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch, board.captions.lift)
-      }
-      // The music and the sounds: files in the folder (gone, and export says so).
-      const musicFile = board.audio.music ? projects!.filePath(board.audio.music.file) : undefined
-      const sounds = board.sounds.filter((x) => x.atMs < total).map((x) => ({ file: projects!.filePath(x.file), inMs: x.inMs, atMs: x.atMs, durationMs: Math.min(x.durationMs, total - x.atMs), volume: x.volume }))
-      // What's on top: recordings in the project.
-      const onTop = board.overlays
-        .filter((o) => o.atMs < total && sources[o.source])
-        .map((o) => ({ file: sources[o.source]!.file, hasAudio: sources[o.source]!.hasAudio, inMs: o.inMs, atMs: o.atMs, durationMs: Math.min(o.durationMs, total - o.atMs), box: o.box, volume: o.volume }))
-      const gone = onTop.find((o) => !fs.existsSync(o.file))
-      if (gone) throw new Error(`what's on top isn't there any more: ${tildify(gone.file)}`)
-      progress(0.02)
-      r = await worker!.call(
-        "export",
-        {
-          sources,
-          clips: board.clips,
-          output: board.output,
-          audio: board.audio,
-          dest,
-          stills,
-          camera: { framing: board.framing, zooms: board.zooms },
-          fade: board.fade,
-          effects: board.effects.map((fx) => exportChain(fx, total)),
-          ...(musicFile ? { musicFile } : {}),
-          encode,
-          ...(overlay ? { overlay } : {}),
-          overlays: onTop,
-          sounds,
-        },
-        ({ overall }) => progress(0.02 + overall * 0.98),
-      )
-    } finally {
-      fs.rmSync(scratch, { recursive: true, force: true })
-    }
+    const r = await renderVideo(board, dest, encode, progress)
     exported.add(r.file)
     return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width: encode.width, height: encode.height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
   })
@@ -1674,6 +1741,8 @@ function start() {
           draft: (boards) => send({ boards }),
           plan: (plan) => send({ plan }),
           lookAt: (atMs, sid) => worker!.call("frame", { file: projects!.proxyPath(sid ?? recording!.source.id), atMs, width: 768 }),
+          moment: (b, atMs) => renderMoment(b, atMs),
+          check: (b) => checkBoard(b, checkEnv()),
           render: async (d) => {
             const png = await renderHtml(layerDocument(d.html, d.css, d.width, d.height, false, inlineFonts(d.html, d.css)), d.width, d.height)
             return smallJpeg(nativeImage.createFromBuffer(png))
@@ -1763,7 +1832,7 @@ function start() {
       }
       // What it made or changed is in review.
       projects.endRun(result.boards.map((b) => b.id))
-      return { result: { ...result, pieces: projects.pieces }, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan, task }
+      return { result: { ...result, pieces: projects.pieces }, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan, task, checks: r.checks }
     } catch (err) {
       throw new Error(aiError(err, controller.signal.aborted))
     } finally {

@@ -1,3 +1,4 @@
+import type { Finding } from "./checks"
 import type { EffectDef } from "./library"
 import type { Recipe } from "./recipes"
 import type { Brand, CustomComponent } from "./components"
@@ -319,6 +320,7 @@ export interface AskResult {
   costUsd: number | null
   plan: PlanItem[] // the agent's plan, as it left it
   task: string | null // its checkpoints, to go back to a step (null: it changed nothing)
+  checks: Finding[] // what the checks still find on what it changed (docs/checks.md)
 }
 
 export type LayerOp =

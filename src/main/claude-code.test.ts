@@ -98,6 +98,18 @@ describe("Claude Code as jove's engine", () => {
     expect(second.message.content.some((b) => b.text?.includes("1 400–600 um"))).toBe(false) // already told
   })
 
+  it("sends what the checks find back into its session when it's done", async () => {
+    let n = 0
+    const check = async () => (n++ === 0 ? [{ check: "loudness", severity: "error" as const, board: "demo", message: "too quiet", fix: "set its loudness to -14 (set_audio)" }] : [])
+    const a = new Assistant(null, "", engine({ calls: [{ name: "set_captions", input: { on: true } }], reply: "Done." }))
+    const r = await a.ask("captions", ctx(), hooks({ check }).h, "c3")
+    const first = after(args(), "--resume")
+    expect(first).toBeTruthy() // the second run carried on the first's session
+    const task = JSON.parse(fs.readFileSync(taskFile, "utf8")) as { message: { content: Array<{ text?: string }> } }
+    expect(task.message.content[0]!.text).toContain('error (loudness) "demo": too quiet → set its loudness to -14 (set_audio)')
+    expect(r.checks).toEqual([])
+  })
+
   it("starts the chat afresh when Claude Code has lost its session", async () => {
     const a = new Assistant(null, "", engine({ gone: true, calls: [], reply: "Fresh." }))
     const r = await a.ask("hi", ctx(), hooks({ loadChat: () => ({ messages: [], told: [], claude: "old-session" }) }).h, "c2")

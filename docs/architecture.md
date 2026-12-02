@@ -58,9 +58,9 @@ declarative: CSS, HTML without scripts, ffmpeg filters from an allowed set.
 
 ## Order
 
-1. The index as lanes, with faces and `read_index`.
-2. Targets as data.
-3. Rendering a moment, checks, and Make as a loop (make, check, fix).
+1. ✓ The index as lanes, with faces and `read_index`.
+2. ✓ Targets as data.
+3. ✓ Rendering a moment, checks, and Make as a loop (make, check, fix).
 4. One render plan for the preview and export, and a check that they match.
 5. The plugin package.
 6. Publish and learn.

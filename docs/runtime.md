@@ -73,8 +73,9 @@ hidden windows by the code the preview uses.
 
 ## Order
 
-1. Rendering a moment through the export path, with captions and graphics;
-   `look_at_board` and checks use it.
+1. ✓ Rendering a moment through the export path, with captions and
+   graphics (`renderMoment`: the board cut down to the moment, rendered by
+   `renderVideo`, export's own pipeline); `look_at_board` uses it.
 2. The comparison, for what exists today.
 3. The render plan, taking over from the hand-kept pairs: effects first.
 4. Effects as data.

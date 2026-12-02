@@ -281,6 +281,49 @@ describe("targets", () => {
   })
 })
 
+describe("checks", () => {
+  it("sends what the checks find back to jove when it's done, until there are no errors", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "set_captions", { on: true })], stop: "tool_use" },
+      { content: [text("Captions are on.")], stop: "end_turn" },
+      { content: [tool("t2", "set_audio", { loudness_lufs: -14 })], stop: "tool_use" },
+      { content: [text("Captions on, and as loud as YouTube plays.")], stop: "end_turn" },
+    ])
+    let checked = 0
+    const check = async (b: Board) => {
+      checked++
+      if (b.kind !== "video") return []
+      return b.audio.loudnessLufs === -14
+        ? [{ check: "captions-covered", severity: "warning" as const, board: b.name, message: "a small thing" }]
+        : [{ check: "loudness", severity: "error" as const, board: b.name, message: "it plays at -19.2 LUFS", fix: "set its loudness to -14 (set_audio)" }]
+    }
+    const r = await new Assistant(call, "m").ask("captions", ctx(), hooks({ check }).h)
+    // The error went back to it, in the conversation; then it fixed it.
+    const fed = requests[2]!.messages.at(-1)!.content as Anthropic.TextBlockParam[]
+    expect(fed[0]!.text).toContain('error (loudness) "demo": it plays at -19.2 LUFS → set its loudness to -14 (set_audio)')
+    expect(video(r).audio.loudnessLufs).toBe(-14)
+    expect(r.reply).toBe("Captions on, and as loud as YouTube plays.")
+    // A warning is left for the creator, not sent back.
+    expect(r.checks).toEqual([expect.objectContaining({ severity: "warning", message: "a small thing" })])
+    expect(checked).toBe(2)
+  })
+
+  it("stops sending them back after its rounds, and checks a board when asked", async () => {
+    const { call } = scripted([
+      { content: [tool("t1", "run_checks", {}), tool("t2", "set_captions", { on: true })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+      { content: [text("Still done.")], stop: "end_turn" },
+      { content: [text("I can't fix that.")], stop: "end_turn" },
+    ])
+    const always = async (b: Board) => [{ check: "length", severity: "error" as const, board: b.name, message: "too long" }]
+    const { h, steps } = hooks({ check: always })
+    const r = await new Assistant(call, "m").ask("check it", ctx(), h)
+    expect(steps).toContain("checking demo")
+    expect(r.reply).toBe("I can't fix that.")
+    expect(r.checks).toEqual([expect.objectContaining({ severity: "error", message: "too long" })])
+  })
+})
+
 describe("chats and pages", () => {
   it("puts a picture from the folder on top, a sound at a moment, and makes a Short of a stretch", async () => {
     const pic: Source = { id: "p", file: "/tmp/.jovio/media/stills/abc.mp4", durationMs: 30_000, width: 640, height: 360, fps: 10, hasAudio: false, still: "/tmp/sunrise.png" }

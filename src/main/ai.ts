@@ -21,6 +21,7 @@ import { shortOf } from "../shared/timeline"
 import { ASPECTS, boardDurationMs, captionsClear, DESIGN_SIZES, pageOf, versionOf, videoBoardFor, type Board, type DesignBoard, type Layer, type Page, type Source, type VideoBoard } from "../shared/project"
 import { describeLanes, faceFocus, facesSummary, lanesOf, type Lane } from "../shared/lanes"
 import { describeTarget, TARGET_IDS, targetFor, type TargetId } from "../shared/targets"
+import { describeFindings, type Finding } from "../shared/checks"
 import { allComponents, brandSection, cleanProps, componentKind, componentMarkup, COMPONENTS, customComponentFrom, DEFAULT_BRAND, findComponents, newComponentId, updateComponent, type Brand, type CustomComponent, type Props } from "../shared/components"
 import type { DeliverableKind, PlanItem, PointedAt, ProductionPlan } from "../shared/ipc"
 import type { Asset } from "./projects"
@@ -91,6 +92,8 @@ export interface AskHooks {
   grabFrame: (sourceMs: number, sourceId?: string) => Promise<{ url: string; data: string }> // saved full size: its URL, and a preview, base64
   plan?: (items: PlanItem[]) => void // the plan, as it stands
   render?: (board: DesignBoard) => Promise<string> // a design as export draws it: a JPEG, base64
+  moment?: (board: VideoBoard, boardMs: number) => Promise<string> // a video board's moment as export draws it (captions, layers, looks): a JPEG, base64
+  check?: (board: Board) => Promise<Finding[]> // the checks' findings on a board (docs/checks.md)
   lookAtAsset?: (file: string) => Promise<{ data?: string; text?: string; about: string }> // a picture (JPEG, base64), or text
   assetUrl?: (file: string) => string // an asset's URL, for a design
   remember?: (note: string) => void // a line added to the notes
@@ -146,6 +149,7 @@ export interface AskResult {
   // After each action (one per actions entry): the boards it had changed or
   // made by then, and the pages, so the creator can go back to any step.
   checkpoints: Array<{ boards: Board[]; pages: Page[] }>
+  checks: Finding[] // what the checks still find on what it changed, once it's done
 }
 
 export class Assistant {
@@ -282,6 +286,8 @@ export class Assistant {
     const checkpoints: AskResult["checkpoints"] = []
     let cost: number | null = null
     let reply = ""
+    let findings: Finding[] = []
+    let checkRounds = 0
     if (this.claude) {
       // Claude Code runs the loop; each tool call it makes edits the drafts
       // here, as the API's loop below does.
@@ -304,7 +310,7 @@ export class Assistant {
       }
       hooks.step("reading the project")
       const plain = content.map((b) => ("cache_control" in b ? (({ cache_control: _, ...rest }) => rest)(b as Anthropic.TextBlockParam) : b)) as Anthropic.ContentBlockParam[]
-      const go = (resume?: string) => runClaude({ system: SYSTEM + CLAUDE_NOTE, content: plain, tools, call, cwd: engine.cwd(), signal: hooks.signal, model: engine.model, ...(resume ? { resume } : {}), onStep: (st) => hooks.step(st) }, engine.bin, engine.env)
+      const go = (resume?: string, said: Anthropic.ContentBlockParam[] = plain) => runClaude({ system: SYSTEM + CLAUDE_NOTE, content: said, tools, call, cwd: engine.cwd(), signal: hooks.signal, model: engine.model, ...(resume ? { resume } : {}), onStep: (st) => hooks.step(st) }, engine.bin, engine.env)
       let out
       try {
         out = await go(this.sessions.get(chat))
@@ -313,6 +319,14 @@ export class Assistant {
         if (!this.sessions.has(chat) || !/earlier conversation is gone/.test(String(e))) throw e
         this.sessions.delete(chat)
         out = await go()
+      }
+      // What the checks find goes back to it, in the same session, until
+      // they find no errors or it's had its rounds.
+      for (let round = 0; round < CHECK_ROUNDS && out.session; round++) {
+        findings = await checkChanged(state, originals, hooks)
+        if (!findings.some((f) => f.severity === "error")) break
+        out = await go(out.session, [{ type: "text", text: checkFeedback(findings) }])
+        findings = []
       }
       if (out.session) this.sessions.set(chat, out.session)
       this.told.set(chat, told)
@@ -338,6 +352,15 @@ export class Assistant {
       if (res.stop_reason === "max_tokens" && uses.length > 0) throw new Error("the AI's answer was cut off; try a smaller task")
       if (res.stop_reason !== "tool_use" || uses.length === 0) {
         reply = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim()
+        // What the checks find goes back to it, until they find no errors
+        // or it's had its rounds.
+        findings = await checkChanged(state, originals, hooks)
+        if (findings.some((f) => f.severity === "error") && checkRounds < CHECK_ROUNDS) {
+          checkRounds++
+          messages.push({ role: "user", content: [{ type: "text", text: checkFeedback(findings) }] })
+          findings = []
+          continue
+        }
         break
       }
       const results: Anthropic.ToolResultBlockParam[] = []
@@ -371,7 +394,9 @@ export class Assistant {
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
     const made = Object.fromEntries(changed.filter((b) => !originals.has(b.id) && state.sourceOf[b.id]).map((b) => [b.id, state.sourceOf[b.id]!]))
-    return { boards: changed, pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost, sourceOf: made, plan: state.plan, checkpoints }
+    // The checks, once more, if nothing ran them since the last change.
+    if (findings.length === 0 && changed.length > 0) findings = await checkChanged(state, originals, hooks)
+    return { boards: changed, pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost, sourceOf: made, plan: state.plan, checkpoints, checks: findings }
   }
 }
 
@@ -554,6 +579,7 @@ const inputs = {
   plan: z.object({ items: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "doing", "done"]) })).min(1).max(20) }),
   read_recording: z.object({ recording: recordingArg }),
   search_footage: z.object({ query: z.string().min(1).max(200) }),
+  run_checks: z.object({ board: boardArg }),
   read_index: z.object({ recording: recordingArg, from_ms: z.number().int().min(0), to_ms: z.number().int().min(0), lanes: z.array(z.string().max(40)).max(20).optional() }),
   look_at_board: z.object({ board: boardArg, at_ms: z.number().int().nonnegative().optional() }),
   look_at_asset: z.object({ file: z.string().min(1).max(500) }),
@@ -617,7 +643,8 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   read_recording: { name: "read_recording", description: "Read a recording's details: its length, shots, pauses and transcript, a word per line with indexes and times.", input_schema: obj({ recording: recordingProp }) },
   search_footage: { name: "search_footage", description: "Find where something is said, in every recording's transcript: a phrase, or a few words. Returns each place with its recording, word indexes and times.", input_schema: obj({ query: { type: "string" } }, ["query"]) },
   read_index: { name: "read_index", description: "Read what jove knows about a stretch of a recording, lane by lane, in ms of the recording: the words, the shots, the pauses, and the lanes analyzers made, such as faces (who's on screen and where, as boxes in fractions of the frame from its top left). Everything between from_ms and to_ms, or only the lanes named. Use it to know what's on screen at a moment without looking at frames.", input_schema: obj({ recording: recordingProp, from_ms: { type: "integer" }, to_ms: { type: "integer" }, lanes: { type: "array", items: { type: "string" } } }, ["from_ms", "to_ms"]) },
-  look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms; captions and layers aren't drawn).", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
+  look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms), as export draws it, with its captions, layers and looks.", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
+  run_checks: { name: "run_checks", description: "Check a board against its target's rules and the recording (docs/checks.md): its shape and length for the platform, loudness, cuts inside words, captions or text in the part of the frame the platform covers, text over faces, a thumbnail's type too small to read. Each finding says what's wrong, where, and how to fix it. They run on their own when you finish; run them as you go when it helps.", input_schema: obj({ board: boardProp }) },
   look_at_asset: { name: "look_at_asset", description: "Look at a file in the project folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the project folder, as listed" } }, ["file"]) },
   use_asset: { name: "use_asset", description: "Get the URL of an image in the project folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string", description: "its path in the project folder" } }, ["file"]) },
   remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to the notes, so every later task knows it, only when the creator asks you to remember it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
@@ -1052,6 +1079,14 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       st.hooks.step(`reading ${recordingName(r.source)}`)
       return { content: describeRecording(r) }
     }
+    case "run_checks": {
+      const a = parse(inputs.run_checks, raw)
+      const b = pick(a.board)
+      if (!st.hooks.check) return { content: "Checks aren't available here." }
+      st.hooks.step(`checking ${b.name}`)
+      const found = await st.hooks.check(b)
+      return { content: found.length === 0 ? `"${b.name}" passes every check.` : describeFindings(found) }
+    }
     case "read_index": {
       const a = parse(inputs.read_index, raw)
       const r = recNamed(a.recording)
@@ -1074,9 +1109,13 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
         const data = await st.hooks.render(b)
         return { content: [image(data), { type: "text", text: `"${b.name}" (${b.width}×${b.height}), as export draws it.` }] }
       }
-      const r = recOf(b)
       if (b.clips.length === 0) throw new Error(`"${b.name}" has nothing left in it`)
       const at = atBoardTime(b.clips, a.at_ms ?? 0)
+      if (st.hooks.moment) {
+        const data = await st.hooks.moment(b, at.boardMs)
+        return { content: [image(data), { type: "text", text: `"${b.name}" at ${at.boardMs} ms of its cut, as export draws it (captions, layers, looks, what's on top).` }] }
+      }
+      const r = recOf(b)
       const data = await st.hooks.lookAt(at.sourceMs, r.source.id)
       return { content: [image(data), { type: "text", text: `"${b.name}" at ${at.boardMs} ms of its cut (captions and layers aren't drawn).` }] }
     }
@@ -1213,6 +1252,29 @@ export function searchFootage(recordings: Recording[], query: string): string[] 
 
 // describeRecording is what the AI knows about a recording: the selected
 // board's sent once per conversation, and cached; others read when needed.
+// CHECK_ROUNDS is how many times the checks' errors go back to jove before
+// it's left to the creator.
+const CHECK_ROUNDS = 2
+
+// checkChanged is what the checks find on every board a task changed.
+async function checkChanged(st: ToolState, originals: Map<string, Board>, hooks: AskHooks): Promise<Finding[]> {
+  if (!hooks.check) return []
+  const out: Finding[] = []
+  for (const b of changedDrafts(st.drafts, originals)) {
+    try {
+      out.push(...(await hooks.check(b)))
+    } catch {
+      // a check that can't run isn't a finding
+    }
+  }
+  return out
+}
+
+// checkFeedback is the findings, said back to jove.
+function checkFeedback(findings: Finding[]): string {
+  return `The checks found problems with what you made:\n${describeFindings(findings)}\nFix the errors, and the warnings where you can (or say why one is fine), then finish.`
+}
+
 export function describeRecording({ source: s, index }: Recording): string {
   const out = [
     `The recording "${recordingName(s)}": ${secs(s.durationMs)} (${s.durationMs} ms), ${s.width}×${s.height}, ${Math.round(s.fps)} fps${s.hasAudio ? "" : ", no sound"}${index.loudnessLufs !== null ? `, loudness ${index.loudnessLufs.toFixed(1)} LUFS` : ""}.`,

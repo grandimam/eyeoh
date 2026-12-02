@@ -11,6 +11,7 @@ interface AgentRun {
   question: AgentQuestion | null
 }
 import type { VideoIndex } from "../shared/media-index"
+import type { Finding } from "../shared/checks"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
 import { boardDurationMs, pageOf, type Board as ProjectBoard, type DesignBoard, type Page, type Piece, type PieceKind, type PieceStatus, type VideoBoard } from "../shared/project"
 import { CanvasView, type StagePoint, type Tool } from "./CanvasView"
@@ -581,7 +582,7 @@ export function App() {
         // Several designs at once are options: keep one, the rest go.
         const madeAll = r.result.boards.filter((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id)).map((b) => b.id)
         if (madeAll.length >= 2) setOptionGroups((g) => [...g, madeAll])
-        say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd), plan: r.plan.length > 0 ? r.plan : undefined, steps: r.actions.length > 0 ? r.actions : undefined, task: r.task ?? undefined })
+        say({ who: "eyeoh", text: r.reply, detail: [changes(target, r.result, designsBefore, r.costUsd), checksNote(r.checks ?? [])].filter(Boolean).join(" · ") || undefined, plan: r.plan.length > 0 ? r.plan : undefined, steps: r.actions.length > 0 ? r.actions : undefined, task: r.task ?? undefined })
       } catch (e) {
         // Put back what the drafts changed.
         if (target?.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
@@ -1425,6 +1426,14 @@ const PROJECT_TABS: Array<{ value: ProjectTab; label: string; attrs?: Record<str
   { value: "insights", label: "Insights" },
   { value: "settings", label: "Settings" },
 ]
+
+// checksNote is what the checks still find, in short, under jove's reply
+// (docs/checks.md): the first two, and how many more.
+function checksNote(found: Finding[]): string {
+  if (found.length === 0) return ""
+  const shown = found.slice(0, 2).map((f) => `${f.severity === "error" ? "✕" : "⚠"} ${f.board}: ${f.message}`)
+  return `${shown.join("; ")}${found.length > 2 ? `; and ${found.length - 2} more` : ""}`
+}
 
 // What a planned deliverable is, as a piece.
 const KIND_OF: Record<DeliverableKind, PieceKind> = { main: "video", short: "short", thumbnail: "thumbnail", design: "design", other: "design" }

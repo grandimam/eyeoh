@@ -136,3 +136,64 @@ export function toSrgb(img: Electron.NativeImage): Buffer {
 function wait(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
 }
+
+// MeasuredText: a piece of text in a document, its box in CSS pixels and its
+// type's size.
+export interface MeasuredText {
+  text: string
+  x: number
+  y: number
+  w: number
+  h: number
+  fontPx: number
+}
+
+// What a page's text is and where, measured in jove's own world: the page
+// itself can run nothing (its policy allows no scripts, and cleanHtml takes
+// them out).
+const MEASURE = `(async () => {
+  await document.fonts.ready;
+  const out = [];
+  const walk = (el) => {
+    for (const n of el.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const b = range.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0) out.push({ text: n.textContent.trim().replace(/\\s+/g, " ").slice(0, 120), x: b.left, y: b.top, w: b.width, h: b.height, fontPx: parseFloat(getComputedStyle(el).fontSize) || 0 });
+    }
+    for (const c of el.children) walk(c);
+  };
+  walk(document.body);
+  return out;
+})()`
+
+// measureHtml says where the text is in a document (from layerDocument) laid
+// out at width × height: each run of text, its box in CSS pixels, and its
+// type's size. For checks: text in the part of the frame a platform covers,
+// text over faces, a thumbnail's type too small to read.
+export async function measureHtml(doc: string, width: number, height: number): Promise<MeasuredText[]> {
+  const win = new BrowserWindow({
+    show: false,
+    width: 400,
+    height: 300,
+    webPreferences: { javascript: true, sandbox: true, contextIsolation: true, backgroundThrottling: false, images: true },
+  })
+  try {
+    win.webContents.on("will-navigate", (e) => e.preventDefault())
+    win.webContents.on("will-redirect", (e) => e.preventDefault())
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-measure-"))
+    const page = path.join(dir, "page.html")
+    fs.writeFileSync(page, doc)
+    try {
+      await win.loadFile(page)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+    const found = (await win.webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: MEASURE }])) as MeasuredText[]
+    return (Array.isArray(found) ? found : []).filter((t) => t.x < width && t.y < height && t.x + t.w > 0 && t.y + t.h > 0)
+  } finally {
+    win.destroy()
+  }
+}
