@@ -29,8 +29,9 @@ asking you what's yours to decide.
 | A plan and a todo list | A plan, ticked off as it works |
 | Shows every tool call | Shows every action |
 | Asks before risky steps | Asks before costly ones, or taste between real choices |
+| Checkpoints, /rewind | Back to any step of a task |
 | Your editor | The canvas: where results appear and you touch them up |
-| Slash commands | Recipes: /init now, more to come |
+| Slash commands | Recipes: /init, /tidy, /thumbnail, /shorts, /package, and the project's own |
 
 ## Why this, and not generic AI
 
@@ -69,10 +70,12 @@ The creator stays the author.
 
 ## Next
 
-Built: the project folder (assets, EYEOH.md, /init) and the agent (the
-whole project, plan, search, check its work, ask, remember). Next:
+Built: the project folder (assets, EYEOH.md, /init), the agent (the whole
+project, plan, search, check its work, ask, remember), recipes (/thumbnail,
+/shorts, /package and the creator's own), options to compare, components the
+project saves for reuse, several takes into one cut, chats kept with the
+project, and checkpoints (back to any step of a task). Next:
 
-1. **Several recordings into one cut**: picking the best take of each part.
-2. **Checkpoints**: take back any step of a task, not only the whole.
-3. **Recipes**: the creator's own slash commands (/thumbnail, /shorts).
-4. **Options to compare**: keep one of three, and the rest go.
+1. **The timeline**: the dock as the cut's video and audio tracks, with the
+   player's controls on the video itself.
+2. **Background tasks**: let a long task run while the creator keeps working.

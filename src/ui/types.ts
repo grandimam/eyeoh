@@ -28,6 +28,7 @@ export interface LogEntry {
   file?: string // an export, which the entry offers to show
   plan?: PlanItem[] // the agent's plan, as it left it
   steps?: string[] // what the agent did, in order
+  task?: string // its checkpoints: go back to any step
 }
 
 // Clock is where the selected board is.

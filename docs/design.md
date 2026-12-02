@@ -40,6 +40,18 @@ An open project with nothing on its page shows its home on the canvas: the
 project's name and folder, its recordings and pictures as cards (a click
 puts one on the canvas), its other files, or how to add some.
 
+## Checkpoints
+
+As in Claude Code, each task the agent does keeps a checkpoint after every
+action: the boards it had changed or made by then, and the pages
+(.eyeoh/checkpoints/<task>.json, the latest 40 tasks). In the chat, a task's
+actions each offer "Back to here", and "before this task" heads the list.
+Going back is an edit like any other, so ⌘Z takes it back, and it can go
+forward again to a later step. Boards keep where they are on the canvas;
+boards made after the step go. If a board changed since, by hand or another
+task, it refuses rather than lose that. Checkpoints cover boards and pages,
+not files the agent wrote (EYEOH.md, package.md).
+
 ## Chats kept with the project
 
 As Claude Code keeps sessions, a project keeps its chats: the list the

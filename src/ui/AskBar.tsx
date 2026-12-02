@@ -29,6 +29,7 @@ interface Props {
   onFiles?: () => void // the Files drawer, open or closed
   filesOpen?: boolean
   exportButton?: ReactNode // Export, for the selected board
+  onRewind?: (task: string, step: number, label: string) => void // back to after a step (-1: before the task)
   files: string[] // the folder's files, for @mentions
   recipes: Array<{ name: string; description: string }> // for /name
   canAsk: boolean
@@ -50,7 +51,7 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, theme, onTheme, onFiles, filesOpen, exportButton, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, theme, onTheme, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
@@ -196,8 +197,17 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                       <details className="mt-1.5 text-[11.5px] text-fg3">
                         <summary className="cursor-default select-none hover:text-fg2">{e.steps.length === 1 ? "1 action" : `${e.steps.length} actions`}</summary>
                         <ul className="mt-1 flex flex-col gap-0.5 pl-3">
+                          {e.task && onRewind && (
+                            <li className="group/step flex items-center gap-2">
+                              <span className="text-fg3 italic">before this task</span>
+                              <RewindButton step={-1} label="before this task" disabled={!!working} onClick={() => onRewind(e.task!, -1, "before this task")} />
+                            </li>
+                          )}
                           {e.steps.map((st, i) => (
-                            <li key={i}>{st}</li>
+                            <li key={i} className="group/step flex items-center gap-2">
+                              <span>{st}</span>
+                              {e.task && onRewind && <RewindButton step={i} label={st} disabled={!!working} onClick={() => onRewind(e.task!, i, st)} />}
+                            </li>
                           ))}
                         </ul>
                       </details>
@@ -465,6 +475,16 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
         </div>
       </div>
     </div>
+  )
+}
+
+// RewindButton: go back to a step of a task, as Claude Code's checkpoints.
+// It shows when the step is hovered.
+function RewindButton({ step, label, disabled, onClick }: { step: number; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" data-rewind={step} disabled={disabled} aria-label={step < 0 ? "Go back to before this task" : `Go back to after: ${label}`} onClick={onClick} className="invisible flex-none rounded px-1 text-[11px] text-fg3 group-hover/step:visible hover:text-fg hover:underline disabled:hidden">
+      Back to here
+    </button>
   )
 }
 

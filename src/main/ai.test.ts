@@ -391,6 +391,22 @@ describe("a project's own components", () => {
   })
 })
 
+describe("checkpoints", () => {
+  it("keeps the boards as they were after each action", async () => {
+    const { call } = scripted([
+      { content: [tool("t1", "cut", { ranges: [{ from_ms: 0, to_ms: 1000 }] }), tool("t2", "set_captions", { on: true })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("tidy", ctx(), hooks().h)
+    expect(r.checkpoints).toHaveLength(r.actions.length)
+    expect(r.checkpoints).toHaveLength(2)
+    const [first, second] = r.checkpoints.map((c) => c.boards[0] as VideoBoard)
+    expect(first!.captions.enabled).toBe(false) // after the cut, before the captions
+    expect(second!.captions.enabled).toBe(true)
+    expect(ranges(first!)).toEqual(ranges(second!))
+  })
+})
+
 describe("several recordings", () => {
   it("arranges a cut from ranges of two takes, and names each clip's recording", async () => {
     const take2: Source = { ...source, id: "s2", file: "/tmp/take 2.mov" }

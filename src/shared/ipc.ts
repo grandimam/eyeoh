@@ -82,6 +82,7 @@ export const IPC = {
   stopAsking: "eyeoh:ai:stop",
   // A chat that's gone: the AI forgets its conversation.
   forgetChat: "eyeoh:ai:forget",
+  rewindTask: "eyeoh:ai:rewind",
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
@@ -230,6 +231,7 @@ export interface AskResult {
   actions: string[]
   costUsd: number | null
   plan: PlanItem[] // the agent's plan, as it left it
+  task: string | null // its checkpoints, to go back to a step (null: it changed nothing)
 }
 
 export type LayerOp =
@@ -359,6 +361,9 @@ export interface EyeohBridge {
   ask(boardId: string, request: string, context: AskContext): Promise<AskResult>
   stopAsking(boardId: string): Promise<void>
   forgetChat(chat: string): Promise<void>
+  // rewindTask takes the boards a task changed back to how they were after
+  // one of its steps (-1: before it), as an edit to undo.
+  rewindTask(task: string, step: number): Promise<EditResult>
   // The project's chats, as the creator left them; dir says whose they are.
   chats(): Promise<{ dir: string; chats: SavedChat[] }>
   saveChats(dir: string, chats: SavedChat[]): Promise<void>

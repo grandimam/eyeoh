@@ -26,6 +26,8 @@ interface Change {
 
 // BoardChange asks for a board to become after: added if it's new, removed
 // if after is null.
+const MAX_CHECKPOINTS = 40 // tasks whose steps are kept
+
 export interface BoardChange {
   id: string
   after: Board | null
@@ -169,6 +171,30 @@ export class ProjectStore {
       fs.rmSync(this.chatFile(id), { force: true })
     } catch {
       // not a chat
+    }
+  }
+
+  // Each task's checkpoints, in .eyeoh/checkpoints/<id>.json: the latest
+  // ones (older tasks can still be undone, one whole task at a time).
+  writeCheckpoints(id: string, checkpoints: unknown) {
+    if (!/^[a-z0-9_-]{1,80}$/i.test(id)) throw new Error(`"${id}" isn't a task`)
+    const dir = path.join(this.need(), EYEOH_DIR, "checkpoints")
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(checkpoints) + "\n")
+    const kept = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.at - a.at)
+    for (const { f } of kept.slice(MAX_CHECKPOINTS)) fs.rmSync(path.join(dir, f), { force: true })
+  }
+
+  readCheckpoints(id: string): unknown {
+    if (!/^[a-z0-9_-]{1,80}$/i.test(id)) return null
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.need(), EYEOH_DIR, "checkpoints", `${id}.json`), "utf8"))
+    } catch {
+      return null
     }
   }
 

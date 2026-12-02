@@ -300,6 +300,17 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
         else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
+        // Checkpoints: back to before that task (captions off), then forward
+        // to its captions step (on again).
+        const captionsNow = () => savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video" && b.name === "smoke test")?.captions.enabled
+        if (ag.captions) {
+          const back = await page<string>(REWIND_CHECK("before"))
+          const offAgain = captionsNow()
+          const fwd = back.startsWith("Went back") ? await page<string>(REWIND_CHECK("captions")) : ""
+          if (!back.startsWith("Went back") || offAgain !== false) problems.push(`going back to before the task: "${back}", captions ${offAgain}`)
+          else if (!fwd.startsWith("Went back") || captionsNow() !== true) problems.push(`going forward to the captions step: "${fwd}", captions ${captionsNow()}`)
+          else done.push("went back to before the agent's task (captions off), then to its captions step (on again)")
+        }
         // The chat, and the agent's side of it, kept with the project.
         const chatsNow = fs.readFileSync(path.join(dir, ".eyeoh", "chats.json"), "utf8")
         const convos = fs.existsSync(path.join(dir, ".eyeoh", "chats")) ? fs.readdirSync(path.join(dir, ".eyeoh", "chats")) : []
@@ -696,6 +707,29 @@ const HELPERS = `
   const duration = () => Number(board().dataset.duration);
   const words = () => [...document.querySelectorAll("[data-word]")];
   const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+`
+
+// Going back to a step of the agent's last task with steps: before it, or
+// the step about captions. It answers with what the chat said.
+const REWIND_CHECK = (which: "before" | "captions") => `
+  if (!document.querySelector("[data-thread]")) {
+    document.querySelector("button[aria-label='Chat history']").click();
+    (await until(() => document.querySelector("[role=menu][aria-label=Chats] [data-chat].bg-raised"), 2000, "no open chat in History")).click();
+    await until(() => document.querySelector("[data-thread]"), 2000, "the chat didn't open");
+  }
+  const said = () => [...document.querySelectorAll("[data-thread] [data-entry=eyeoh]")];
+  const task = said().filter((e) => e.querySelector("[data-rewind]")).at(-1);
+  if (!task) return "no task with steps to go back to";
+  const buttons = [...task.querySelectorAll("[data-rewind]")];
+  const target = ${which === "before" ? `buttons.find((b) => b.dataset.rewind === "-1")` : `buttons.find((b) => /caption/i.test(b.parentElement.textContent))`};
+  if (!target) return "no such step in: " + buttons.map((b) => b.parentElement.textContent).join(" | ");
+  const n = said().length;
+  const seen = seenToasts();
+  target.click();
+  const ok = await until(() => said().length > n, 5000, "").catch(() => null);
+  if (!ok) { const t = await newToast(seen, /./, 2000, "").catch(() => null); return "nothing said" + (t ? ": " + t.textContent : ""); }
+  await sleep(300);
+  return said().at(-1).querySelector("p").textContent;
 `
 
 // No header: the ask bar has Files (and Export, with a board selected), its

@@ -639,7 +639,7 @@ export function App() {
         const madeAll = r.result.boards.filter((b) => b.kind === "design" && !designsBefore.some((d) => d.id === b.id)).map((b) => b.id)
         if (madeAll.length >= 2) setOptionGroups((g) => [...g, madeAll])
         setSelection(null)
-        say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd), plan: r.plan.length > 0 ? r.plan : undefined, steps: r.actions.length > 0 ? r.actions : undefined })
+        say({ who: "eyeoh", text: r.reply, detail: changes(target, r.result, designsBefore, r.costUsd), plan: r.plan.length > 0 ? r.plan : undefined, steps: r.actions.length > 0 ? r.actions : undefined, task: r.task ?? undefined })
       } catch (e) {
         // Put back what the drafts changed.
         if (target?.kind === "video") setBoards((bs) => bs.map((b) => (b.cut?.id === target.id ? { ...b, cut: target } : b)))
@@ -655,6 +655,20 @@ export function App() {
       }
     },
     [bridge, sel, selDesign, designElement, designs, working, selection, clock.sourceMs, chat, currentPage, applied, say, recipes],
+  )
+
+  // rewind goes back to a step of a task the agent did (-1: before it).
+  const rewind = useCallback(
+    async (task: string, step: number, label: string) => {
+      if (!bridge || working) return
+      try {
+        applied(await bridge.rewindTask(task, step))
+        say({ who: "eyeoh", text: step < 0 ? "Went back to before that task. ⌘Z takes it back." : `Went back to after "${label}". ⌘Z takes it back.` })
+      } catch (e) {
+        note({ who: "eyeoh", text: "Couldn't go back to that step.", detail: cleanError(e), problem: true })
+      }
+    },
+    [bridge, working, applied, say, note],
   )
 
   const newDesign = useCallback(
@@ -1103,6 +1117,7 @@ export function App() {
             }}
             onFiles={project?.dir ? () => setFilesOpen((o) => !o) : undefined}
             filesOpen={filesOpen}
+            onRewind={(task, step, label) => void rewind(task, step, label)}
             exportButton={sel || selDesign ? <ExportButton state={exportState} onExport={(preset) => void exportBoard(preset)} /> : null}
             files={files.map((f) => f.path)}
             recipes={recipes}

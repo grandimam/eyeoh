@@ -112,6 +112,9 @@ export interface AskResult {
   costUsd: number | null // what OpenRouter charged, when it says
   sourceOf: Record<string, string> // the recordings the video boards it made play
   plan: PlanItem[] // its plan, as it left it
+  // After each action (one per actions entry): the boards it had changed or
+  // made by then, and the pages, so the creator can go back to any step.
+  checkpoints: Array<{ boards: Board[]; pages: Page[] }>
 }
 
 export class Assistant {
@@ -173,6 +176,7 @@ export class Assistant {
     }
     const tools = Object.values(TOOL_DEFS)
     const actions: string[] = []
+    const checkpoints: AskResult["checkpoints"] = []
     let cost: number | null = null
     let reply = ""
     for (let round = 0; ; round++) {
@@ -197,6 +201,7 @@ export class Assistant {
           if (r.changed) hooks.draft(changedDrafts(state.drafts, originals))
           if (r.action) {
             actions.push(r.action)
+            checkpoints.push({ boards: changedDrafts(state.drafts, originals), pages: [...state.pages] })
             hooks.step(r.action)
           }
           results.push({ type: "tool_result", tool_use_id: use.id, content: r.content })
@@ -217,7 +222,7 @@ export class Assistant {
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
     const made = Object.fromEntries(changed.filter((b) => !originals.has(b.id) && state.sourceOf[b.id]).map((b) => [b.id, state.sourceOf[b.id]!]))
-    return { boards: changed, pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost, sourceOf: made, plan: state.plan }
+    return { boards: changed, pages: pagesChanged ? state.pages : null, reply: reply || "Done.", actions, costUsd: cost, sourceOf: made, plan: state.plan, checkpoints }
   }
 }
 

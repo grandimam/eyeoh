@@ -18,8 +18,9 @@ import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
 import { cleanHtml } from "../shared/layer-doc"
 import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type ExportPreset } from "../shared/presets"
-import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Source } from "../shared/project"
+import { ASPECTS, boardDurationMs, DESIGN_SIZES, type Aspect, type Board, type DesignSize, type Page, type Source } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
+import { checkpointsOf, rewind, type TaskCheckpoints } from "./checkpoints"
 import { Assistant, DEFAULT_MODEL, openRouter, type Recording, type SavedConversation } from "./ai"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
@@ -894,6 +895,8 @@ function start() {
       if (!sender.isDestroyed()) sender.send(IPC.aiProgress, { boardId, ...ev })
     }
     const project = projects.project
+    // The project as it was, for the task's checkpoints.
+    const before = JSON.parse(JSON.stringify({ boards: project.boards, pages: project.pages })) as { boards: Board[]; pages: Page[] }
     try {
       const r = await assistant.ask(
         request.slice(0, 4000),
@@ -982,7 +985,17 @@ function start() {
       // A version the AI made plays the same recording.
       for (const [id, src] of Object.entries(r.sourceOf)) boardSources.set(id, src)
       for (const b of result.boards) if (b.kind === "video" && !boardSources.has(b.id) && recording) boardSources.set(b.id, recording.source.id)
-      return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan }
+      // Its checkpoints, to go back to any step.
+      let task: string | null = null
+      if (result.boards.length > 0 && r.checkpoints.length > 0) {
+        task = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        try {
+          projects.writeCheckpoints(task, checkpointsOf(task, request.slice(0, 200), r.actions, before.boards, before.pages, r.checkpoints))
+        } catch {
+          task = null // undo still takes back the whole task
+        }
+      }
+      return { result, reply: r.reply, actions: r.actions, costUsd: r.costUsd, plan: r.plan, task }
     } catch (err) {
       throw new Error(aiError(err, controller.signal.aborted))
     } finally {
@@ -996,6 +1009,17 @@ function start() {
       assistant?.forget(chat)
       projects?.removeChat(chat)
     }
+  })
+
+  ipcMain.handle(IPC.rewindTask, (e, task: unknown, step: unknown): EditResult => {
+    checkSender(e)
+    if (typeof task !== "string" || typeof step !== "number" || !projects?.project) throw new Error("this needs a task and a step")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    const cp = projects.readCheckpoints(task) as TaskCheckpoints | null
+    if (!cp || !Array.isArray(cp.after) || !cp.before) throw new Error("this task's steps weren't kept")
+    const { changes, pages } = rewind(cp, step, projects.project.boards, projects.project.pages)
+    const label = step < 0 ? `back to before "${cp.request.length > 40 ? `${cp.request.slice(0, 40)}…` : cp.request}"` : `back to after ${cp.steps[step] ?? `step ${step + 1}`}`
+    return projects.apply(changes, label, pages)
   })
 
   ipcMain.handle(IPC.chats, (e) => {
