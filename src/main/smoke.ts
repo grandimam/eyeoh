@@ -86,6 +86,13 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
     const projects = path.join(dir, "projects")
     process.env.EYEOH_PROJECTS_DIR = projects
     // The creator's library, with a look of their own in it.
+    // A plugin of the creator's: a look and a recipe, for every project.
+    process.env.EYEOH_PLUGINS_DIR = path.join(dir, "plugins")
+    fs.mkdirSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "effects"), { recursive: true })
+    fs.mkdirSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "recipes"), { recursive: true })
+    fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "plugin.json"), JSON.stringify({ name: "Retro", version: "1.0.0", description: "Looks from the 80s" }))
+    fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "effects", "neon.md"), "---\nname: Neon\nkind: look\ndescription: Glowing colour\ncss: saturate(1.6)\nffmpeg: eq=saturation=1.6\n---\nFor nights.\n")
+    fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "recipes", "promo.md"), "description: A 15-second promo\n\nMake a 15-second promo of $ARGUMENTS.\n")
     process.env.EYEOH_LIBRARY_DIR = path.join(dir, "library")
     fs.mkdirSync(process.env.EYEOH_LIBRARY_DIR, { recursive: true })
     fs.writeFileSync(path.join(process.env.EYEOH_LIBRARY_DIR, "sunset.md"), "---\nname: Sunset\nkind: look\ndescription: Warm evening light\ncss: sepia(0.3) saturate(1.3) hue-rotate(-12deg)\nffmpeg: colortemperature=temperature=4500,eq=saturation=1.3\n---\nFor golden-hour talking heads.\n")
@@ -508,10 +515,10 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
       fs.mkdirSync(path.join(dir, ".jovio", "recipes"), { recursive: true })
       fs.writeFileSync(path.join(dir, ".jovio", "recipes", "intro.md"), "description: Add the weekly intro\n\nAdd my intro to $ARGUMENTS.\n")
       const rc = await page<{ listed: string[]; completed: string; own: boolean }>(RECIPES_CHECK)
-      if (!["init", "tidy", "thumbnail", "shorts", "package"].every((n) => rc.listed.includes(n))) problems.push(`typing / listed ${rc.listed.join(", ")}`)
+      if (!["init", "tidy", "thumbnail", "shorts", "package", "promo"].every((n) => rc.listed.includes(n))) problems.push(`typing / listed ${rc.listed.join(", ")} (promo is the plugin's)`)
       else if (rc.completed !== "/thumbnail ") problems.push(`Tab after /thu left "${rc.completed}"`)
       else if (!rc.own) problems.push("the project's own recipe (.jovio/recipes/intro.md) isn't one of them")
-      else done.push(`typed / for the recipes (${rc.listed.length}), completed /thumbnail with Tab, and found the project's own /intro`)
+      else done.push(`typed / for the recipes (${rc.listed.length}, the plugin's /promo among them), completed /thumbnail with Tab, and found the project's own /intro`)
     }
 
     // 11. Pages and chats.
@@ -549,7 +556,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         await page<boolean>(`key("z", { metaKey: true }); await sleep(300); key("z", { metaKey: true }); await sleep(300); return true;`)
         if (!/^Exported/.test(out)) problems.push(`exporting with the library's effects: ${out}`)
         else if (fxNow().length !== 0) problems.push(`undoing left the effects ${JSON.stringify(fxNow().map((e) => e.slug))}`)
-        else done.push(`effects: the creator's own look is in the library jove knows; noir and dip to black, put on as jove does, exported (${out.replace(/^Exported /, "")}); undone, they went`)
+        else done.push(`effects: the creator's own look and a plugin's are in the library jove knows; noir and dip to black, put on as jove does, exported (${out.replace(/^Exported /, "")}); undone, they went`)
       }
     }
 
@@ -1053,6 +1060,7 @@ const LIBRARY_CHECK = `
   if (document.querySelector("[role=toolbar][aria-label=Library]")) return "the effects library is still in the window";
   const lib = await window.eyeoh.effects();
   if (!lib.some((e) => e.slug === "sunset" && e.origin === "library")) return "the creator's own look isn't in the library jove knows (" + lib.map((e) => e.slug).join(", ") + ")";
+  if (!lib.some((e) => e.slug === "neon" && e.origin === "plugin")) return "the plugin's look isn't in the library jove knows (" + lib.map((e) => e.slug).join(", ") + ")";
   await sleep(600);
   return "ok";
 `

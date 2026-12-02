@@ -31,6 +31,7 @@ import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { EYEOH_DIR, folderName, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
 import { checkBoard, type CheckEnv } from "./checks"
+import { findPlugins, pluginAnalyzers, pluginComponents, pluginEffects, pluginRecipes, type Plugin } from "./plugins"
 import type { Finding } from "../shared/checks"
 import { keepSpan } from "../shared/timeline"
 import { measureHtml, renderCaptionTrack, renderHtml } from "./render"
@@ -531,7 +532,7 @@ function openProject(dir: string) {
   readQueue.length = 0
   failed.clear()
   for (const b of s.project!.boards) if (b.kind === "video" && b.clips[0]) boardSources.set(b.id, b.clips[0].source)
-  registerComponents(s.listComponents())
+  registerComponents([...pluginComponents(plugins()), ...s.listComponents()])
   rememberRecent(s.dir!, s.project!.name)
   watcher?.close()
   try {
@@ -841,12 +842,22 @@ function libraryDir(): string {
   return dir
 }
 
-// allEffects is the library as jove sees it: its own, then the creator's,
-// then the project's (a later one replaces an earlier of the same name).
+// allEffects is the library as jove sees it: its own, then the plugins',
+// then the creator's, then the project's (a later one replaces an earlier
+// of the same name).
 function allEffects(): EffectDef[] {
   const bySlug = new Map<string, EffectDef>()
-  for (const d of [...BUILT_IN_EFFECTS, ...readEffectDir(libraryDir(), "library"), ...(projects?.dir ? projects.listEffects() : [])]) bySlug.set(d.slug, d)
+  for (const d of [...BUILT_IN_EFFECTS, ...pluginEffects(plugins()), ...readEffectDir(libraryDir(), "library"), ...(projects?.dir ? projects.listEffects() : [])]) bySlug.set(d.slug, d)
   return [...bySlug.values()]
+}
+
+// plugins is every plugin there is (docs/plugins.md): the creator's, for
+// every project (~/.jovio/plugins), then the open project's own.
+function plugins(): Plugin[] {
+  return findPlugins([
+    { dir: process.env.EYEOH_PLUGINS_DIR || path.join(homeDir(), "plugins"), scope: "library" },
+    ...(projects?.dir ? [{ dir: path.join(projects.dir, ".jovio", "plugins"), scope: "project" as const }] : []),
+  ])
 }
 
 const LIBRARY_README = `# Your jove library
@@ -880,11 +891,13 @@ pulse's expression.
 // ~/.jovio/analyzers.json (docs/media-index.md, "Analyzers"); none named,
 // each lane gets jove design's own.
 function analyzerChoices(): AnalyzerChoices {
+  // The plugins' lanes, then the creator's choices, which win.
+  const fromPlugins = pluginAnalyzers(plugins())
   try {
     const raw = JSON.parse(fs.readFileSync(process.env.EYEOH_ANALYZERS_FILE || path.join(homeDir(), "analyzers.json"), "utf8")) as unknown
-    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as AnalyzerChoices) : {}
+    return { ...fromPlugins, ...(raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as AnalyzerChoices) : {}) }
   } catch {
-    return {}
+    return fromPlugins
   }
 }
 
@@ -1451,7 +1464,8 @@ function start() {
   ipcMain.handle(IPC.recipes, (e) => {
     checkSender(e)
     const own = projects?.dir ? projects.listRecipes() : []
-    return [...BUILT_IN_RECIPES.filter((r) => !own.some((o) => o.name === r.name)), ...own]
+    const theirs = pluginRecipes(plugins()).filter((r) => !own.some((o) => o.name === r.name))
+    return [...BUILT_IN_RECIPES.filter((r) => !own.some((o) => o.name === r.name) && !theirs.some((t) => t.name === r.name)), ...theirs, ...own]
   })
 
   ipcMain.handle(IPC.listFiles, (e): AssetEntry[] => {
@@ -1763,7 +1777,7 @@ function start() {
           saveRecipe: (name, description, prompt) => projects!.saveRecipe(name, description, prompt),
           saveComponent: (c) => {
             projects!.saveComponent(c)
-            registerComponents(projects!.listComponents())
+            registerComponents([...pluginComponents(plugins()), ...projects!.listComponents()])
           },
           writeTextFile: (file, text) => projects!.writeTextFile(file, text),
           callExtra: (name, input) => callService(name, input),

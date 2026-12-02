@@ -36,7 +36,7 @@ export interface EffectDef {
   shape: "steady" | "pulse"
   durationMs: number // how long it lasts when put at the playhead or on a cut
   notes: string // the file's body: when to use it
-  origin: "built-in" | "library" | "project"
+  origin: "built-in" | "plugin" | "library" | "project"
 }
 
 // An effect on a board: the definition as it was applied (so the project

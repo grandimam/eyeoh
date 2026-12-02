@@ -29,7 +29,7 @@ every change").
 | 1 Inputs | the repo and its dependencies | recordings and assets in the project folder | design.md |
 | 2 Index | what an agent reads and searches | words, shots and frames, silences, loudness | [media-index.md](media-index.md) |
 | 3 Program | source code | project.json: clips, layers, effects, overlays, sounds | [program.md](program.md) |
-| 4 Primitives | the standard library and packages | built-in tools; looks and effects as files; components; MCP services | [program.md](program.md), "Primitives" |
+| 4 Primitives | the standard library and packages | built-in tools; looks and effects as files; components; MCP services; plugins bundling them | [program.md](program.md), "Primitives"; [plugins.md](plugins.md) |
 | 5 Runtime | the compiler and the runtime | the stage (preview) and the exporter, kept in step by hand | [runtime.md](runtime.md) |
 | 6 Checks | tests and linters | jove looks at designs it made | [checks.md](checks.md) |
 | 7 Targets | build targets | YouTube, Shorts, Reels, TikTok, thumbnail, with their rules | [targets.md](targets.md) |
@@ -62,5 +62,5 @@ declarative: CSS, HTML without scripts, ffmpeg filters from an allowed set.
 2. ✓ Targets as data.
 3. ✓ Rendering a moment, checks, and Make as a loop (make, check, fix).
 4. One render plan for the preview and export, and a check that they match.
-5. The plugin package.
+5. ✓ The plugin package (looks, recipes, graphics, analyzers).
 6. Publish and learn.
