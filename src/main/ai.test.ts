@@ -267,6 +267,20 @@ describe("the index's lanes", () => {
   })
 })
 
+describe("targets", () => {
+  it("tells jove where a board is going, and lets it say", async () => {
+    expect(describeBoard(videoBoardFor("b1", "demo", source), source)).toContain("Target (from its shape): YouTube (1920×1080)")
+    const { call } = scripted([
+      { content: [tool("t1", "make_version", { aspect: "9:16" }), tool("t2", "set_target", { board: "demo 9:16", target: "tiktok" })], stop: "tool_use" },
+      { content: [text("Done.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("a vertical one for TikTok", ctx(), hooks().h)
+    const vertical = r.boards.find((b) => b.id === "b2") as VideoBoard
+    expect(vertical.target).toBe("tiktok")
+    expect(r.actions).toEqual(["made demo 9:16", "set demo 9:16 for TikTok"])
+  })
+})
+
 describe("chats and pages", () => {
   it("puts a picture from the folder on top, a sound at a moment, and makes a Short of a stretch", async () => {
     const pic: Source = { id: "p", file: "/tmp/.jovio/media/stills/abc.mp4", durationMs: 30_000, width: 640, height: 360, fps: 10, hasAudio: false, still: "/tmp/sunrise.png" }
@@ -555,6 +569,6 @@ describe("what the AI is told", () => {
 
   it("describes the board", () => {
     const b = { ...videoBoardFor("b1", "demo", source), clips: [{ source: "s", inMs: 0, outMs: 1000 }, { source: "s", inMs: 2000, outMs: 3000 }] }
-    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded, volume 100%, no music. Framing: fill, focus (0.50, 0.50). No zooms. No layers.')
+    expect(describeBoard(b, source)).toBe('The video board "demo" (1920×1080) plays 2.00 s of the 6.00 s recording as 2 clips (ms of the recording): 0–1000, 2000–3000. Captions off. Audio: denoise off, loudness as recorded, volume 100%, no music. Framing: fill, focus (0.50, 0.50). No zooms. No layers. Target (from its shape): YouTube (1920×1080); loudness -14 LUFS; keep text and faces clear of the top 6%, bottom 10%, left 3% and right 3%, which the platform covers.')
   })
 })

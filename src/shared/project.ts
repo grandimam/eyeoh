@@ -5,6 +5,7 @@
 // it's applied, so a bad action can't leave a broken project.
 // See docs/design.md, "The project file".
 import { z } from "zod"
+import { TARGET_IDS, type TargetId } from "./targets"
 
 // PROJECT_FORMAT says which version of this schema a file uses. Bump it when
 // old files can't be read as they are, and migrate them on open.
@@ -193,6 +194,7 @@ export const VideoBoard = z
     fade: z.object({ inMs: z.number().int().min(0).max(10_000), outMs: z.number().int().min(0).max(10_000) }).default({ inMs: 0, outMs: 0 }),
     page: z.string().optional(),
     at: At.optional(),
+    target: z.enum(TARGET_IDS as [TargetId, ...TargetId[]]).optional(), // where it's going (targets.ts); else its shape says
   })
   .superRefine((b, ctx) => {
     for (const [what, items] of [["layer", b.layers], ["zoom", b.zooms], ["overlay", b.overlays], ["sound", b.sounds]] as const) {
@@ -217,6 +219,7 @@ export const DesignBoard = z.object({
   css: z.string().max(200_000),
   page: z.string().optional(),
   at: At.optional(),
+  target: z.enum(TARGET_IDS as [TargetId, ...TargetId[]]).optional(), // where it's going (targets.ts); else its shape says
 })
 export type DesignBoard = z.infer<typeof DesignBoard>
 

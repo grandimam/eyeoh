@@ -32,7 +32,7 @@ every change").
 | 4 Primitives | the standard library and packages | built-in tools; looks and effects as files; components; MCP services | [program.md](program.md), "Primitives" |
 | 5 Runtime | the compiler and the runtime | the stage (preview) and the exporter, kept in step by hand | [runtime.md](runtime.md) |
 | 6 Checks | tests and linters | jove looks at designs it made | [checks.md](checks.md) |
-| 7 Targets | build targets | size presets | to write |
+| 7 Targets | build targets | YouTube, Shorts, Reels, TikTok, thumbnail, with their rules | [targets.md](targets.md) |
 | 8 Workflow | plan, code, test, review | pieces, plan from a brief, Make, recipes | design.md |
 | 9 Publish, learn | deploy and monitoring | nothing yet | to write |
 
