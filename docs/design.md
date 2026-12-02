@@ -29,8 +29,8 @@ them up. See [brief.md](brief.md) for who it's for and why.
 ## The window: no header
 
 There's no header, and the canvas has one floating toolbar, at the left
-under the traffic lights (the space around them moves the window): its
-pages, the selected design's layers (a list that opens beside it), the
+under the traffic lights (the space around them moves the window): all
+projects (back to the projects page), its pages, the selected design's layers (a list that opens beside it), the
 tools, Insert, the zoom and the theme. Its grip moves it anywhere on the
 canvas, where it stays; a double-click on the grip puts it back, and its
 menus open on whichever side has room. The ask bar carries the rest: the

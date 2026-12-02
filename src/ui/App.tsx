@@ -1059,6 +1059,7 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <CanvasView
             chromeInset={mac && !filesOpen}
+            onHome={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
             projectsPage={
               bridge
                 ? {

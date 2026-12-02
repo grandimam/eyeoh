@@ -1,5 +1,5 @@
 import type { RecentProject } from "../shared/ipc"
-import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, GripHorizontal, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, GripHorizontal, LayoutGrid, Layers as LayersIcon, Moon, Sun } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode, type PointerEvent as ReactPointerEvent } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
@@ -25,6 +25,7 @@ import { stem, type Board } from "./types"
 
 interface CanvasProps {
   chromeInset?: boolean // the traffic lights are at the canvas's top left
+  onHome?: () => void // back to all the projects
   projectsPage?: Pick<ComponentProps<typeof ProjectsPage>, "onShowProject" | "onForget" | "onDropFolder" | "home" | "onShowHome">
   library: ComponentProps<typeof LibraryRail> | null // looks, effects and transitions, on the right
   onBoard: (id: string) => void // a board as a whole: selected, nothing in it picked
@@ -106,7 +107,7 @@ const DESIGN_RIGHT = 32
 
 type WheelLike = { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey: boolean; clientX: number; clientY: number }
 
-export function CanvasView({ chromeInset, projectsPage, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
+export function CanvasView({ chromeInset, onHome, projectsPage, library, onBoard, layers, theme, onTheme, playback, home, boards, designs, pages, page, onPage, onPageAction, designExport, selected, inside, onSelect, onEnter, onDeselect, onMoveBoard, onOpen, project, recent, onNewProject, onOpenRecent, onNewDesign, onNewVersion, tool, onTool, onReframe, onZoomAt, designElement, onDesignElement, onDesignChange, onDesignEditor, onDropImage, onDropFiles, onDropAsset, brand, onInsert, kinds, options, onKeep, fileUrls, recordingsBySource, onPlayer, onPlaybackError }: CanvasProps) {
   const [dropping, setDropping] = useState(false)
   const [area, setArea] = useState({ width: 0, height: 0 })
   const viewport = useRef<HTMLDivElement | null>(null)
@@ -446,7 +447,7 @@ export function CanvasView({ chromeInset, projectsPage, library, onBoard, layers
       {chromeInset && <div data-traffic-lights className="drag absolute top-0 left-0 z-20 h-12 w-[80px]" />}
       {project && library && <LibraryRail {...library} />}
       {project && (
-      <ToolRail top={chromeInset ? 52 : 6} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
+      <ToolRail top={chromeInset ? 52 : 6} onHome={onHome} layers={layers} theme={theme} onTheme={onTheme} pages={pages.length > 0 ? <PagePicker pages={pages} page={page} selected={movable} onPage={onPage} onNew={() => onPageAction("new")} onRename={(id, name) => onPageAction("rename", id, name)} onRemove={(id) => onPageAction("remove", id)} onMove={(boardId, pageId) => onPageAction("move", boardId, pageId)} /> : undefined} zoom={items.length > 0 ? { k, onIn: () => zoomBy(1.25), onOut: () => zoomBy(1 / 1.25), onFit: () => fitTo(items, 1) } : undefined} onNewDesign={onNewDesign} onNewVersion={onNewVersion} onInsert={onInsert} kinds={kinds} video={selectedVideo ? { name: selectedVideo.name, width: selectedVideo.output.width, height: selectedVideo.output.height } : null} tool={tool} onTool={onTool} />
       )}
     </section>
   )
@@ -471,6 +472,7 @@ const SIZE_LABELS: Record<DesignSize, string> = { thumbnail: "Thumbnail", post: 
 
 interface ToolRailProps {
   top: number // below the traffic lights, when they show
+  onHome?: () => void // back to all the projects
   pages?: ReactNode // the page picker, first
   zoom?: { k: number; onIn: () => void; onOut: () => void; onFit: () => void } // the canvas's zoom
   theme: Theme
@@ -488,7 +490,7 @@ interface ToolRailProps {
 // ToolRail: the canvas's one floating bar: its pages, the tools, Insert,
 // the zoom and the theme. Its grip moves it anywhere on the canvas (and it
 // stays there); a double-click on the grip puts it back.
-function ToolRail({ top, pages, zoom, theme, onTheme, layers, onNewDesign, onNewVersion, onInsert, kinds, video, tool, onTool }: ToolRailProps) {
+function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesign, onNewVersion, onInsert, kinds, video, tool, onTool }: ToolRailProps) {
   const bar = useRef<HTMLDivElement | null>(null)
   const [pos, setPos] = useState<{ x: number; y: number } | null>(savedRailPos)
   const drag = useRef<{ dx: number; dy: number } | null>(null)
@@ -594,6 +596,13 @@ function ToolRail({ top, pages, zoom, theme, onTheme, layers, onNewDesign, onNew
       >
         <GripHorizontal size={12} strokeWidth={1.75} aria-hidden="true" />
       </div>
+      {onHome && (
+        <div className="mb-0.5 border-b border-line pb-0.5">
+          <button type="button" data-home aria-label="All projects" title="All projects" onClick={onHome} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
+            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {pages && <div className="mb-0.5 border-b border-line pb-0.5">{pages}</div>}
       {layers && (
         <button type="button" data-layers-button aria-label="Layers" aria-pressed={layers.open && !!layers.panel} disabled={!layers.panel} title={layers.panel ? "The design's layers" : "Select a design to see its layers"} onClick={layers.onToggle} className={`grid size-8 place-items-center rounded-md disabled:opacity-40 ${layers.open && layers.panel ? "bg-raised text-fg" : "text-fg2 hover:bg-raised hover:text-fg"}`}>

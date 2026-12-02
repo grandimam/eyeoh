@@ -881,6 +881,7 @@ const CHROME_CHECK = `
   await sleep(50);
   if (!notes) return "the project menu has no All projects";
   if (!theme) return "the toolbar has no theme switch";
+  if (!document.querySelector("[role=toolbar][aria-label=Tools] [data-home]")) return "the toolbar has no way back to all the projects";
   // The toolbar moves by its grip, stays where it's put, and goes back on a double-click.
   const rail = document.querySelector("[role=toolbar][aria-label=Tools]");
   const grip = rail.querySelector("[data-rail-grip]");
