@@ -29,6 +29,10 @@ import { promisify } from "node:util"
 import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
 import { boardDurationMs, Project, type Aspect, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
+import { ffmpegForCss, previewFilter } from "../shared/css-filter"
+import { layerDocument } from "../shared/layer-doc"
+import { BUILT_IN_EFFECTS } from "../shared/library"
+import { filteredPixels, renderHtml } from "./render"
 
 const run = promisify(execFile)
 
@@ -558,6 +562,36 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         else if (fxNow().length !== 0) problems.push(`undoing left the effects ${JSON.stringify(fxNow().map((e) => e.slug))}`)
         else done.push(`effects: the creator's own look and a plugin's are in the library jove knows; noir and dip to black, put on as jove does, exported (${out.replace(/^Exported /, "")}); undone, they went`)
       }
+    }
+
+    // The preview and export, side by side (docs/runtime.md): a test frame
+    // through each look as the stage draws it (on a canvas, so the numbers
+    // are the filter's, not a display's) and through its export chain. A
+    // look made from its CSS must come out the same; one with a chain
+    // written for it is measured, so drift shows.
+    if (problems.length === 0) {
+      const ffmpeg = binPath("ffmpeg", binDir)
+      const frame = path.join(dir, "compare.png")
+      await run(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:duration=1", "-frames:v", "1", frame])
+      const b64 = fs.readFileSync(frame).toString("base64")
+      const measured: Array<{ slug: string; diff: number; made: boolean }> = []
+      // ffmpeg's numbers for a picture, RGBA like the canvas's.
+      const rgba = (file: string) => new Promise<Buffer>((resolve, reject) => execFile(ffmpeg, ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { encoding: "buffer", maxBuffer: 1 << 24 }, (err, o) => (err ? reject(err) : resolve(o))))
+      for (const e of BUILT_IN_EFFECTS.filter((x) => x.shape === "steady" && !x.overlay)) {
+        const out = path.join(dir, `compare-${e.slug}-export.png`)
+        await run(ffmpeg, ["-v", "error", "-y", "-i", frame, "-vf", `${e.ffmpeg},format=rgb24`, out])
+        const pf = previewFilter(e.css) // what the stage draws it with
+        const shown = await filteredPixels(b64, 320, 180, pf.defs, pf.filter)
+        const exported = await rgba(out)
+        let sum = 0
+        let count = 0
+        for (let i = 0; i < Math.min(shown.length, exported.length); i += 4) for (let c = 0; c < 3; c++, count++) sum += Math.abs(shown[i + c]! - exported[i + c]!)
+        measured.push({ slug: e.slug, diff: count ? sum / count : 999, made: ffmpegForCss(e.css) === e.ffmpeg })
+      }
+      const off = measured.filter((m) => m.made && m.diff > 6)
+      const drift = measured.filter((m) => !m.made && m.diff > 6).map((m) => `${m.slug} ${m.diff.toFixed(1)}`)
+      if (off.length > 0) problems.push(`the preview and export disagree for looks made from their CSS: ${off.map((m) => `${m.slug} ${m.diff.toFixed(1)}`).join(", ")}`)
+      else done.push(`the preview and export agree for every look made from its CSS (${measured.filter((m) => m.made).map((m) => `${m.slug} ${m.diff.toFixed(1)}`).join(", ")}); with chains of their own, ${drift.length ? `still drifting: ${drift.join(", ")}` : "all within 6"}`)
     }
 
     // Combine and transform, as jove's tools do: a picture into the video as

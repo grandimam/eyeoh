@@ -22,6 +22,7 @@
 // peaks and lasts half of, in the cut's time (for a pulse's expression).
 // Built-ins ship with jove; the creator's own live in the library folder
 // (every project) and a project's in .jovio/effects/.
+import { ffmpegForCss } from "./css-filter"
 
 export type EffectKind = "look" | "effect" | "transition"
 
@@ -127,7 +128,9 @@ export function effectFrom(slug: string, a: { name?: unknown; kind?: unknown; de
     description: String(a.description ?? "").slice(0, 200),
     css,
     overlay,
-    ffmpeg: checkFfmpeg(String(a.ffmpeg ?? "")),
+    // Its export: the chain it gives, or the one its CSS makes, the same to
+    // each pixel (css-filter.ts), when it has no overlay to draw.
+    ffmpeg: checkFfmpeg(String(a.ffmpeg ?? "").trim() || (!overlay ? (ffmpegForCss(css) ?? "") : "")),
     shape: a.shape === "pulse" ? "pulse" : "steady",
     durationMs: Math.min(60_000, Math.max(100, Number.isFinite(duration) ? Math.round(duration) : 2000)),
     notes: String(a.notes ?? "").slice(0, 2000),
@@ -163,18 +166,18 @@ const B = (slug: string, a: Parameters<typeof effectFrom>[1]) => effectFrom(slug
 
 export const BUILT_IN_EFFECTS: EffectDef[] = [
   // Looks: the whole video, or part of it.
-  B("warm", { name: "Warm", kind: "look", description: "Golden, friendly skin tones", css: "sepia(0.18) saturate(1.15) hue-rotate(-6deg)", ffmpeg: "colortemperature=temperature=5000,eq=saturation=1.12" }),
-  B("cool", { name: "Cool", kind: "look", description: "Crisp, clean blue tint", css: "saturate(0.95) hue-rotate(12deg) brightness(1.02)", ffmpeg: "colortemperature=temperature=8000" }),
-  B("teal-orange", { name: "Teal & orange", kind: "look", description: "Warm skin, cool shadows: the cinematic look", css: "contrast(1.1) saturate(1.25) sepia(0.1) hue-rotate(-8deg)", ffmpeg: "eq=contrast=1.1:saturation=1.25,colorbalance=rs=-0.06:bs=0.08:rh=0.08:bh=-0.06" }),
-  B("punchy", { name: "Punchy", kind: "look", description: "More contrast and colour, for thumbnails-in-motion energy", css: "contrast(1.18) saturate(1.35)", ffmpeg: "eq=contrast=1.18:saturation=1.35" }),
-  B("faded", { name: "Faded film", kind: "look", description: "Soft, lifted blacks and muted colour", css: "contrast(0.88) saturate(0.8) brightness(1.06) sepia(0.12)", ffmpeg: "eq=contrast=0.88:saturation=0.8:brightness=0.03,curves=preset=lighter" }),
-  B("noir", { name: "Noir", kind: "look", description: "Black and white with bite", css: "grayscale(1) contrast(1.25)", ffmpeg: "hue=s=0,eq=contrast=1.25" }),
+  B("warm", { name: "Warm", kind: "look", description: "Golden, friendly skin tones", css: "sepia(0.18) saturate(1.15) hue-rotate(-6deg)" }),
+  B("cool", { name: "Cool", kind: "look", description: "Crisp, clean blue tint", css: "saturate(0.95) hue-rotate(12deg) brightness(1.02)" }),
+  B("teal-orange", { name: "Teal & orange", kind: "look", description: "Warm skin, cool shadows: the cinematic look", css: "contrast(1.1) saturate(1.25) sepia(0.1) hue-rotate(-8deg)" }),
+  B("punchy", { name: "Punchy", kind: "look", description: "More contrast and colour, for thumbnails-in-motion energy", css: "contrast(1.18) saturate(1.35)" }),
+  B("faded", { name: "Faded film", kind: "look", description: "Soft, lifted blacks and muted colour", css: "contrast(0.88) saturate(0.8) brightness(1.06) sepia(0.12)" }),
+  B("noir", { name: "Noir", kind: "look", description: "Black and white with bite", css: "grayscale(1) contrast(1.25)" }),
   B("vintage", { name: "Vintage", kind: "look", description: "Old print: warm, soft, vignetted", css: "sepia(0.45) contrast(0.95) saturate(0.85)", overlay: "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.45))", ffmpeg: "curves=preset=vintage,vignette=PI/5" }),
   B("vignette", { name: "Vignette", kind: "look", description: "Darker edges that pull the eye to the middle", css: "brightness(1)", overlay: "radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.55))", ffmpeg: "vignette=PI/4" }),
   // Effects: a moment of the video, from the playhead.
   B("blur", { name: "Blur", kind: "effect", description: "Soft focus: hide something, or ease into a scene", css: "blur(8px)", ffmpeg: "gblur=sigma=12", duration: 2000 }),
-  B("black-white", { name: "Black & white", kind: "effect", description: "Drain the colour for a moment: a flashback, a pause", css: "grayscale(1)", ffmpeg: "hue=s=0", duration: 3000 }),
-  B("invert", { name: "Invert", kind: "effect", description: "Negative colours: a jolt", css: "invert(1)", ffmpeg: "negate", duration: 500 }),
+  B("black-white", { name: "Black & white", kind: "effect", description: "Drain the colour for a moment: a flashback, a pause", css: "grayscale(1)", duration: 3000 }),
+  B("invert", { name: "Invert", kind: "effect", description: "Negative colours: a jolt", css: "invert(1)", duration: 500 }),
   B("grain", { name: "Film grain", kind: "effect", description: "Texture, as on film", css: "contrast(1.05)", overlay: "repeating-radial-gradient(circle at 30% 40%, rgba(255,255,255,0.05) 0 1px, transparent 1px 3px)", ffmpeg: "noise=alls=18:allf=t+u", duration: 4000 }),
   B("glow", { name: "Glow", kind: "effect", description: "Dreamy, bright and soft", css: "brightness(1.15) saturate(1.2) blur(1px)", ffmpeg: "eq=brightness=0.06:saturation=1.2,gblur=sigma=1.5", duration: 2000 }),
   B("mirror", { name: "Mirror", kind: "effect", description: "Flip the picture left to right", css: "brightness(1)", ffmpeg: "hflip", duration: 2000 }),

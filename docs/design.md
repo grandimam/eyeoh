@@ -86,7 +86,9 @@ Filters, effects and transitions shouldn't be rebuilt for each project, or
 need code to add. Each is one Markdown file, as Claude Code's skills are:
 frontmatter gives its name, kind (look, effect or transition), description,
 the CSS that previews it in the window, an optional overlay (a colour or
-gradient over the picture), the ffmpeg filter chain that exports it, and
+gradient over the picture), the ffmpeg filter chain that exports it (left
+out for a colour look: it's made from the CSS, the same to each pixel;
+runtime.md), and
 its shape (steady, or a pulse that rises to its middle and falls); the body
 says when to use it, for the agent. jove design ships a set (warm, cool, teal &
 orange, punchy, faded film, noir, vintage, vignette; blur, black & white,

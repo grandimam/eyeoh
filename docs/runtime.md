@@ -76,7 +76,17 @@ hidden windows by the code the preview uses.
 1. ✓ Rendering a moment through the export path, with captions and
    graphics (`renderMoment`: the board cut down to the moment, rendered by
    `renderVideo`, export's own pipeline); `look_at_board` uses it.
-2. The comparison, for what exists today.
+2. ✓ The comparison, for what exists today: in the self-check, a test
+   frame through each built-in look as the stage draws it (on a canvas, so
+   the numbers are the filter's, not a display's: `filteredPixels`) and
+   through its export chain. Looks made from their CSS must agree; the rest
+   are measured (Blur 6.3, Mirror 225: its preview doesn't flip).
 3. The render plan, taking over from the hand-kept pairs: effects first.
-4. Effects as data.
+4. ✓ Effects as data, for colour: a look's CSS filter is turned into the
+   ffmpeg chain that does the same to each pixel (`src/shared/css-filter.ts`:
+   the Filter Effects spec's matrices through `colorchannelmixer`, offsets
+   through `lutrgb`), and the stage draws it through an sRGB SVG filter
+   built from the same numbers (`previewFilter`). A look with only CSS gets
+   its export made; the built-in colour looks agree within 0.4 of 255.
+   Blur, overlays and flips still have chains of their own.
 5. Incremental export.

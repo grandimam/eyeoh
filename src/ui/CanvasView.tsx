@@ -12,6 +12,7 @@ import { DesignView } from "./DesignView"
 import { HtmlFrame } from "./HtmlFrame"
 import type { Theme } from "./theme"
 import { strengthAt, type AppliedEffect } from "../shared/library"
+import { previewFilter } from "../shared/css-filter"
 import { PlayerControls, type Playback } from "./PlayerControls"
 import { ASSET_MIME, type DraggedAsset } from "./drag"
 import { aspectLabel, formatTimecode } from "./format"
@@ -853,7 +854,8 @@ function Stage({ src, clips, captions, captionLift, layers, output, camera, inte
         const lensEl = lens.current
         if (lensEl) {
           const on = fx.filter((e) => e.css && strengthAt(e, st.boardMs, st.durationMs) > 0 && (e.shape !== "pulse" || strengthAt(e, st.boardMs, st.durationMs) > 0.5))
-          const css = on.map((e) => e.css).join(" ")
+          // Each look as an sRGB filter built like export's chain, so the two match.
+          const css = on.map((e) => previewFilter(e.css).filter).filter(Boolean).join(" ")
           if (lensEl.style.filter !== css) lensEl.style.filter = css
         }
         for (const e of fx) {
@@ -988,6 +990,9 @@ function Stage({ src, clips, captions, captionLift, layers, output, camera, inte
           <video ref={b} src={src} preload="auto" playsInline className={`absolute inset-0 size-full ${camera ? "object-fill" : "object-contain"}`} />
         </div>
       </div>
+      {(effects ?? []).some((e) => previewFilter(e.css).id) && (
+        <svg aria-hidden="true" width="0" height="0" className="absolute" dangerouslySetInnerHTML={{ __html: [...new Set((effects ?? []).map((e) => previewFilter(e.css).defs).filter(Boolean))].join("") }} />
+      )}
       {(effects ?? [])
         .filter((e) => e.overlay)
         .map((e) => (

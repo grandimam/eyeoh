@@ -197,3 +197,38 @@ export async function measureHtml(doc: string, width: number, height: number): P
     win.destroy()
   }
 }
+
+// filteredPixels draws a picture (a PNG, base64) through a filter as the
+// stage does, on a canvas in a hidden window, and gives back its pixels
+// (RGBA, base64): the filter's own numbers, with no display's colour
+// management between them and the test that compares them with export's.
+export async function filteredPixels(png: string, width: number, height: number, defs: string, filter: string): Promise<Buffer> {
+  const win = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { javascript: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } })
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eyeoh-pixels-"))
+    const page = path.join(dir, "page.html")
+    fs.writeFileSync(page, `<!doctype html><html><body>${defs ? `<svg width="0" height="0" style="position:absolute">${defs}</svg>` : ""}</body></html>`)
+    try {
+      await win.loadFile(page)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+    const code = `(async () => {
+      const img = new Image();
+      img.src = "data:image/png;base64,${png}";
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = ${width}; c.height = ${height};
+      const ctx = c.getContext("2d", { colorSpace: "srgb" });
+      ctx.filter = ${JSON.stringify(filter || "none")};
+      ctx.drawImage(img, 0, 0, ${width}, ${height});
+      const d = ctx.getImageData(0, 0, ${width}, ${height}).data;
+      let s = ""; for (let i = 0; i < d.length; i += 8192) s += String.fromCharCode(...d.subarray(i, i + 8192));
+      return btoa(s);
+    })()`
+    const b64 = (await win.webContents.executeJavaScriptInIsolatedWorld(1002, [{ code }])) as string
+    return Buffer.from(b64, "base64")
+  } finally {
+    win.destroy()
+  }
+}

@@ -39,7 +39,9 @@ describe("the library", () => {
     const dip = exportChain({ ...get("dip-black"), fromMs: 3650, toMs: 4350 }, 5000)
     expect(dip).toContain("abs(t-4.000)/0.350")
     expect(dip).toContain(":enable='between(t,3.650,4.350)'")
-    expect(exportChain({ ...get("invert"), fromMs: 0, toMs: 500 }, 5000)).toBe("negate=enable='between(t,0.000,0.500)'")
+    expect(exportChain({ ...get("mirror"), fromMs: 0, toMs: 500 }, 5000)).toBe("hflip=enable='between(t,0.000,0.500)'")
+    // A look made from its CSS: each filter of the chain on only while it lasts, quotes kept whole.
+    expect(exportChain({ ...get("invert"), fromMs: 0, toMs: 500 }, 5000)).toBe("lutrgb=r='clip(val*-1+255,0,255)':g='clip(val*-1+255,0,255)':b='clip(val*-1+255,0,255)':enable='between(t,0.000,0.500)'")
   })
 
   it("previews steady while it lasts, a pulse peaking in its middle", () => {
