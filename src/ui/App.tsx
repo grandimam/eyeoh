@@ -1117,6 +1117,7 @@ export function App() {
                     files,
                     recordings,
                     onUse: (asset) => void useAsset(asset),
+                    onHome: () => void bridge?.closeProject().catch(() => {}),
                     onShowFolder: bridge ? () => void bridge.openAssets().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't show the folder.", detail: cleanError(e), problem: true })) : undefined,
                   }
                 : null

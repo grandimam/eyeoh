@@ -1,5 +1,5 @@
 import type { RecentProject } from "../shared/ipc"
-import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, GripHorizontal, LayoutGrid, Layers as LayersIcon, Moon, Sun } from "lucide-react"
+import { Blocks, Frame, Hand, MessageCircle, MousePointer, Square, Type, ZoomIn, type LucideIcon, GripHorizontal, Layers as LayersIcon, Moon, Sun } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode, type PointerEvent as ReactPointerEvent } from "react"
 import { cameraAt, type CameraSetup } from "../shared/camera"
 import type { Brand } from "../shared/components"
@@ -598,8 +598,9 @@ function ToolRail({ top, onHome, pages, zoom, theme, onTheme, layers, onNewDesig
       </div>
       {onHome && (
         <div className="mb-0.5 border-b border-line pb-0.5">
-          <button type="button" data-home aria-label="All projects" title="All projects" onClick={onHome} className="grid size-8 place-items-center rounded-md text-fg2 hover:bg-raised hover:text-fg">
-            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden="true" />
+          <button type="button" data-home aria-label="All projects" title="All projects" onClick={onHome} className="group/home relative grid size-8 place-items-center rounded-md hover:bg-raised">
+            <Mark size={18} />
+            <span className="pointer-events-none absolute top-1/2 left-[calc(100%+10px)] z-30 -translate-y-1/2 rounded-md bg-fg px-2 py-1 text-[11px] whitespace-nowrap text-chrome opacity-0 group-hover/home:opacity-100">All projects</span>
           </button>
         </div>
       )}

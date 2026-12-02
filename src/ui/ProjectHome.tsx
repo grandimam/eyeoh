@@ -13,6 +13,7 @@ interface Props {
   recordings: Board[] // the folder's videos, as io reads them
   onUse: (asset: DraggedAsset) => void // put it on the canvas
   onShowFolder?: () => void
+  onHome?: () => void // back to all the projects
 }
 
 const ICONS: Record<AssetEntry["kind"], LucideIcon> = { image: ImageIcon, video: Video, audio: Music, font: Type, text: FileText, other: FileIcon }
@@ -21,7 +22,7 @@ const MAX_CARDS = 12
 // ProjectHome: an open project with nothing on its canvas yet. It shows
 // what's in the folder, recordings and pictures first, and a click puts one
 // on the canvas; or the creator asks io below.
-export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, onShowFolder }: Props) {
+export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, onShowFolder, onHome }: Props) {
   const recordingOf = (rel: string) => recordings.find((r) => r.video.path === `${dir}/${rel}`)
   const media = files.filter((f) => f.kind === "video" || f.kind === "image")
   const other = files.filter((f) => f.kind !== "video" && f.kind !== "image")
@@ -31,6 +32,11 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
       <div className="mx-auto flex min-h-full w-[min(760px,calc(100%-160px))] flex-col justify-center gap-6 pt-16 pb-36">
         <div className="flex items-end gap-3">
           <div className="flex min-w-0 flex-col gap-1">
+            {onHome && (
+              <button type="button" data-home-link onClick={onHome} className="-ml-1 mb-1 w-fit rounded px-1 text-[12px] text-fg3 hover:bg-raised hover:text-fg2">
+                ‹ All projects
+              </button>
+            )}
             <h1 data-project-name className="truncate text-[22px] font-semibold tracking-[-0.02em] text-fg">
               {name}
             </h1>
