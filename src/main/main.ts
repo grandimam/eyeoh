@@ -1,4 +1,4 @@
-// eyeoh's main process: the window, the eyeoh: and eyeoh-media: protocols,
+// io's main process: the window, the eyeoh: and eyeoh-media: protocols,
 // file dialogs, and the worker that does heavy work. The UI reaches all of it
 // only through window.eyeoh (preload.ts), and every call is checked here.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, safeStorage, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from "electron"
@@ -42,8 +42,15 @@ const uiOrigin = (devURL && originOf(devURL)) || APP_ORIGIN
 const smoke = !!process.env.EYEOH_SMOKE
 const UI_ROOT = path.join(__dirname, "..", "..", "ui") // dist/app/main -> dist/ui
 
-// The self-check keeps its own app data, so it runs alongside an open eyeoh
-// (eyeoh is one copy at a time per app data folder) and leaves the real one
+// Its own data (recent projects, the key, the speech model) stays where it was when io was
+// called eyeoh.
+{
+  const before = path.join(app.getPath("appData"), "eyeoh")
+  if (fs.existsSync(before)) app.setPath("userData", before)
+}
+
+// The self-check keeps its own app data, so it runs alongside an open io
+// (io is one copy at a time per app data folder) and leaves the real one
 // alone. It still uses the real speech model.
 if (smoke) {
   process.env.EYEOH_WHISPER_MODEL ??= path.join(app.getPath("userData"), "models", "ggml-base.en.bin")
@@ -62,17 +69,17 @@ if (!app.isPackaged) {
 }
 
 // Files the person opened this session: the only ones the worker reads.
-// eyeoh-media: serves those, and what eyeoh made in the project folder.
+// eyeoh-media: serves those, and what io made in the project folder.
 const granted = new Set<string>()
 const access = new Access()
-// Files eyeoh exported this session: the only ones showFile shows.
+// Files io exported this session: the only ones showFile shows.
 const exported = new Set<string>()
 
 let win: BrowserWindow | undefined
 let worker: WorkerClient | undefined
 let projects: ProjectStore | undefined
 
-// What eyeoh knows about each imported recording (paths, not URLs), and
+// What io knows about each imported recording (paths, not URLs), and
 // which recording each board was made from.
 const indexes = new Map<string, VideoIndex>()
 const boardSources = new Map<string, string>()
@@ -91,8 +98,8 @@ function aiStatus(): AiStatus {
   return { ready: true, model: model() }
 }
 
-// The OpenRouter key the person entered in eyeoh, kept encrypted by the
-// system (the Keychain on a Mac) in eyeoh's own folder. A key in the
+// The OpenRouter key the person entered in io, kept encrypted by the
+// system (the Keychain on a Mac) in io's own folder. A key in the
 // environment (.env while developing) comes first.
 function keyFile(): string {
   return path.join(app.getPath("userData"), "openrouter.key")
@@ -122,7 +129,7 @@ const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"]
 // so eyeoh-media: serves it and moving the original breaks nothing.
 function copyImage(file: string): ImportedImage {
   const ext = path.extname(file).slice(1).toLowerCase()
-  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("eyeoh can place PNG, JPEG, GIF and WebP images")
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("io can place PNG, JPEG, GIF and WebP images")
   const st = fs.statSync(file)
   if (!st.isFile() || st.size > 50 << 20) throw new Error("that image is too big (50 MB at most)")
   const data = fs.readFileSync(file)
@@ -164,7 +171,7 @@ async function lookAtAsset(file: string): Promise<{ data?: string; text?: string
   const bytes = fs.statSync(full).size
   if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) {
     const img = nativeImage.createFromPath(full)
-    if (img.isEmpty()) return { about: `${file}: an image eyeoh can't read (${ext})` }
+    if (img.isEmpty()) return { about: `${file}: an image io can't read (${ext})` }
     const { width, height } = img.getSize()
     return { data: smallJpeg(img), about: `${file}, ${width}×${height}. To use it in a design: use_asset.` }
   }
@@ -174,9 +181,9 @@ async function lookAtAsset(file: string): Promise<{ data?: string; text?: string
   }
   if (VIDEO_EXTENSIONS.includes(ext)) {
     const data = await worker!.call("frame", { file: full, atMs: 1000, width: 768 })
-    return { data, about: `${file}: a video, ${bytes} bytes; its frame at one second. To edit it, open it in eyeoh.` }
+    return { data, about: `${file}: a video, ${bytes} bytes; its frame at one second. To edit it, open it in io.` }
   }
-  return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which eyeoh can't show you.` }
+  return { about: `${file}: a ${ext || "file"} of ${bytes} bytes, which io can't show you.` }
 }
 
 // The open project: a folder, watched, its recordings read in the background
@@ -278,7 +285,7 @@ async function pump() {
 }
 
 // readRecording reads a video in the folder: its details, then its working
-// copy, transcript, shots and pauses (cached in .eyeoh/index, so reopening
+// copy, transcript, shots and pauses (cached in .io/index, so reopening
 // a project is quick).
 async function readRecording(file: string, dir: string) {
   const info = await worker!.call("probe", { file })
@@ -323,7 +330,7 @@ function projectState(): ProjectState {
   return { project: projectInfo(), boards: s.project.boards, pages: s.pages, recordings: [...known, ...waiting], files: s.listFiles().map(assetEntry), recent: recentProjects(), brand: brandOf(s.readNotes()) }
 }
 
-// Recent projects, newest first, kept in eyeoh's own folder.
+// Recent projects, newest first, kept in io's own folder.
 function recentFile(): string {
   return path.join(app.getPath("userData"), "recent.json")
 }
@@ -331,10 +338,22 @@ function recentFile(): string {
 // The creator's library: looks, effects and transitions for every project,
 // a file each, as skills are for Claude Code.
 function libraryDir(): string {
-  return process.env.EYEOH_LIBRARY_DIR || path.join(os.homedir(), ".eyeoh", "effects")
+  if (process.env.EYEOH_LIBRARY_DIR) return process.env.EYEOH_LIBRARY_DIR
+  const dir = path.join(os.homedir(), ".io", "effects")
+  // From when io was eyeoh.
+  const before = path.join(os.homedir(), ".eyeoh", "effects")
+  if (!fs.existsSync(dir) && fs.existsSync(before)) {
+    try {
+      fs.mkdirSync(path.dirname(dir), { recursive: true })
+      fs.renameSync(before, dir)
+    } catch {
+      // left where it was
+    }
+  }
+  return dir
 }
 
-// allEffects is the library as eyeoh sees it: its own, then the creator's,
+// allEffects is the library as io sees it: its own, then the creator's,
 // then the project's (a later one replaces an earlier of the same name).
 function allEffects(): EffectDef[] {
   const bySlug = new Map<string, EffectDef>()
@@ -342,12 +361,12 @@ function allEffects(): EffectDef[] {
   return [...bySlug.values()]
 }
 
-const LIBRARY_README = `# Your eyeoh library
+const LIBRARY_README = `# Your io library
 
 Looks, effects and transitions for every project: one Markdown file each.
 Add a file here (or ask eyeoh: "make a VHS look") and it shows in the
 library panel, ready for any video. A project can keep its own in
-.eyeoh/effects/.
+.io/effects/.
 
     ---
     name: Sunset
@@ -359,7 +378,7 @@ library panel, ready for any video. A project can keep its own in
     shape: steady              # steady | pulse (rises to the middle, falls)
     duration: 2000             # ms, for effects and transitions
     ---
-    When eyeoh should reach for it.
+    When io should reach for it.
 
 css previews it in the window (blur, brightness, contrast, grayscale,
 hue-rotate, invert, saturate, sepia); overlay is a colour or gradient drawn
@@ -429,7 +448,7 @@ function point(v: unknown): { x: number; y: number } | undefined {
 function openAny(file: string, page?: string, at?: { x: number; y: number }): OpenResult {
   const ext = path.extname(file).slice(1).toLowerCase()
   if (VIDEO_EXTENSIONS.includes(ext)) return { video: grant(file) }
-  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("eyeoh opens videos (mov, mp4, m4v, webm, mkv) and images (png, jpg, gif, webp)")
+  if (!IMAGE_EXTENSIONS.includes(ext)) throw new Error("io opens videos (mov, mp4, m4v, webm, mkv) and images (png, jpg, gif, webp)")
   const s = store()
   s.ensure(path.basename(file, path.extname(file)))
   access.allowDir(s.dir!)
@@ -504,11 +523,11 @@ function grant(file: string): OpenedVideo {
 function openedFile(file: unknown): string {
   if (typeof file !== "string") throw new Error("this needs a file path")
   const p = path.resolve(file)
-  if (!granted.has(p)) throw new Error("eyeoh can only read files you opened")
+  if (!granted.has(p)) throw new Error("io can only read files you opened")
   return p
 }
 
-// checkSender refuses calls from anything but eyeoh's own UI, such as a page
+// checkSender refuses calls from anything but io's own UI, such as a page
 // the window was somehow sent to.
 function checkSender(e: IpcMainInvokeEvent) {
   const url = e.senderFrame?.url
@@ -693,7 +712,7 @@ function start() {
     const s = store()
     const full = s.filePath(file)
     const img = nativeImage.createFromPath(full)
-    if (img.isEmpty()) throw new Error("only images can become boards; ask eyeoh to use the others")
+    if (img.isEmpty()) throw new Error("only images can become boards; ask io to use the others")
     const size = img.getSize()
     const k = Math.min(1, 4096 / Math.max(size.width, size.height))
     const width = Math.max(16, Math.round(size.width * k))
@@ -762,7 +781,7 @@ function start() {
     const total = boardDurationMs(board)
     let r
     try {
-      // Layers and captions are drawn by eyeoh, the way the stage draws them.
+      // Layers and captions are drawn by io, the way the stage draws them.
       const stills = []
       for (const l of board.layers) {
         if (l.atMs >= total) continue
@@ -927,7 +946,7 @@ function start() {
   })
 
   // Keep one of a task's options: the others go, as one step.
-  // The library: looks, effects and transitions, from eyeoh, the creator's
+  // The library: looks, effects and transitions, from io, the creator's
   // library folder and the project.
   ipcMain.handle(IPC.effects, (e): EffectDef[] => {
     checkSender(e)
@@ -1203,7 +1222,7 @@ function start() {
     return { project: true, empty: notesEmpty(projects.readNotes()) }
   })
 
-  // EYEOH.md in the person's own editor, and the assets folder in Finder.
+  // the notes in the person's own editor, and the assets folder in Finder.
   ipcMain.handle(IPC.openNotes, async (e) => {
     checkSender(e)
     const dir = store().ensure("untitled")
@@ -1222,7 +1241,7 @@ function start() {
 
   ipcMain.handle(IPC.showFile, (e, file: unknown) => {
     checkSender(e)
-    if (typeof file !== "string" || !exported.has(file)) throw new Error("eyeoh can only show files it exported")
+    if (typeof file !== "string" || !exported.has(file)) throw new Error("io can only show files it exported")
     shell.showItemInFolder(file)
   })
 
@@ -1233,8 +1252,8 @@ function start() {
   })
 
   if (smoke && process.platform === "darwin") app.dock?.hide()
-  // While developing, eyeoh runs inside Electron's own app, which puts
-  // Electron's icon in the Dock: show eyeoh's. A packaged app has its own.
+  // While developing, io runs inside Electron's own app, which puts
+  // Electron's icon in the Dock: show io's. A packaged app has its own.
   else if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "..", "resources", "icon.png"))
   createWindow()
   if (smoke) void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath() })
@@ -1277,7 +1296,7 @@ function createWindow() {
   w.webContents.on("did-start-loading", () => {
     uiListening = false
   })
-  // The window only ever shows eyeoh's UI. Web links open in the browser.
+  // The window only ever shows io's UI. Web links open in the browser.
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
     return { action: "deny" }
@@ -1290,7 +1309,7 @@ function createWindow() {
   void w.loadURL(devURL ?? `${APP_ORIGIN}/index.html`)
 }
 
-// `eyeoh demo.mov` while eyeoh is open: the running copy opens the file.
+// `io demo.mov` while io is open: the running copy opens the file.
 app.on("second-instance", (_e, argv) => {
   const dir = projectFolderIn(argv.slice(1), app.getAppPath())
   if (dir && dir !== projects?.dir) openProject(dir)

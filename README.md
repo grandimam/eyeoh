@@ -1,22 +1,22 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/mark.svg">
-    <img src="assets/brand/mark-on-light.svg" width="96" height="96" alt="The eyeoh mark: a moon sliced into bands, cut like clips on a timeline">
+    <img src="assets/brand/mark-on-light.svg" width="96" height="96" alt="The io mark: a moon sliced into bands, cut like clips on a timeline">
   </picture>
 </p>
 
-# eyeoh
+# io
 
 **Edit video by saying what you want.** Open a recording, ask for "cut the
-dead air, add captions, and make a 9:16 version", and watch eyeoh's AI edit it.
+dead air, add captions, and make a 9:16 version", and watch io's AI edit it.
 You can always take over by hand: trim a clip, delete words from the
 transcript, drag a title.
 
-eyeoh is a desktop app for macOS and Linux. Your footage stays on your
+io is a desktop app for macOS and Linux. Your footage stays on your
 computer. Only the transcript and a few small frames go to the model.
 
 > [!NOTE]
-> **Early.** Open a recording and eyeoh imports it into a project folder: a
+> **Early.** Open a recording and io imports it into a project folder: a
 > working copy that always plays, the transcript word by word, shots with a
 > frame each, silences and loudness. Select words in the transcript and press
 > ⌫ to cut them; the board plays the cut at once, ⌘Z undoes, and Export
@@ -32,15 +32,15 @@ computer. Only the transcript and a few small frames go to the model.
 
 ## What it's for
 
-eyeoh starts with **screen recordings and product demos**. A narrated
+io starts with **screen recordings and product demos**. A narrated
 recording goes in. A tight cut comes out, with captions, a title card, an end
 card and a 9:16 version for social.
 
-**What eyeoh isn't:**
+**What io isn't:**
 
 - **Not a pro editor.** No multi-track timeline, keyframe graphs or color
   wheels. The interface is a chat and a stage.
-- **Not a video generator.** eyeoh edits footage you bring.
+- **Not a video generator.** io edits footage you bring.
 - **Not your footage on someone else's server.** Importing, transcribing and
   rendering all run on your machine.
 
@@ -50,7 +50,7 @@ The AI never touches pixels. It edits a **project file** that describes the
 cut: which parts of which recordings play, plus titles, captions and audio
 settings. The stage plays the project at once, and only export renders a video
 file. So every change can be undone, three versions of a cut cost almost
-nothing, and the AI can only make changes that eyeoh's actions allow.
+nothing, and the AI can only make changes that io's actions allow.
 [More in the design](docs/design.md#the-one-rule-the-ai-edits-the-project-never-the-pixels).
 
 ## Development
@@ -112,7 +112,7 @@ docs/          the design
 
 ## The name
 
-eyeoh is Io, spelled out: the innermost of Jupiter's large moons, and the most
+io is Io, spelled out: the innermost of Jupiter's large moons, and the most
 volcanically active world in the solar system. It keeps reshaping its own
 surface. It's a sibling of [jove](https://jove.run), and its mark is a moon cut
 like clips on a timeline. The mark, colors, type and icons are in

@@ -10,7 +10,7 @@ const words = [
   { text: "um", startMs: 400, endMs: 600 },
   { text: "this", startMs: 700, endMs: 900 },
   { text: "is", startMs: 950, endMs: 1050 },
-  { text: "eyeoh.", startMs: 1100, endMs: 1600 },
+  { text: "io.", startMs: 1100, endMs: 1600 },
 ]
 const index = { transcript: "done" as const, words, shots: [{ startMs: 0, endMs: 6000 }], silences: [{ startMs: 1700, endMs: 6000 }], loudnessLufs: -19.2 }
 const ctx = (over: Partial<BoardContext> = {}): BoardContext => ({
@@ -122,7 +122,7 @@ describe("Assistant", () => {
     expect(JSON.stringify(kept)).not.toContain('"type":"image"')
     expect(JSON.stringify(kept)).toContain("not kept")
     expect(kept!.told).toEqual(["s"])
-    // eyeoh reopened: a new assistant, the same chat.
+    // io reopened: a new assistant, the same chat.
     await new Assistant(call, "m").ask("and now?", ctx(), hooks({ loadChat: () => JSON.parse(JSON.stringify(kept)) }).h, "c1")
     const msgs = requests[2]!.messages
     expect(msgs).toHaveLength(5)
@@ -147,7 +147,7 @@ describe("Assistant", () => {
     expect(second).toHaveLength(3)
     const latest = second[2]!.content as Anthropic.TextBlockParam[]
     expect(latest).toHaveLength(2) // the notes, and the task; not the index again
-    expect(latest[1]!.text).toContain('Selected in the script: words 2–4 ("this is eyeoh.")')
+    expect(latest[1]!.text).toContain('Selected in the script: words 2–4 ("this is io.")')
     expect(latest[1]!.text).toContain("The playhead is at 900 ms")
     a.forget("b1")
   })
@@ -180,12 +180,12 @@ describe("Assistant", () => {
 describe("layers and designs", () => {
   it("adds a title card to a video, then changes and removes layers by id", async () => {
     const { call } = scripted([
-      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>eyeoh</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
+      { content: [tool("t1", "add_layer", { at_ms: 0, duration_ms: 2500, html: "<h1>io</h1>", css: "h1{color:#fff}" }), tool("t2", "add_layer", { at_ms: 4000, duration_ms: 2000, html: "<p>end</p>", css: "" })], stop: "tool_use" },
       { content: [tool("t3", "update_layer", { id: "l1", duration_ms: 3000 }), tool("t4", "remove_layer", { id: "l2" }), tool("t5", "remove_layer", { id: "l9" })], stop: "tool_use" },
       { content: [text("Added a title card.")], stop: "end_turn" },
     ])
     const r = await new Assistant(call, "m").ask("add a title", ctx(), hooks().h)
-    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>eyeoh</h1>", css: "h1{color:#fff}" }])
+    expect(video(r).layers).toEqual([{ id: "l1", atMs: 0, durationMs: 3000, html: "<h1>io</h1>", css: "h1{color:#fff}" }])
     expect(r.actions).toEqual(["added a layer", "added a layer", "changed a layer", "removed a layer"])
   })
 
@@ -317,7 +317,7 @@ describe("the agent", () => {
     expect(noted).toEqual(["the audience is beginners"])
     expect(plans.at(-1)!.every((p) => p.status === "done")).toBe(true)
     expect(r.plan).toEqual(plans.at(-1))
-    expect(r.actions).toContain("noted in EYEOH.md: the audience is beginners")
+    expect(r.actions).toContain("noted: the audience is beginners")
   })
 
   it("asks the creator, and waits for the answer", async () => {
@@ -334,7 +334,7 @@ describe("the agent", () => {
 
   it("finds where something is said, as said or close", () => {
     const rec = { source, index: { ...index, words: [...words, { text: "It", startMs: 2000, endMs: 2100 }, { text: "really", startMs: 2100, endMs: 2300 }, { text: "helps", startMs: 2300, endMs: 2500 }, { text: "beginners.", startMs: 2500, endMs: 2900 }] } }
-    expect(searchFootage([rec], "this is")).toEqual(['"demo" words 2–3 (700–1050 ms): …So um [this] [is] eyeoh. It really helps beginners.…'])
+    expect(searchFootage([rec], "this is")).toEqual(['"demo" words 2–3 (700–1050 ms): …So um [this] [is] io. It really helps beginners.…'])
     expect(searchFootage([rec], "helps a beginner")[0]).toContain("words 7–8")
     expect(searchFootage([rec], "nothing here")).toEqual([])
   })
@@ -444,7 +444,7 @@ describe("what the AI is told", () => {
     const d = describeRecording({ source, index })
     expect(d).toContain('The recording "demo": 6.00 s (6000 ms), 1920×1080, 30 fps, loudness -19.2 LUFS.')
     expect(d).toContain("Pauses of half a second or more (start–end ms): 1700–6000")
-    expect(d).toContain("4 1100–1600 eyeoh.")
+    expect(d).toContain("4 1100–1600 io.")
     expect(describeRecording({ source, index: { transcript: "no-audio", words: [], shots: [], silences: [], loudnessLufs: null } })).toContain("No transcript: the recording has no sound.")
   })
 

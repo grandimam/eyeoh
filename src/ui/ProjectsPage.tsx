@@ -16,7 +16,7 @@ export function ProjectsPage({ recent, onOpen, onNewProject, onOpenRecent }: Pro
   if (!onOpen) {
     return (
       <div className="grid h-full place-items-center">
-        <p className="text-fg2">Open eyeoh in its own window to begin.</p>
+        <p className="text-fg2">Open io in its own window to begin.</p>
       </div>
     )
   }
@@ -70,7 +70,7 @@ export function ProjectsPage({ recent, onOpen, onNewProject, onOpenRecent }: Pro
           <div className="grid gap-4 md:grid-cols-3">
             {[
               { icon: FolderOpen, title: "A project is a folder", text: "Your recordings, pictures, music and notes, organised however you like. Open one you have, or start a new one." },
-              { icon: Sparkles, title: "eyeoh reads it", text: "It transcribes and watches every recording on its own, and keeps what it learns about your channel in EYEOH.md." },
+              { icon: Sparkles, title: "io reads it", text: "It transcribes and watches every recording on its own, and keeps what it learns about your channel." },
               { icon: MessageSquare, title: "Ask for what you want", text: "“Cut the pauses”, “make three thumbnails”, “a Short from the best part”: it does the work, and you touch it up." },
             ].map((s) => (
               <div key={s.title} className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-4">

@@ -36,13 +36,13 @@ describe("components", () => {
     expect(html).toContain("object-view-box:inset(0% 0% 0% 20%)")
     expect(html).toContain("brightness(80%)")
     expect(html).toContain("scale:-1 1")
-    // Nothing but eyeoh's own pictures.
+    // Nothing but io's own pictures.
     expect(cleanProps(k, { src: "https://evil.example/x.jpg" }, DEFAULT_BRAND).src).toBe("")
   })
 })
 
 describe("the brand", () => {
-  it("is read from EYEOH.md's Brand section, with defaults for what's left out", () => {
+  it("is read from the notes' Brand section, with defaults for what's left out", () => {
     const notes = "# EYEOH.md\n\n## Brand\n- Heading font: Fraunces\n- Colours: #0b0b0b, #fafafa, #ff5a1f (background, text, accent)\n- Logo: brand/logo.png\n\n## Notes\n- Colours: #123456\n"
     const b = parseBrand(notes, (f) => `eyeoh-media://file/${f}`)
     expect(b).toEqual({ heading: "Fraunces", body: "Inter", colors: { background: "#0b0b0b", text: "#fafafa", accent: "#ff5a1f" }, logo: "eyeoh-media://file/brand/logo.png" })

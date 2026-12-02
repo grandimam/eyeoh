@@ -1,5 +1,5 @@
-// The agent: eyeoh's AI works on the whole project the way Claude Code works
-// on a repo. It reads EYEOH.md (what to know about the channel), sees every
+// The agent: io's AI works on the whole project the way Claude Code works
+// on a repo. It reads the notes (what to know about the channel), sees every
 // board, recording and asset, and carries a task through: it plans (and
 // shows the plan), watches and searches footage, edits any board, makes
 // designs, looks at what it made to check it, asks the creator when a
@@ -47,7 +47,7 @@ export interface Index {
   loudnessLufs: number | null
 }
 
-// A recording and what eyeoh knows about it.
+// A recording and what io knows about it.
 export interface Recording {
   source: Source
   index: Index
@@ -61,9 +61,9 @@ export interface BoardContext {
   boards?: Board[] // every board in the project (the selected one, if left out)
   recordings?: Recording[] // every imported recording (the selected one's, if left out)
   sourceOf?: Record<string, string> // which recording each video board plays
-  notes?: string // EYEOH.md
+  notes?: string // the notes
   assets?: Asset[] // the files in the project folder
-  brand?: Brand // from EYEOH.md's Brand section
+  brand?: Brand // from the notes' Brand section
   effects?: EffectDef[] // the library: looks, effects and transitions
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
@@ -83,16 +83,16 @@ export interface AskHooks {
   render?: (board: DesignBoard) => Promise<string> // a design as export draws it: a JPEG, base64
   lookAtAsset?: (file: string) => Promise<{ data?: string; text?: string; about: string }> // a picture (JPEG, base64), or text
   assetUrl?: (file: string) => string // an asset's URL, for a design
-  remember?: (note: string) => void // a line added to EYEOH.md
-  writeNotes?: (text: string) => void // EYEOH.md, written whole
+  remember?: (note: string) => void // a line added to the notes
+  writeNotes?: (text: string) => void // the notes, written whole
   askCreator?: (question: string, options: string[]) => Promise<string> // waits for the answer
-  setBrand?: (section: string) => void // EYEOH.md's Brand section, rewritten
+  setBrand?: (section: string) => void // the notes' Brand section, rewritten
   saveRecipe?: (name: string, description: string, prompt: string) => string // its name, cleaned
   writeTextFile?: (file: string, text: string) => string // its path in the folder
   saveComponent?: (c: CustomComponent) => void // a component of the project's own, saved and known
   saveEffect?: (d: EffectDef) => void // a look, effect or transition, into the creator's library (every project)
   // The chat's conversation, kept with the project, so it carries on after
-  // eyeoh is reopened (as Claude Code resumes a session).
+  // io is reopened (as Claude Code resumes a session).
   loadChat?: () => SavedConversation | null
   saveChat?: (c: SavedConversation) => void
   signal: AbortSignal
@@ -158,7 +158,7 @@ export class Assistant {
       told.add(ctx.recording.source.id)
     }
     const notes = ctx.notes?.trim()
-    content.push({ type: "text", text: notes ? `The creator's notes (EYEOH.md), which come first:\n${notes}` : "There are no notes yet (EYEOH.md is empty): you don't know the channel or its audience. If that matters for this task, ask, or suggest /init." })
+    content.push({ type: "text", text: notes ? `The creator's notes, which come first:\n${notes}` : "There are no notes yet: you don't know the channel or its audience. If that matters for this task, ask, or suggest /init." })
     const about = target ? describe(target, ctx.recording?.source ?? null) : "Nothing is selected on the canvas."
     content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
@@ -220,7 +220,7 @@ export class Assistant {
     try {
       hooks.saveChat?.({ messages: withoutImages(messages), told: [...told] })
     } catch {
-      // kept in memory; it's lost only when eyeoh quits
+      // kept in memory; it's lost only when io quits
     }
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
@@ -259,10 +259,10 @@ function changedDrafts(drafts: Map<string, Board>, originals: Map<string, Board>
   return [...drafts.values()].filter((b) => originals.get(b.id) !== b)
 }
 
-const SYSTEM = `You are eyeoh, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (EYEOH.md), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
+const SYSTEM = `You are io, an agent that makes YouTube videos and everything around them (thumbnails, title and end cards, Shorts, posts) with a creator, inside their project, the way Claude Code works in a repo. The project is a folder: their recordings and other files (organised however they like), their notes (the notes), and the boards on the canvas. "@path" in a task names a file in the folder. You work through the tools; you never touch pixels or files directly. The creator watches every change as you make it, and can undo everything you did for one task in a single step.
 
 How to work:
-- The notes (EYEOH.md) say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. When the creator tells you something lasting about the channel, the audience or their preferences, save it with remember.
+- The notes say who the channel is for and how it looks and sounds. Follow them; they outrank your own taste. When the creator tells you something lasting about the channel, the audience or their preferences, save it with remember.
 - Understand before you act. Read what the task needs: read_recording for a recording's transcript, search_footage to find where something is said, look_at for a moment, look_at_asset for the other files in the folder.
 - For a task of more than a couple of steps, set a plan with plan first, and update it as you go (one step "doing" at a time, mark steps done). Small requests need no plan.
 - Do the work with the tools. Any board can be worked on by name with the board field; without it, tools act on the selected board. Recordings are assets: to cut one that has no board yet, make one with new_video_board.
@@ -286,7 +286,7 @@ Looks, effects and transitions come from the library: apply_effect, by name. Whe
 
 Components, before HTML:
 - The common pieces are built in, as components with fields: ${COMPONENTS.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}.
-- Use them: add_component to put one on a design (or over a video, as a layer), update_component to change its fields. Crops, brightness, flips and the like are fields of an image component, never CSS you write. Components use the brand (EYEOH.md's Brand section; set it with set_brand when the creator tells you their fonts, colours or logo).
+- Use them: add_component to put one on a design (or over a video, as a layer), update_component to change its fields. Crops, brightness, flips and the like are fields of an image component, never CSS you write. Components use the brand (the notes' Brand section; set it with set_brand when the creator tells you their fonts, colours or logo).
 - Write HTML and CSS yourself only for what no component covers: a layout or effect that's particular to this piece. Mix both freely on one design.
 
 HTML and CSS, for layers and designs:
@@ -403,7 +403,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   },
   save_recipe: { name: "save_recipe", description: "Save a recipe: a task the creator asks for again and again, run later as /name in the ask box. prompt is the task, written as you'd want to be asked it, with $ARGUMENTS where what they type after the name goes. Only when the creator asks to save one.", input_schema: obj({ name: { type: "string", description: "lowercase, with dashes" }, description: { type: "string", description: "one line, shown in the list" }, prompt: { type: "string" } }, ["name", "description", "prompt"]) },
   write_text_file: { name: "write_text_file", description: "Write a text file into the project folder: titles, a description, chapters, a script, subtitles. Markdown (.md), plain text, .srt, .vtt, .csv or .json only; a path in the folder, made if it's new, replaced if it's there.", input_schema: obj({ path: { type: "string" }, text: { type: "string" } }, ["path", "text"]) },
-  set_brand: { name: "set_brand", description: "Set the channel's brand in EYEOH.md, which every component uses: fonts (from the bundled list), colours (background, text, accent as hex) and a logo (a file in the folder). Fields left out stay as they are.", input_schema: obj({ heading_font: { type: "string" }, body_font: { type: "string" }, background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, logo: { type: "string" } }) },
+  set_brand: { name: "set_brand", description: "Set the channel's brand in the notes, which every component uses: fonts (from the bundled list), colours (background, text, accent as hex) and a logo (a file in the folder). Fields left out stay as they are.", input_schema: obj({ heading_font: { type: "string" }, body_font: { type: "string" }, background: { type: "string" }, text: { type: "string" }, accent: { type: "string" }, logo: { type: "string" } }) },
   new_video_board: { name: "new_video_board", description: "Make a video board that plays a recording whole, to cut and work on: recordings are assets until a board is made from one. Only when the task needs a new cut; to change an existing board, name it instead.", input_schema: obj({ recording: recordingProp, name: { type: "string", description: "the board's name; the recording's, if left out" } }) },
   arrange: { name: "arrange", description: "Video: make the board play these ranges, in this order, each from any recording (by name): a cut of several takes, the best of each part, or parts moved around. Ranges are ms of their recording. Replaces the board's clips.", input_schema: obj({ board: boardProp, clips: { type: "array", minItems: 1, items: obj({ recording: { type: "string" }, from_ms: { type: "integer" }, to_ms: { type: "integer" } }, ["recording", "from_ms", "to_ms"]) } }, ["clips"]) },
   plan: { name: "plan", description: "Set or update your plan for this task, shown to the creator as a checklist. Send the whole list each time: one step 'doing', the rest 'pending' or 'done'.", input_schema: obj({ items: { type: "array", minItems: 1, items: obj({ text: { type: "string" }, status: { type: "string", enum: ["pending", "doing", "done"] } }, ["text", "status"]) } }, ["items"]) },
@@ -412,8 +412,8 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   look_at_board: { name: "look_at_board", description: "See a board as it is now, to check your work: a design as export draws it, or a video board's frame at a time in the cut (at_ms; captions and layers aren't drawn).", input_schema: obj({ board: boardProp, at_ms: { type: "integer" } }) },
   look_at_asset: { name: "look_at_asset", description: "Look at a file in the project folder: an image you see, a text file you read, a video's first frame.", input_schema: obj({ file: { type: "string", description: "its path in the project folder, as listed" } }, ["file"]) },
   use_asset: { name: "use_asset", description: "Get the URL of an image in the project folder, for an <img src> or a CSS url() in a design or layer.", input_schema: obj({ file: { type: "string", description: "its path in the project folder" } }, ["file"]) },
-  remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to EYEOH.md, so every later task knows it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
-  write_notes: { name: "write_notes", description: "Write EYEOH.md whole, in Markdown, keeping its headings (The channel, The audience, Style, Rules, Notes). For /init, or when the creator asks to rewrite the notes.", input_schema: obj({ text: { type: "string" } }, ["text"]) },
+  remember: { name: "remember", description: "Save a lasting fact about the channel, its audience or the creator's preferences to the notes, so every later task knows it. One short line.", input_schema: obj({ note: { type: "string" } }, ["note"]) },
+  write_notes: { name: "write_notes", description: "Write the notes whole, in Markdown, keeping its headings (The channel, The audience, Style, Rules, Notes). For /init, or when the creator asks to rewrite the notes.", input_schema: obj({ text: { type: "string" } }, ["text"]) },
   ask_creator: { name: "ask_creator", description: "Ask the creator something and wait for the answer: a decision that's theirs. Give up to five short options when you can; they can also answer in their own words.", input_schema: obj({ question: { type: "string" }, options: { type: "array", maxItems: 5, items: { type: "string" } } }, ["question"]) },
 }
 
@@ -743,7 +743,7 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const section = brandSection({ heading: a.heading_font, body: a.body_font, colors, ...(a.logo ? { logo: a.logo.replace(/^@/, "") } : {}) }, st.brand)
       st.hooks.setBrand(section)
       st.brand = { ...st.brand, ...(a.heading_font ? { heading: a.heading_font } : {}), ...(a.body_font ? { body: a.body_font } : {}), colors: { ...st.brand.colors, ...colors } }
-      return { action: "set the brand in EYEOH.md", content: `The brand is set: ${section.replace(/\n/g, "; ")}` }
+      return { action: "set the brand", content: `The brand is set: ${section.replace(/\n/g, "; ")}` }
     }
     case "new_video_board": {
       const a = parse(inputs.new_video_board, raw)
@@ -805,13 +805,13 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
       const a = parse(inputs.remember, raw)
       if (!st.hooks.remember) throw new Error("notes can't be saved here")
       st.hooks.remember(a.note)
-      return { action: `noted in EYEOH.md: ${a.note}`, content: "Saved to EYEOH.md." }
+      return { action: `noted: ${a.note}`, content: "Saved to the notes." }
     }
     case "write_notes": {
       const a = parse(inputs.write_notes, raw)
       if (!st.hooks.writeNotes) throw new Error("notes can't be written here")
       st.hooks.writeNotes(a.text)
-      return { action: "wrote EYEOH.md", content: "EYEOH.md is written." }
+      return { action: "wrote the notes", content: "The notes are written." }
     }
     case "ask_creator": {
       const a = parse(inputs.ask_creator, raw)

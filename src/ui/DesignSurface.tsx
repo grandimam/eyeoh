@@ -1,6 +1,6 @@
 // DesignSurface: a design board on the canvas, drawn the way export draws it
 // and, while its board is selected, edited by hand. The design is written
-// once into an iframe sandboxed with scripts off (same origin, so eyeoh can
+// once into an iframe sandboxed with scripts off (same origin, so io can
 // reach its elements and it can load the bundled fonts); later changes patch
 // that document in place, so nothing flashes.
 //
@@ -297,7 +297,7 @@ export function DesignSurface({ design, scale, active, tool, selected, onSelect,
           cover.style.background = color
           commit("change the background")
         } else {
-          const css = `${shown.current.css.replace(/\n?\/\* eyeoh background \*\/[^\n]*/g, "")}\n/* eyeoh background */ html,body{background:${color}}`
+          const css = `${shown.current.css.replace(/\n?\/\* io background \*\/[^\n]*/g, "")}\n/* io background */ html,body{background:${color}}`
           shown.current.css = css
           const style = b.ownerDocument.querySelector("style[data-design-css]")
           if (style) style.textContent = safeCss(css)

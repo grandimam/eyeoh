@@ -3,12 +3,12 @@
 // as documents that can't do anything: the stage shows them in an iframe
 // sandboxed with no permissions (no scripts, no same origin), export draws
 // them in a hidden window with JavaScript off, and the document's own policy
-// allows nothing but inline styles and images from eyeoh (frames of the
+// allows nothing but inline styles and images from io (frames of the
 // recording) or data: URLs. Tags that could navigate or load something are
 // removed first.
 // See docs/design.md, "Hard parts".
 
-// Fonts come from eyeoh itself ('self': the canvas's own origin) or are
+// Fonts come from io itself ('self': the canvas's own origin) or are
 // inlined (export).
 const POLICY = "default-src 'none'; img-src eyeoh-media: data:; style-src 'unsafe-inline'; font-src 'self' data:"
 const DROP = /<\s*\/?\s*(script|iframe|frame|frameset|object|embed|meta|base|link|form|portal|noscript)\b[^>]*>/gi

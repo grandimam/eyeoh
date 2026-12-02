@@ -28,7 +28,7 @@ interface DockProps {
   indexes: Record<string, VideoIndex> // every read recording, by source id, for a cut of several
   onRemoveEffect?: (id: string) => void
   names: Record<string, string> // their names
-  // What eyeoh did to this recording on its own, until dismissed.
+  // What io did to this recording on its own, until dismissed.
   pass?: { items: FirstPassItem[]; onToggle: (item: FirstPassItem) => void; onDismiss: () => void }
 }
 

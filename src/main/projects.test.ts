@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { Project, type VideoBoard } from "../shared/project"
+import { emptyProject, Project, type VideoBoard } from "../shared/project"
 import { folderName, NOTES_TEMPLATE, notesEmpty, ProjectStore, sourceId } from "./projects"
 
 const info = { durationMs: 5000, width: 640, height: 360, fps: 30, videoCodec: "h264", hasAudio: true, sizeBytes: 1000 }
@@ -21,7 +21,7 @@ describe("ProjectStore", () => {
     fs.rmSync(videos, { recursive: true, force: true })
   })
 
-  const read = (dir: string) => Project.parse(JSON.parse(fs.readFileSync(path.join(dir, ".eyeoh", "project.json"), "utf8")))
+  const read = (dir: string) => Project.parse(JSON.parse(fs.readFileSync(path.join(dir, ".io", "project.json"), "utf8")))
 
   it("starts a project named after the first video, with a board that plays it", () => {
     const store = new ProjectStore(root)
@@ -33,7 +33,7 @@ describe("ProjectStore", () => {
     expect(p.sources).toEqual([{ id: r.sourceId, file: path.join(videos, "launch demo.mov"), durationMs: 5000, width: 640, height: 360, fps: 30, hasAudio: true }])
     expect(p.boards).toHaveLength(1)
     expect(p.boards[0]).toMatchObject({ id: r.boardId, name: "launch demo", clips: [{ source: r.sourceId, inMs: 0, outMs: 5000 }] })
-    expect(fs.existsSync(path.join(store.dir!, ".eyeoh", "media"))).toBe(true)
+    expect(fs.existsSync(path.join(store.dir!, ".io", "media"))).toBe(true)
     expect(fs.readdirSync(store.dir!).filter((f) => f.endsWith(".part"))).toEqual([])
   })
 
@@ -223,7 +223,7 @@ describe("ProjectStore", () => {
     expect(dropped.at).toEqual({ x: 5000, y: 300 })
   })
 
-  it("keeps notes (EYEOH.md) and an assets folder in the project", () => {
+  it("keeps notes (hidden, io's own) and an assets folder in the project", () => {
     const store = new ProjectStore(root)
     store.addDesign("thumbnail")
     expect(store.readNotes()).toBe(NOTES_TEMPLATE)
@@ -234,16 +234,16 @@ describe("ProjectStore", () => {
     expect(notes.endsWith("## Notes\n- The audience is beginners.\n- Captions always on.\n")).toBe(true)
     expect(notesEmpty(notes)).toBe(false)
     // The folder's files: everything but what's hidden, a few folders
-    // down; nothing outside it, nothing in .eyeoh.
+    // down; nothing outside it, nothing in .io.
     const dir = store.dir!
     fs.mkdirSync(path.join(dir, "thumbs"))
     fs.writeFileSync(path.join(dir, "logo.png"), "png")
     fs.writeFileSync(path.join(dir, "thumbs", "ep1.jpg"), "jpg")
     fs.writeFileSync(path.join(dir, ".DS_Store"), "")
-    expect(store.listFiles().map((f) => f.path)).toEqual(["EYEOH.md", "logo.png", "thumbs/ep1.jpg"])
+    expect(store.listFiles().map((f) => f.path)).toEqual(["logo.png", "thumbs/ep1.jpg"]) // the notes are io's own, hidden
     expect(store.filePath("@thumbs/ep1.jpg")).toBe(path.join(dir, "thumbs", "ep1.jpg"))
     expect(() => store.filePath("../elsewhere.png")).toThrow(/isn't in the project folder/)
-    expect(() => store.filePath(".eyeoh/project.json")).toThrow(/isn't in the project folder/)
+    expect(() => store.filePath(".io/project.json")).toThrow(/isn't in the project folder/)
     expect(() => store.filePath("nope.png")).toThrow(/there's no/)
     // A file from outside is copied in, under its own name or a numbered one.
     const outside = path.join(videos, "logo.png")
@@ -259,7 +259,8 @@ describe("ProjectStore", () => {
     const store = new ProjectStore(root)
     store.open(folder)
     expect(store.project!.name).toBe("episode 12")
-    expect(fs.existsSync(path.join(folder, "EYEOH.md"))).toBe(true)
+    expect(fs.existsSync(path.join(folder, ".io", "notes.md"))).toBe(true)
+    expect(fs.existsSync(path.join(folder, "EYEOH.md"))).toBe(false)
     const { sourceId: id } = store.addSource(path.join(folder, "teaser.mp4"), info)
     const made = store.addVideoBoard(id).boards[0]!
     // Saved by its path in the folder, so the folder can move.
@@ -290,7 +291,22 @@ describe("ProjectStore", () => {
     expect(again.readChat("c1")).toBeNull()
   })
 
-    it("names exports after the board and never overwrites one", () => {
+    it("brings a project from before the rename: its folder, the paths in its files, its notes", () => {
+    const folder = path.join(root, "old one")
+    fs.mkdirSync(path.join(folder, ".eyeoh"), { recursive: true })
+    const file = path.join(folder, ".eyeoh", "media", "frames", "a.jpg")
+    fs.writeFileSync(path.join(folder, ".eyeoh", "project.json"), JSON.stringify(emptyProject("old one")) + "\n")
+    fs.writeFileSync(path.join(folder, ".eyeoh", "chats.json"), JSON.stringify([{ url: `eyeoh-media://file/${encodeURIComponent(file)}` }]))
+    fs.writeFileSync(path.join(folder, "EYEOH.md"), "# EYEOH.md\n\nBeginners.\n")
+    const store = new ProjectStore(root)
+    store.open(folder)
+    expect(fs.existsSync(path.join(folder, ".eyeoh"))).toBe(false)
+    expect(fs.readFileSync(path.join(folder, ".io", "notes.md"), "utf8")).toContain("Beginners.")
+    expect(fs.existsSync(path.join(folder, "EYEOH.md"))).toBe(false)
+    expect(fs.readFileSync(path.join(folder, ".io", "chats.json"), "utf8")).toContain(encodeURIComponent(path.join(folder, ".io", "media", "frames", "a.jpg")))
+  })
+
+  it("names exports after the board and never overwrites one", () => {
     const store = new ProjectStore(root)
     store.addVideo(path.join(videos, "launch demo.mov"), info)
     const first = store.exportPath("launch demo")
@@ -304,8 +320,8 @@ describe("ProjectStore", () => {
   it("puts working copies and indexes inside the project", () => {
     const store = new ProjectStore(root)
     const { sourceId: id } = store.addVideo(path.join(videos, "teaser.mp4"), info)
-    expect(store.proxyPath(id)).toBe(path.join(store.dir!, ".eyeoh", "media", `${id}.mp4`))
-    expect(store.indexDir(id)).toBe(path.join(store.dir!, ".eyeoh", "index", id))
+    expect(store.proxyPath(id)).toBe(path.join(store.dir!, ".io", "media", `${id}.mp4`))
+    expect(store.indexDir(id)).toBe(path.join(store.dir!, ".io", "index", id))
     expect(() => new ProjectStore(root).proxyPath(id)).toThrow("no project is open")
   })
 })

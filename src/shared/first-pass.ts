@@ -1,4 +1,4 @@
-// The first pass: what eyeoh does to a recording on its own once it's
+// The first pass: what io does to a recording on its own once it's
 // imported, before anyone asks. Only the obvious, and only what's free and
 // sure: long pauses tightened, filler words cut, captions on, the loudness
 // evened out. Each is an item that can be taken back on its own, and whether
@@ -18,7 +18,7 @@ export type FirstPassId = "pauses" | "fillers" | "captions" | "loudness"
 
 export interface FirstPassItem {
   id: FirstPassId
-  label: string // what eyeoh did: "Tightened 14 pauses"
+  label: string // what io did: "Tightened 14 pauses"
   detail: string // by how much: "1:12 shorter"
   ranges: Array<{ inMs: number; outMs: number }> // what it cut, of the recording
   edits: Edit[] // to do it

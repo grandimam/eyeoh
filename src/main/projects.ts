@@ -1,9 +1,9 @@
 // A project is a folder, as a repo is for Claude Code: the creator's files,
-// organised however they like (recordings, logos, music, notes), EYEOH.md
-// at the top (what eyeoh should know about the channel, read before every
-// task, as Claude Code reads CLAUDE.md), exports/ for what eyeoh renders, and
-// eyeoh's own working files hidden in .eyeoh/, as git keeps .git: the edit
-// (project.json), working copies (media/) and what eyeoh knows about each
+// organised however they like (recordings, logos, music, notes), the notes
+// at the top (what io should know about the channel, read before every
+// task, as Claude Code reads CLAUDE.md), exports/ for what io renders, and
+// io's own working files hidden in .io/, as git keeps .git: the edit
+// (project.json), working copies (media/) and what io knows about each
 // recording (index/). Recordings inside the folder are saved by their path
 // in it, so the folder can move.
 // Pure Node, so it's tested without Electron.
@@ -48,6 +48,34 @@ export function readEffectDir(dir: string, origin: EffectDef["origin"]): EffectD
   }
 }
 
+// migrateFolder brings a project from before the rename (io became io):
+// its hidden folder, with the paths saved in its files (pictures in designs
+// link to its media), and its notes, once a visible EYEOH.md, moved inside.
+function migrateFolder(abs: string) {
+  const old = path.join(abs, ".eyeoh")
+  const now = path.join(abs, EYEOH_DIR)
+  if (fs.existsSync(old) && !fs.existsSync(now)) {
+    fs.renameSync(old, now)
+    for (const rel of fs.readdirSync(now, { recursive: true }) as string[]) {
+      if (!rel.endsWith(".json")) continue
+      const f = path.join(now, rel)
+      try {
+        const text = fs.readFileSync(f, "utf8")
+        const next = text.split("%2F.eyeoh%2F").join("%2F.io%2F").split("/.eyeoh/").join("/.io/")
+        if (next !== text) fs.writeFileSync(f, next)
+      } catch {
+        // not a file it can read
+      }
+    }
+  }
+  const oldNotes = path.join(abs, "EYEOH.md")
+  const notes = path.join(abs, NOTES_FILE)
+  if (fs.existsSync(oldNotes) && !fs.existsSync(notes)) {
+    fs.mkdirSync(path.dirname(notes), { recursive: true })
+    fs.renameSync(oldNotes, notes)
+  }
+}
+
 const MAX_CHECKPOINTS = 40 // tasks whose steps are kept
 
 export interface BoardChange {
@@ -88,6 +116,7 @@ export class ProjectStore {
   // named after it. Undo starts afresh.
   open(dir: string): Project {
     const abs = path.resolve(dir)
+    migrateFolder(abs)
     fs.mkdirSync(path.join(abs, EYEOH_DIR, "media"), { recursive: true })
     fs.mkdirSync(path.join(abs, EYEOH_DIR, "index"), { recursive: true })
     if (!fs.existsSync(path.join(abs, NOTES_FILE))) fs.writeFileSync(path.join(abs, NOTES_FILE), NOTES_TEMPLATE)
@@ -135,7 +164,7 @@ export class ProjectStore {
     this.undone = []
   }
 
-  // The notes: EYEOH.md, what eyeoh should know about the channel.
+  // The notes: the notes, what io should know about the channel.
   get notesPath(): string {
     return path.join(this.need(), NOTES_FILE)
   }
@@ -164,7 +193,7 @@ export class ProjectStore {
     this.writeNotes(`${text.slice(0, end).trimEnd()}\n${line}\n${next < 0 ? "" : `\n${text.slice(next + 1)}`}`)
   }
 
-  // setBrand writes EYEOH.md's Brand section, in place (or before Notes).
+  // setBrand writes the notes' Brand section, in place (or before Notes).
   setBrand(section: string) {
     const text = this.readNotes() || NOTES_TEMPLATE
     const at = text.search(/^## Brand[ \t]*$/m)
@@ -177,8 +206,8 @@ export class ProjectStore {
   }
 
   // Chats, as Claude Code keeps sessions: the list the creator sees, in
-  // .eyeoh/chats.json, and each chat's conversation with the agent, in
-  // .eyeoh/chats/<id>.json.
+  // .io/chats.json, and each chat's conversation with the agent, in
+  // .io/chats/<id>.json.
   readChats(): unknown[] {
     try {
       const list: unknown = JSON.parse(fs.readFileSync(path.join(this.need(), EYEOH_DIR, "chats.json"), "utf8"))
@@ -221,7 +250,7 @@ export class ProjectStore {
     }
   }
 
-  // Each task's checkpoints, in .eyeoh/checkpoints/<id>.json: the latest
+  // Each task's checkpoints, in .io/checkpoints/<id>.json: the latest
   // ones (older tasks can still be undone, one whole task at a time).
   writeCheckpoints(id: string, checkpoints: unknown) {
     if (!/^[a-z0-9_-]{1,80}$/i.test(id)) throw new Error(`"${id}" isn't a task`)
@@ -245,13 +274,13 @@ export class ProjectStore {
     }
   }
 
-  // The project's own effects, in .eyeoh/effects/<slug>.md (the creator's
+  // The project's own effects, in .io/effects/<slug>.md (the creator's
   // library, for every project, is read by main).
   listEffects(): EffectDef[] {
     return readEffectDir(path.join(this.need(), EYEOH_DIR, "effects"), "project")
   }
 
-  // The project's own components, in .eyeoh/components/<kind>.json.
+  // The project's own components, in .io/components/<kind>.json.
   listComponents(): CustomComponent[] {
     const dir = path.join(this.need(), EYEOH_DIR, "components")
     try {
@@ -277,7 +306,7 @@ export class ProjectStore {
     fs.writeFileSync(path.join(dir, `${c.kind}.json`), JSON.stringify(c, null, 2) + "\n")
   }
 
-  // The project's own recipes, in .eyeoh/recipes/<name>.md.
+  // The project's own recipes, in .io/recipes/<name>.md.
   listRecipes(): Recipe[] {
     const dir = path.join(this.need(), EYEOH_DIR, "recipes")
     try {
@@ -301,20 +330,20 @@ export class ProjectStore {
   }
 
   // writeTextFile writes text (Markdown, plain text, subtitles, CSV, JSON)
-  // to a file in the folder, never in .eyeoh, and returns its path there.
+  // to a file in the folder, never in .io, and returns its path there.
   writeTextFile(rel: string, text: string): string {
     const root = this.need()
     const clean = rel.replace(/^@/, "").replace(/^\/+/, "")
     const full = path.resolve(root, clean)
     if (!full.startsWith(root + path.sep) || full.startsWith(path.join(root, EYEOH_DIR) + path.sep)) throw new Error(`"${rel}" isn't in the project folder`)
-    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("eyeoh writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
+    if (!/\.(md|txt|srt|vtt|csv|json)$/i.test(full)) throw new Error("io writes text files only: .md, .txt, .srt, .vtt, .csv or .json")
     fs.mkdirSync(path.dirname(full), { recursive: true })
     fs.writeFileSync(full, text.endsWith("\n") ? text : `${text}\n`)
     return path.relative(root, full).split(path.sep).join("/")
   }
 
   // The folder's own files, as the creator sees them: everything but what's
-  // hidden (.eyeoh, dotfiles), a few levels down.
+  // hidden (.io, dotfiles), a few levels down.
   listFiles(): Asset[] {
     const root = this.need()
     const out: Asset[] = []
@@ -340,7 +369,7 @@ export class ProjectStore {
   }
 
   // filePath is a file in the folder, by its path there, refusing anything
-  // outside it or in eyeoh's hidden files.
+  // outside it or in io's hidden files.
   filePath(rel: string): string {
     const root = this.need()
     const full = path.resolve(root, rel.replace(/^@/, ""))
@@ -349,7 +378,7 @@ export class ProjectStore {
     return full
   }
 
-  // inside says whether a file is in the folder (not in .eyeoh).
+  // inside says whether a file is in the folder (not in .io).
   inside(file: string): boolean {
     const root = this.current?.dir
     const full = path.resolve(file)
@@ -717,7 +746,7 @@ export class ProjectStore {
     return this.current.dir
   }
 
-  // save writes .eyeoh/project.json whole or not at all, with recordings in
+  // save writes .io/project.json whole or not at all, with recordings in
   // the folder saved by their path in it.
   private save() {
     const { dir, project } = this.current!
@@ -729,16 +758,18 @@ export class ProjectStore {
   }
 }
 
-export const NOTES_FILE = "EYEOH.md"
-export const EYEOH_DIR = ".eyeoh" // eyeoh's own files in a project folder, hidden
+export const EYEOH_DIR = ".io" // io's own files in a project folder, hidden
+// The notes (what io knows about the channel): inside the hidden folder,
+// internal to io, never among the creator's files.
+export const NOTES_FILE = path.join(EYEOH_DIR, "notes.md")
 
 // What a new project's notes start as: headings to fill in, by hand or by
 // /init.
-export const NOTES_TEMPLATE = `# EYEOH.md
+export const NOTES_TEMPLATE = `# Notes
 
-What eyeoh should know about this channel. eyeoh reads this before every
+What io should know about this channel. io reads this before every
 task, and adds to it when you tell it to remember something. Write it
-yourself, or type /init and eyeoh drafts it with you.
+yourself, or type /init and io drafts it with you.
 
 ## The channel
 <!-- What it's about, in a sentence or two. -->
@@ -753,7 +784,7 @@ yourself, or type /init and eyeoh drafts it with you.
 <!-- Always or never: "never cut the jokes", "captions always on". -->
 
 ## Brand
-<!-- What every design uses. Fonts from eyeoh's list; colours as background, text, accent. -->
+<!-- What every design uses. Fonts from io's list; colours as background, text, accent. -->
 - Heading font: Archivo Black
 - Body font: Inter
 - Colours: #111111, #ffffff, #f2b33d (background, text, accent)
@@ -763,7 +794,7 @@ yourself, or type /init and eyeoh drafts it with you.
 
 // notesEmpty says whether the notes say anything beyond the template.
 export function notesEmpty(text: string): boolean {
-  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What eyeoh should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
+  return text.replace(NOTES_TEMPLATE, "").replace(/<!--[\s\S]*?-->/g, "").replace(/^#.*$/gm, "").replace(/^What io should know[\s\S]*?drafts it with you\.$/m, "").trim() === ""
 }
 
 // An asset: a file in the project's assets folder.

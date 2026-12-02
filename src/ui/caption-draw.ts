@@ -1,6 +1,6 @@
 // Draws a caption line, with one word lit, onto a canvas. The stage draws
 // captions over the video with this, and export draws every state of every
-// line with it in a hidden window (render.ts), so what plays in eyeoh is what
+// line with it in a hidden window (render.ts), so what plays in io is what
 // ends up in the file. Sizes are fractions of the frame's height, so a small
 // board and a 4K export look alike.
 import type { CaptionLine } from "../shared/captions"

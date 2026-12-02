@@ -1,4 +1,4 @@
-// What eyeoh knows about a recording once it's imported: the index. The
+// What io knows about a recording once it's imported: the index. The
 // worker builds it into a project folder's index/<source id>/, and the main
 // process hands it to the UI with eyeoh-media: URLs in place of paths.
 // See docs/design.md, "How the AI sees a video".

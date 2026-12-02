@@ -1,7 +1,7 @@
 // Recipes: what a creator asks for again and again, as Claude Code's slash
 // commands. Type /name in the ask box (and anything after it, which fills in
 // $ARGUMENTS); the recipe's words go to the agent as the task. Some are built
-// in; a project keeps its own in .eyeoh/recipes/<name>.md (a description on
+// in; a project keeps its own in .io/recipes/<name>.md (a description on
 // its first line as "description: …", then the task), and the agent saves
 // one when the creator asks it to.
 
@@ -15,9 +15,9 @@ export interface Recipe {
 export const BUILT_IN_RECIPES: Recipe[] = [
   {
     name: "init",
-    description: "Set up EYEOH.md: the channel, its audience, its style, its brand",
+    description: "Set up the notes: the channel, its audience, its style, its brand",
     prompt:
-      "Set up EYEOH.md for this channel. First look at what's in the project (the recordings, the boards, the folder's files) and work out what you can: what the channel is about, who it's for, how it looks and sounds. Then ask me about what you can't tell, a question at a time, with options where you can. Then write EYEOH.md with write_notes, keeping its headings, and set the brand with set_brand if you learned it. Tell me in a sentence what you wrote. $ARGUMENTS",
+      "Set up the notes for this channel. First look at what's in the project (the recordings, the boards, the folder's files) and work out what you can: what the channel is about, who it's for, how it looks and sounds. Then ask me about what you can't tell, a question at a time, with options where you can. Then write the notes with write_notes, keeping its headings, and set the brand with set_brand if you learned it. Tell me in a sentence what you wrote. $ARGUMENTS",
     builtIn: true,
   },
   {

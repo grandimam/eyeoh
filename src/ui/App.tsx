@@ -83,10 +83,10 @@ export function App() {
   const recordingsRef = useRef<Board[]>([])
   recordingsRef.current = recordings
   const [files, setFiles] = useState<AssetEntry[]>([])
-  // The brand every component uses, from EYEOH.md.
+  // The brand every component uses, from the notes.
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND)
   const [recipes, setRecipes] = useState<Recipe[]>(BUILT_IN_RECIPES)
-  // The library: looks, effects and transitions (eyeoh's, the creator's, the
+  // The library: looks, effects and transitions (io's, the creator's, the
   // project's).
   const [effectDefs, setEffectDefs] = useState<EffectDef[]>([])
   const refreshEffects = useCallback(() => {
@@ -108,7 +108,7 @@ export function App() {
   const pendingInsert = useRef<string | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [recent, setRecent] = useState<RecentProject[]>([])
-  // What eyeoh did on its own to each recording it imported, by board, until
+  // What io did on its own to each recording it imported, by board, until
   // dismissed.
   const [firstPasses, setFirstPasses] = useState<Record<string, FirstPassItem[]>>({})
   const passed = useRef(new Set<string>())
@@ -403,7 +403,7 @@ export function App() {
   )
 
   // Back to the window: the folder (or the library) may have changed while
-  // eyeoh was away.
+  // io was away.
   useEffect(() => {
     const focus = () => {
       void refreshFiles()
@@ -413,7 +413,7 @@ export function App() {
     return () => window.removeEventListener("focus", focus)
   }, [refreshFiles])
 
-  // The first pass: once a recording is imported, eyeoh tightens its pauses,
+  // The first pass: once a recording is imported, io tightens its pauses,
   // cuts its fillers, turns captions on and evens its loudness, as one step
   // to undo, and shows what it did on the board. Only once, and only on a
   // board still as it was imported.
@@ -427,7 +427,7 @@ export function App() {
       if (items.length === 0) continue
       const boardId = b.cut.id
       void bridge
-        .editMany(boardId, items.flatMap((i) => i.edits), "eyeoh's first pass")
+        .editMany(boardId, items.flatMap((i) => i.edits), "io's first pass")
         .then((r) => {
           applied(r)
           setFirstPasses((fp) => ({ ...fp, [b.id]: items }))
@@ -540,7 +540,7 @@ export function App() {
       for (const f of dropped) {
         try {
           const rel = await bridge.copyIn(bridge.pathForFile(f))
-          note({ who: "eyeoh", text: `Added ${rel} to the project.`, detail: isVideo(rel) ? "a recording: eyeoh is reading it" : undefined })
+          note({ who: "eyeoh", text: `Added ${rel} to the project.`, detail: isVideo(rel) ? "a recording: io is reading it" : undefined })
         } catch (e) {
           note({ who: "eyeoh", text: `Couldn't add ${f.name}.`, detail: cleanError(e), problem: true })
         }
@@ -1189,7 +1189,6 @@ export function App() {
             onOpenFolder={onOpen}
             onNewProject={bridge ? () => void bridge.newProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't make the project.", detail: cleanError(e), problem: true })) : undefined}
             onAllProjects={bridge ? () => void bridge.closeProject().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't close the project.", detail: cleanError(e), problem: true })) : undefined}
-            onNotes={bridge && project?.dir ? () => void bridge.openNotes().catch((e: unknown) => note({ who: "eyeoh", text: "Couldn't open EYEOH.md.", detail: cleanError(e), problem: true })) : undefined}
             onFiles={project?.dir ? () => setFilesOpen((o) => !o) : undefined}
             filesOpen={filesOpen}
             onRewind={(task, step, label) => void rewind(task, step, label)}

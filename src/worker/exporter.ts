@@ -3,7 +3,7 @@
 // trimmed to whole frames of the output, scaled to fit it, and given a short
 // fade in and out of its audio so cuts don't pop; then the clips play back to
 // back, with the board's audio settings applied to the whole, and captions
-// (drawn by eyeoh, see src/main/render.ts) laid over the picture.
+// (drawn by io, see src/main/render.ts) laid over the picture.
 // See docs/design.md, "Architecture".
 import fs from "node:fs"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
@@ -25,7 +25,7 @@ export interface ExportOptions {
   clips: Clip[]
   output: Output
   audio: Audio
-  // What goes over the video, drawn by eyeoh. Captions: an ffconcat list of
+  // What goes over the video, drawn by io. Captions: an ffconcat list of
   // transparent PNG strips, laid over the bottom of the frame. Stills: whole
   // transparent frames (title and end cards), each shown for a while, in the
   // board's time. Captions go on top.

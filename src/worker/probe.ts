@@ -6,7 +6,7 @@ import type { ProbeResult } from "../shared/ipc"
 
 const run = promisify(execFile)
 
-// The parts of ffprobe's JSON that eyeoh reads.
+// The parts of ffprobe's JSON that io reads.
 export interface FFprobeOutput {
   format?: { duration?: string; size?: string }
   streams?: Array<{
@@ -27,7 +27,7 @@ export async function probe(file: string): Promise<ProbeResult> {
     ;({ stdout } = await run(ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file], { maxBuffer: 16 << 20 }))
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stderr?: string }
-    if (e.code === "ENOENT") throw new Error("eyeoh couldn't find ffprobe. Install ffmpeg (brew install ffmpeg) or put ffprobe in resources/bin.")
+    if (e.code === "ENOENT") throw new Error("io couldn't find ffprobe. Install ffmpeg (brew install ffmpeg) or put ffprobe in resources/bin.")
     throw new Error(`ffprobe couldn't read this file: ${(e.stderr || e.message).trim()}`)
   }
   return parseProbe(JSON.parse(stdout) as FFprobeOutput)

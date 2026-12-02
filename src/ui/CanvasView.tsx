@@ -727,13 +727,13 @@ function Empty({ onOpen }: { onOpen?: () => void }) {
   if (!onOpen) {
     return (
       <div className="grid h-full place-items-center">
-        <p className="text-fg2">Open eyeoh in its own window to begin.</p>
+        <p className="text-fg2">Open io in its own window to begin.</p>
       </div>
     )
   }
   return (
     <div data-empty className="pointer-events-none grid h-full place-items-center pb-16">
-      <p className="max-w-[360px] text-center text-[12px] leading-[1.55] text-fg3">An empty page. Drag files here from Files (⌘B), make a board from the toolbar, or ask eyeoh below.</p>
+      <p className="max-w-[360px] text-center text-[12px] leading-[1.55] text-fg3">An empty page. Drag files here from Files (⌘B), make a board from the toolbar, or ask io below.</p>
     </div>
   )
 }

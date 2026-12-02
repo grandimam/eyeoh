@@ -1,4 +1,4 @@
-// The eyeoh mark: a moon sliced into bands, cut like clips on a timeline.
+// The io mark: a moon sliced into bands, cut like clips on a timeline.
 // Five bands from 48 px up, three below (docs/brand.md). Paths match
 // assets/brand/*.svg.
 const FULL =

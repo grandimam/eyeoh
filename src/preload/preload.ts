@@ -15,7 +15,7 @@ function arg(name: string): string | undefined {
 
 const origin = arg("eyeoh-origin")
 
-// Only eyeoh's own pages get the bridge. The main process checks the sender
+// Only io's own pages get the bridge. The main process checks the sender
 // again on every call.
 if (origin && `${window.location.protocol}//${window.location.host}` === origin) {
   const bridge: EyeohBridge = {

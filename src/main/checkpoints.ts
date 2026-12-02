@@ -1,7 +1,7 @@
 // Checkpoints, as in Claude Code: the project after each of the agent's
 // actions in a task, so the creator can go back to any of them, not only
 // undo the whole task. They cover what the task did to boards and pages (not
-// files it wrote, such as EYEOH.md). Going back is an edit like any other,
+// files it wrote, such as the notes). Going back is an edit like any other,
 // so it can be undone too.
 
 import type { Board, Page } from "../shared/project"

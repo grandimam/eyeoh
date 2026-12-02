@@ -18,7 +18,7 @@ export interface Board {
   exporting?: number // 0 to 1 while it exports
 }
 
-// One line in the chat's log: something someone, or eyeoh, did.
+// One line in the chat's log: something someone, or io, did.
 export interface LogEntry {
   id: number
   who: "you" | "eyeoh"

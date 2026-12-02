@@ -1,6 +1,6 @@
 {
-  "name": "eyeoh",
-  "productName": "eyeoh",
+  "name": "io",
+  "productName": "io",
   "version": "0.0.0",
   "description": "Edit video by saying what you want",
   "private": true,
@@ -24,8 +24,8 @@
     "icon": "electron scripts/icon.cjs"
   },
   "build": {
-    "appId": "com.grandimam.eyeoh",
-    "productName": "eyeoh",
+    "appId": "com.grandimam.io",
+    "productName": "io",
     "directories": {
       "output": "dist/release"
     },

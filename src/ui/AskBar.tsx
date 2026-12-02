@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleDot, FileText, Folder, FolderTree, History, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
+import { ArrowUp, Check, ChevronDown, CircleDot, Folder, FolderTree, History, LayoutGrid, Minus, Square, SquarePen, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AgentQuestion, PlanItem, RecentProject } from "../shared/ipc"
 import type { LogEntry } from "./types"
@@ -22,7 +22,6 @@ interface Props {
   onOpenRecent?: (dir: string) => void
   onOpenFolder?: () => void
   onNewProject?: () => void
-  onNotes?: () => void // EYEOH.md, in the creator's editor
   onAllProjects?: () => void // back to the projects page
   onFiles?: () => void // the Files drawer, open or closed
   filesOpen?: boolean
@@ -49,7 +48,7 @@ interface Props {
 // from the history; not on a click in the box. The open chat unfolds above it while you ask and the
 // AI works, and folds away on esc or a click elsewhere; the history icon
 // lists the chats.
-export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onNotes, onAllProjects, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
+export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, recent, onOpenRecent, onOpenFolder, onNewProject, onAllProjects, onFiles, filesOpen, exportButton, onRewind, files, recipes, canAsk, placeholder, status, working, run, onAsk, onAnswer, onStop, needsKey, onSetKey }: Props) {
   const [key, setKey] = useState("")
   const [keyProblem, setKeyProblem] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState(false)
@@ -297,12 +296,6 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 All projects
               </button>
             )}
-            {onNotes && (
-              <button type="button" role="menuitem" data-notes onClick={() => (setProjects(false), onNotes())} title="What eyeoh knows about the channel, read before every task" className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg2 hover:bg-raised hover:text-fg">
-                <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
-                EYEOH.md
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -364,7 +357,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             })
           }}
         >
-          <p className="text-[12px] text-fg">eyeoh's AI runs on your OpenRouter key: paste it once and it's kept, encrypted, on this Mac.</p>
+          <p className="text-[12px] text-fg">io's AI runs on your OpenRouter key: paste it once and it's kept, encrypted, on this Mac.</p>
           <div className="flex gap-1.5">
             <input aria-label="OpenRouter key" type="password" autoComplete="off" spellCheck={false} placeholder="sk-or-…" value={key} onChange={(e) => setKey(e.target.value)} className="h-8 min-w-0 flex-1 rounded-md bg-raised px-2.5 text-[12px] text-fg outline-none" />
             <button type="submit" disabled={!key.trim() || savingKey} className="h-8 rounded-md bg-primary px-3 text-[12px] font-medium text-on-primary hover:brightness-110 disabled:opacity-50">
@@ -386,7 +379,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
             </button>
           )}
           <label htmlFor="ask" className="sr-only">
-            Ask eyeoh
+            Ask io
           </label>
           <textarea
             id="ask"
@@ -453,7 +446,7 @@ export function AskBar({ chats, chat, onChat, onNewChat, onRemoveChat, project, 
                 box.current?.blur()
               }
             }}
-            placeholder={question ? "Answer eyeoh…" : canAsk ? placeholder : status}
+            placeholder={question ? "Answer io…" : canAsk ? placeholder : status}
             title={status}
             className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13px] text-fg outline-none placeholder:text-fg3 disabled:cursor-not-allowed"
           />

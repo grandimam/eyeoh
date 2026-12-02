@@ -93,7 +93,7 @@ export const IPC = {
   // The agent's questions, answered from the window.
   answerAgent: "eyeoh:ai:answer",
   setApiKey: "eyeoh:ai:set-key",
-  // The project's notes (EYEOH.md) and assets folder.
+  // The project's notes (the notes) and assets folder.
   projectNotes: "eyeoh:project:notes",
   openNotes: "eyeoh:project:open-notes",
   openAssets: "eyeoh:project:open-assets",
@@ -163,7 +163,7 @@ export interface ProbeResult {
 }
 
 // ImportedVideo is a video once it's in the project: its board, and what
-// eyeoh knows about it. index's proxy and shot frames are eyeoh-media: URLs.
+// io knows about it. index's proxy and shot frames are eyeoh-media: URLs.
 export interface ImportedVideo {
   project: { name: string; dir: string; displayDir: string }
   sourceId: string
@@ -298,7 +298,7 @@ export interface ImportProgressEvent {
   progress: ImportProgress
 }
 
-// EyeohBridge is window.eyeoh. It exists only on eyeoh's own pages.
+// EyeohBridge is window.eyeoh. It exists only on io's own pages.
 export interface EyeohBridge {
   version: string
   platform: string
@@ -319,7 +319,7 @@ export interface EyeohBridge {
   projectState(): Promise<ProjectState>
   copyIn(path: string): Promise<string> // a dropped file, copied into the folder
   listFiles(): Promise<AssetEntry[]>
-  projectBrand(): Promise<Brand> // from EYEOH.md, its logo a URL
+  projectBrand(): Promise<Brand> // from the notes, its logo a URL
   recipes(): Promise<Recipe[]> // built in, and the project's own
   components(): Promise<CustomComponent[]> // the project's own
   onProjectChanged(listener: () => void): () => void
@@ -400,7 +400,7 @@ export interface EyeohBridge {
   answerAgent(id: string, answer: string): Promise<void>
   // setApiKey checks an OpenRouter key and keeps it, encrypted.
   setApiKey(key: string): Promise<AiStatus>
-  // projectNotes says whether EYEOH.md says anything yet.
+  // projectNotes says whether the notes says anything yet.
   projectNotes(): Promise<{ project: boolean; empty: boolean }>
   openNotes(): Promise<void>
   openAssets(): Promise<void>

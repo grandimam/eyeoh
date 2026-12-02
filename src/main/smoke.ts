@@ -86,13 +86,13 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     const file = path.join(dir, "smoke test.mp4")
     await makeVideo(binPath("ffmpeg", binDir), dir, file, speaks)
     // A chat the project kept from before, which History should offer.
-    fs.mkdirSync(path.join(dir, ".eyeoh"), { recursive: true })
-    fs.writeFileSync(path.join(dir, ".eyeoh", "chats.json"), JSON.stringify([{ id: "cearlier", title: "An earlier chat", log: [{ id: 1, who: "you", text: "Tidy it" }, { id: 2, who: "eyeoh", text: "Tidied." }], updatedAt: 1 }]))
+    fs.mkdirSync(path.join(dir, ".io"), { recursive: true })
+    fs.writeFileSync(path.join(dir, ".io", "chats.json"), JSON.stringify([{ id: "cearlier", title: "An earlier chat", log: [{ id: 1, who: "you", text: "Tidy it" }, { id: 2, who: "eyeoh", text: "Tidied." }], updatedAt: 1 }]))
     open(file)
     if (win.webContents.isLoading()) await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => resolve()))
 
     // 1. Import.
-    // The project is the folder the video is in: eyeoh reads the recording
+    // The project is the folder the video is in: io reads the recording
     // on its own, with nothing on the canvas; Files (⌘B) shows it, and a
     // double-click makes a board.
     const flow = await page<{ name: string; emptyCanvas: boolean; state: string; project: string; home: boolean }>(FOLDER_CHECK)
@@ -100,7 +100,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     else if (flow.state !== "done") problems.push(`reading the recording ended "${flow.state}"`)
     else if (!flow.emptyCanvas) problems.push("reading the folder put something on the canvas; it should only be in Files")
     else if (!flow.home) problems.push("the empty canvas didn't show the project (its name, and the recording as a card)")
-    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); eyeoh read ${flow.name} on its own, and the canvas showed the project with it as a card until it was double-clicked in Files`)
+    else done.push(`opened the folder as the project ("${flow.project}" in the ask bar); io read ${flow.name} on its own, and the canvas showed the project with it as a card until it was double-clicked in Files`)
 
     // The chat kept from before is in History, and a new one is open.
     const kept = await page<string>(CHATS_CHECK)
@@ -133,16 +133,17 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     let saved = savedProject(dir)
     if (!saved) problems.push("no project.json was saved")
     else if (saved.project.boards.length !== 1 || saved.project.sources.length !== 1) problems.push(`project.json has ${saved.project.boards.length} boards and ${saved.project.sources.length} sources`)
-    if (!imp.pass) problems.push("eyeoh didn't tidy the new recording on its own (no first pass)")
+    if (!imp.pass) problems.push("io didn't tidy the new recording on its own (no first pass)")
     else if (!imp.pass.allOn || !imp.pass.shorter) problems.push(`the first pass didn't take: items ${imp.pass.items.join(", ")}, ${imp.pass.allOn ? "" : "not all on, "}${imp.pass.shorter ? "" : "no shorter"}`)
     else if (!imp.pass.undone) problems.push("undoing the first pass didn't show on its card")
-    // The project folder: EYEOH.md at the top, eyeoh's own files in .eyeoh;
-    // no header: Files and Export are in the ask bar, EYEOH.md and the theme
+    // The project folder: the notes at the top, io's own files in .io;
+    // no header: Files and Export are in the ask bar, the notes and the theme
     // in its project menu, and the window moves by the Pages pill.
-    if (!fs.existsSync(path.join(dir, "EYEOH.md")) || !fs.existsSync(path.join(dir, ".eyeoh", "index"))) problems.push("the project folder has no EYEOH.md, or no .eyeoh with its index")
+    if (!fs.existsSync(path.join(dir, ".io", "notes.md")) || !fs.existsSync(path.join(dir, ".io", "index"))) problems.push("the project folder has no notes in .io, or no index")
+    if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're io's own, in .io")
     const chrome = await page<string>(CHROME_CHECK)
     if (chrome !== "ok") problems.push(chrome)
-    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); eyeoh tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
+    if (problems.length === 0) done.push(`imported (${imp.shots} shots${transcribes ? `, "${imp.text}"` : ", no transcript: whisper.cpp isn't set up"}); io tidied it on its own (${imp.pass!.items.join(", ")}), an item switched off and on, all undone`)
 
     // 2. Cut three words, play across the cut, undo and redo.
     if (transcribes && problems.length === 0) {
@@ -283,7 +284,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         if (!n.made) problems.push("asking with nothing selected made nothing")
         else if (!n.selected) problems.push("what the AI made with nothing selected wasn't selected")
         else done.push(`with nothing selected, asked for a post: made "${n.made}"`)
-        // The agent: told something lasting, it notes it in EYEOH.md; asked to
+        // The agent: told something lasting, it notes it in the notes; asked to
         // ask, it waits for the answer and does what it says.
         // (A picture of the agent waiting on its question, while it shows.)
         const shooting = process.env.EYEOH_SCREENSHOT
@@ -301,11 +302,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
           })()
         }
         const ag = await page<{ question: string; options: string[]; captions: boolean }>(AI_AGENT_CHECK)
-        const notes = fs.readFileSync(path.join(savedProject(dir)!.dir, "EYEOH.md"), "utf8")
-        if (!/beginner/i.test(notes)) problems.push(`told to remember the audience, the agent didn't note it in EYEOH.md:\n${notes.slice(-300)}`)
+        const notes = fs.readFileSync(path.join(savedProject(dir)!.dir, "the notes"), "utf8")
+        if (!/beginner/i.test(notes)) problems.push(`told to remember the audience, the agent didn't note it in the notes:\n${notes.slice(-300)}`)
         else if (!ag.question || !ag.options.includes("Yes")) problems.push(`the agent didn't ask with options (asked "${ag.question}", options ${ag.options.join(", ")})`)
         else if (!ag.captions) problems.push("answered Yes, the agent didn't turn the captions on")
-        else done.push(`the agent noted the audience in EYEOH.md, asked "${ag.question}", waited, and acted on the answer`)
+        else done.push(`the agent noted the audience in the notes, asked "${ag.question}", waited, and acted on the answer`)
         // Checkpoints: back to before that task (captions off), then forward
         // to its captions step (on again).
         const captionsNow = () => savedProject(dir)?.project.boards.find((b): b is VideoBoard => b.kind === "video" && b.name === "smoke test")?.captions.enabled
@@ -318,11 +319,11 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
           else done.push("went back to before the agent's task (captions off), then to its captions step (on again)")
         }
         // The chat, and the agent's side of it, kept with the project.
-        const chatsNow = fs.readFileSync(path.join(dir, ".eyeoh", "chats.json"), "utf8")
-        const convos = fs.existsSync(path.join(dir, ".eyeoh", "chats")) ? fs.readdirSync(path.join(dir, ".eyeoh", "chats")) : []
+        const chatsNow = fs.readFileSync(path.join(dir, ".io", "chats.json"), "utf8")
+        const convos = fs.existsSync(path.join(dir, ".io", "chats")) ? fs.readdirSync(path.join(dir, ".io", "chats")) : []
         if (!/beginner/i.test(chatsNow) || !chatsNow.includes("cearlier")) problems.push(`the chats weren't kept with the project: ${chatsNow.slice(0, 300)}`)
         else if (convos.length === 0) problems.push("the agent's conversation wasn't kept with the project")
-        else done.push(`the chats were kept in .eyeoh/chats.json, and the agent's conversation in .eyeoh/chats/ (${convos.length})`)
+        else done.push(`the chats were kept in .io/chats.json, and the agent's conversation in .io/chats/ (${convos.length})`)
         // Two takes into one cut: a second recording in the folder, read on
         // its own; the agent arranges a board from both; export plays both.
         fs.copyFileSync(file, path.join(dir, "take 2.mp4"))
@@ -360,7 +361,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
         else done.push(`/package wrote package.md (${text.split("\n").length} lines, chapters from 0:00)`)
         // Asked about a picked layer: pick a title, ask for it bigger.
         const g = await page<{ before: number; after: number; said: string; toast: string; picked: string }>(AI_CHIP_CHECK)
-        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; eyeoh said "${g.said}"; last note "${g.toast}"`)
+        if (!(g.after > g.before)) problems.push(`asking for a picked title bigger left it at ${g.after}px (was ${g.before}px); picked "${g.picked}"; io said "${g.said}"; last note "${g.toast}"`)
         else done.push(`picked a title and asked for it bigger: ${g.before}px → ${g.after}px`)
       }
     }
@@ -409,7 +410,7 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
       if (!d.outline) problems.push("clicking the title didn't outline it")
       if (!d.layer) problems.push("the layers list didn't follow the selection")
       if (!/translate:\s*40px 20px/.test(html)) problems.push(`dragging the title didn't move it 40 by 20: ${html.slice(0, 200)}`)
-      if (!html.includes("Hello eyeoh")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
+      if (!html.includes("Hello io")) problems.push(`retyping the title didn't save: ${html.slice(0, 200)}`)
       if (!html.includes("Fraunces")) problems.push(`choosing Fraunces didn't save: ${html.slice(0, 200)}`)
       if (html.includes("A line about it")) problems.push("deleting the subtitle from the layers list didn't save")
       if (html.includes("contenteditable") || html.includes("data-eyeoh")) problems.push("the editor's own marks were saved in the design")
@@ -527,12 +528,12 @@ export async function runSmoke({ win, open, binDir, modelPath }: SmokeOptions): 
     // Recipes: / lists them, Tab completes one, and a project's own recipe
     // file is one of them.
     if (problems.length === 0) {
-      fs.mkdirSync(path.join(dir, ".eyeoh", "recipes"), { recursive: true })
-      fs.writeFileSync(path.join(dir, ".eyeoh", "recipes", "intro.md"), "description: Add the weekly intro\n\nAdd my intro to $ARGUMENTS.\n")
+      fs.mkdirSync(path.join(dir, ".io", "recipes"), { recursive: true })
+      fs.writeFileSync(path.join(dir, ".io", "recipes", "intro.md"), "description: Add the weekly intro\n\nAdd my intro to $ARGUMENTS.\n")
       const rc = await page<{ listed: string[]; completed: string; own: boolean }>(RECIPES_CHECK)
       if (!["init", "tidy", "thumbnail", "shorts", "package"].every((n) => rc.listed.includes(n))) problems.push(`typing / listed ${rc.listed.join(", ")}`)
       else if (rc.completed !== "/thumbnail ") problems.push(`Tab after /thu left "${rc.completed}"`)
-      else if (!rc.own) problems.push("the project's own recipe (.eyeoh/recipes/intro.md) isn't one of them")
+      else if (!rc.own) problems.push("the project's own recipe (.io/recipes/intro.md) isn't one of them")
       else done.push(`typed / for the recipes (${rc.listed.length}), completed /thumbnail with Tab, and found the project's own /intro`)
     }
 
@@ -713,10 +714,10 @@ function videoOf(saved: { project: Project } | null | undefined): VideoBoard | u
   return saved?.project.boards.find((b): b is VideoBoard => b.kind === "video")
 }
 
-// savedProject reads the project saved in a folder: .eyeoh/project.json.
+// savedProject reads the project saved in a folder: .io/project.json.
 function savedProject(dir: string): { dir: string; project: Project } | null {
   try {
-    const file = path.join(dir, ".eyeoh", "project.json")
+    const file = path.join(dir, ".io", "project.json")
     if (fs.existsSync(file)) return { dir, project: Project.parse(JSON.parse(fs.readFileSync(file, "utf8"))) }
   } catch {
     // fall through
@@ -862,7 +863,7 @@ const FREE_MOVE_CHECK = `
 `
 
 // No header: the ask bar has Files (and Export, with a board selected), its
-// project menu EYEOH.md and the theme; the Pages pill moves the window.
+// project menu the notes and the theme; the Pages pill moves the window.
 const CHROME_CHECK = `
   if (document.querySelector("header")) return "the window still has a header";
   if (!document.querySelector("[data-askbar] button[aria-label=Files]")) return "the ask bar has no Files button";
@@ -871,11 +872,11 @@ const CHROME_CHECK = `
   if (document.querySelectorAll("[role=toolbar][aria-label=Tools] button[aria-label=Pages], [role=toolbar][aria-label=Tools] [data-canvas-zoom]").length !== 2) return "the pages and the zoom aren't in the toolbar";
   const project = document.querySelector("[data-project]");
   project.click();
-  const notes = await until(() => document.querySelector("[role=menu][aria-label=Projects] [data-notes]"), 2000, "").catch(() => null);
+  const notes = await until(() => document.querySelector("[role=menu][aria-label=Projects] [data-all-projects]"), 2000, "").catch(() => null);
   const theme = document.querySelector("[role=toolbar][aria-label=Tools] [data-theme-toggle]");
   project.click();
   await sleep(50);
-  if (!notes) return "the project menu has no EYEOH.md";
+  if (!notes) return "the project menu has no All projects";
   if (!theme) return "the toolbar has no theme switch";
   // The toolbar moves by its grip, stays where it's put, and goes back on a double-click.
   const rail = document.querySelector("[role=toolbar][aria-label=Tools]");
@@ -933,7 +934,7 @@ const FOLDER_CHECK = `
 const IMPORT_CHECK = `
   const b = await until(board, 10000, "no board appeared");
   await until(() => b.dataset.import === "done" || b.dataset.import === "failed", 90000, "the import didn't finish");
-  // The first pass: eyeoh tidies a new recording on its own and says what it
+  // The first pass: io tidies a new recording on its own and says what it
   // did. Switch an item off and on, then undo the pass, so what follows works
   // on the recording as imported.
   let pass = null;
@@ -1093,7 +1094,7 @@ const AI_DESIGN_CHECK = `
   const box = document.querySelector("#ask");
   await until(() => !box.disabled, 5000, "the chat box stayed off");
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-  set.call(box, "Add a title card that says “eyeoh” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
+  set.call(box, "Add a title card that says “io” in big white letters for the first two seconds, and make a new thumbnail design board for this video with a frame from it and a short title.");
   box.dispatchEvent(new Event("input", { bubbles: true }));
   const before = document.querySelectorAll("[data-entry=eyeoh]").length;
   await sleep(50);
@@ -1182,7 +1183,7 @@ const HAND_DESIGN_CHECK = `
   h1 = doc.querySelector("h1");
   h1.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await until(() => h1.getAttribute("contenteditable") === "true", 2000, "double-clicking didn't start editing");
-  h1.textContent = "Hello eyeoh";
+  h1.textContent = "Hello io";
   h1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(300);
   // Restyle it from the properties panel.
@@ -1198,7 +1199,7 @@ const HAND_DESIGN_CHECK = `
   // Place an image, through the same path a drop takes.
   const img = await window.eyeoh.importImage(__IMAGE__);
   const imageResult = img.url + " " + img.width + "×" + img.height;
-  // eyeoh's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
+  // io's editor puts it in; here, as a person can't drop a file from a script, put it in the frame the same way and save.
   const el = doc.createElement("img"); el.setAttribute("src", img.url); el.setAttribute("style", "position:absolute;left:40px;top:40px;width:200px;height:100px");
   doc.body.appendChild(el);
   pointer("pointerdown", el); pointer("pointermove", el, 3, 3); pointer("pointerup", el, 3, 3);
@@ -1219,7 +1220,7 @@ const HAND_DESIGN_CHECK = `
 
 // The tools and layout controls, by hand, on the thumbnail from step 9.
 const TOOLS_CHECK = `
-  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello eyeoh/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
+  const card = [...document.querySelectorAll("[data-design]")].find((d) => /Hello io/.test(d.querySelector("iframe").contentDocument.body.innerHTML));
   card.querySelector("[role=button]").click();
   await sleep(200);
   const frame = card.querySelector("iframe");

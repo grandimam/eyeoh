@@ -12,7 +12,7 @@ export const ASSET_MIME = "application/x-eyeoh-asset"
 
 interface Props {
   files: AssetEntry[] // the folder, as it is
-  recordings: Board[] // its videos, as eyeoh reads them: by their path
+  recordings: Board[] // its videos, as io reads them: by their path
   dir: string // the folder, to match recordings to files
   onUse: (asset: DraggedAsset) => void // a double-click: put it on the canvas
   onShowFolder?: () => void
@@ -33,7 +33,7 @@ interface Node {
 
 // FilesDrawer: the project folder as it is, folders and files, like an
 // editor's sidebar; hidden until it's wanted (⌘B). Videos show how far
-// eyeoh has read them. Drag a file onto the canvas to make a board of it,
+// io has read them. Drag a file onto the canvas to make a board of it,
 // or into the ask box to mention it.
 export function FilesDrawer({ files, recordings, dir, onUse, onShowFolder, onClose, chromeInset }: Props) {
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -86,7 +86,7 @@ export function FilesDrawer({ files, recordings, dir, onUse, onShowFolder, onClo
           e.dataTransfer.effectAllowed = "copy"
         }}
         onDoubleClick={() => asset && (asset.kind === "recording" || f.kind === "image") && onUse(asset)}
-        title={f.kind === "video" ? (asset ? "Drag onto the canvas (or double-click) to make a video board; into the ask box to mention it" : "eyeoh is reading it") : f.kind === "image" ? "Drag onto the canvas (or double-click) to make a design of it; into the ask box to mention it" : "Drag into the ask box to mention it"}
+        title={f.kind === "video" ? (asset ? "Drag onto the canvas (or double-click) to make a video board; into the ask box to mention it" : "io is reading it") : f.kind === "image" ? "Drag onto the canvas (or double-click) to make a design of it; into the ask box to mention it" : "Drag into the ask box to mention it"}
         className={`flex min-h-7 items-center gap-1.5 rounded-md py-1 pr-2 ${asset ? "cursor-grab hover:bg-raised" : ""}`}
         style={{ paddingLeft: 8 + depth * 14 + 18 }}
       >

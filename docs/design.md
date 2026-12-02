@@ -1,27 +1,27 @@
-# eyeoh design
+# io design
 
 This is the target design. Milestones 0 to 5 are built (import, the stage,
 cutting from the script, export, the AI, captions, title and end cards,
 design boards, versions in other shapes, zoom on click and export presets);
 the roadmap at the end says what's next.
 
-## What eyeoh is
+## What io is
 
 **Claude Code for YouTube videos and their assets.** A creator's project is a
 folder: their recordings, the boards on the canvas (cuts, thumbnails, title
 and end cards, Shorts), an assets folder (logos, fonts, music, past
-thumbnails, notes) and EYEOH.md, what eyeoh should know about the channel.
-eyeoh's agent works in it the way Claude Code works in a repo: it reads the
+thumbnails, notes) and the notes, what io should know about the channel.
+io's agent works in it the way Claude Code works in a repo: it reads the
 notes, explores what it needs, plans, does the work with its tools, checks
 what it made, asks when a decision is the creator's, and remembers what it's
 told. The canvas is where the results appear and where the creator touches
 them up. See [brief.md](brief.md) for who it's for and why.
 
-**What eyeoh isn't:**
+**What io isn't:**
 
 - **Not a pro editor.** No multi-track timeline, keyframe graphs or color
   wheels, at least at first.
-- **Not a video generator.** eyeoh edits footage you bring. Generated footage
+- **Not a video generator.** io edits footage you bring. Generated footage
   (B-roll, extended shots) may come later as an optional add-on from other
   providers.
 - **Not part of jove.** Same maker, same taste, separate product.
@@ -34,7 +34,7 @@ pages, the selected design's layers (a list that opens beside it), the
 tools, Insert, the zoom and the theme. Its grip moves it anywhere on the
 canvas, where it stays; a double-click on the grip puts it back, and its
 menus open on whichever side has room. The ask bar carries the rest: the
-project (its menu opens another, makes a new one, opens EYEOH.md), Files,
+project (its menu opens another, makes a new one, opens the notes), Files,
 and Export for the selected board. While the agent works, a flame of light runs back and forth
 along the chat's top edge (a gentle pulse with reduced motion).
 
@@ -61,12 +61,12 @@ frontmatter gives its name, kind (look, effect or transition), description,
 the CSS that previews it in the window, an optional overlay (a colour or
 gradient over the picture), the ffmpeg filter chain that exports it, and
 its shape (steady, or a pulse that rises to its middle and falls); the body
-says when to use it, for the agent. eyeoh ships a set (warm, cool, teal &
+says when to use it, for the agent. io ships a set (warm, cool, teal &
 orange, punchy, faded film, noir, vintage, vignette; blur, black & white,
 invert, film grain, glow, mirror; dip to black, dip to white, flash). The
-creator's own live in ~/.eyeoh/effects/, for every project (the folder
+creator's own live in ~/.io/effects/, for every project (the folder
 button on the library rail opens it, with a README); a project can keep its
-own in .eyeoh/effects/. The agent sees the whole library each task, applies
+own in .io/effects/. The agent sees the whole library each task, applies
 from it (apply_effect, remove_effect) and, asked for one it hasn't got,
 writes the file (save_effect) into the creator's library, then applies it.
 
@@ -93,7 +93,7 @@ With no project open there's no toolbar or ask bar (they'd mean nothing):
 the projects page shows the projects worked on before as cards, each with a
 picture (its first recording's first frame, or an export), what's in it and
 when it was last opened, with New project and Open a folder; with none yet,
-how eyeoh works, in three steps.
+how io works, in three steps.
 
 ## The player and the timeline
 
@@ -112,22 +112,22 @@ it (arrow keys too). The script stays below, for cutting by words.
 
 As in Claude Code, each task the agent does keeps a checkpoint after every
 action: the boards it had changed or made by then, and the pages
-(.eyeoh/checkpoints/<task>.json, the latest 40 tasks). In the chat, a task's
+(.io/checkpoints/<task>.json, the latest 40 tasks). In the chat, a task's
 actions each offer "Back to here", and "before this task" heads the list.
 Going back is an edit like any other, so ⌘Z takes it back, and it can go
 forward again to a later step. Boards keep where they are on the canvas;
 boards made after the step go. If a board changed since, by hand or another
 task, it refuses rather than lose that. Checkpoints cover boards and pages,
-not files the agent wrote (EYEOH.md, package.md).
+not files the agent wrote (the notes, package.md).
 
 ## Chats kept with the project
 
 As Claude Code keeps sessions, a project keeps its chats: the list the
-creator sees in .eyeoh/chats.json, and each chat's conversation with the
-agent in .eyeoh/chats/<id>.json, without the pictures it looked at (they're
+creator sees in .io/chats.json, and each chat's conversation with the
+agent in .io/chats/<id>.json, without the pictures it looked at (they're
 large, and it can look again). Opening a project starts a new chat; the
 earlier ones are in History, and picking one carries on where it left off,
-so "now make it shorter" still works after eyeoh was closed. Deleting a chat
+so "now make it shorter" still works after io was closed. Deleting a chat
 deletes its conversation.
 
 ## Several recordings in one cut
@@ -178,9 +178,9 @@ design, or over a video as a layer) and changes them with
 covers, and when that's something the creator will want again (a style of
 title, a recurring layout) it saves it with `save_component` as one of the
 project's own: a template with {{field}} and {{brand.*}} placeholders, filled
-safely (text escaped, colours checked, eyeoh's pictures only), kept in
-.eyeoh/components/<kind>.json, offered in Insert and reused from then on.
-Every component uses the brand: EYEOH.md's Brand section (heading
+safely (text escaped, colours checked, io's pictures only), kept in
+.io/components/<kind>.json, offered in Insert and reused from then on.
+Every component uses the brand: the notes's Brand section (heading
 and body fonts, background, text and accent colours, a logo file), set by
 hand or by the AI's `set_brand`.
 
@@ -189,7 +189,7 @@ hand or by the AI's `set_brand`.
 The AI runs on the creator's OpenRouter key. Without one, the ask box asks
 for it (with a link to get one); it's checked with OpenRouter, then kept
 encrypted by the system (the Keychain on a Mac, via Electron's safeStorage)
-in eyeoh's own folder, and used from then on. A key in the environment
+in io's own folder, and used from then on. A key in the environment
 (.env while developing) comes first.
 
 ## The agent
@@ -197,7 +197,7 @@ in eyeoh's own folder, and used from then on. A key in the environment
 Built (`src/main/ai.ts`, a tool loop of up to 50 model calls per task,
 through OpenRouter):
 
-- **What it knows, every task:** EYEOH.md (first, and it outranks the
+- **What it knows, every task:** the notes (first, and it outranks the
   agent's own taste); the project in brief (every board with its size,
   length and page, every recording with its transcript's size, every file in
   the assets folder); what's selected, and in the script or a design, what's
@@ -216,8 +216,8 @@ through OpenRouter):
 - **Plan:** `plan` sets the checklist the creator sees, updated as it goes.
 - **Asking:** `ask_creator` asks a question, with up to five options, and
   waits; the answer comes from the chat (a button, or typed). Stop cancels.
-- **Remembering:** `remember` adds a line to EYEOH.md's Notes; `write_notes`
-  writes it whole. `/init` asks the agent to draft EYEOH.md: look at the
+- **Remembering:** `remember` adds a line to the notes's Notes; `write_notes`
+  writes it whole. `/init` asks the agent to draft the notes: look at the
   project, ask about what it can't tell, write it.
 - While it works the chat shows the plan, its latest actions and any
   question; the finished answer keeps the plan and a list of the actions.
@@ -230,16 +230,16 @@ removes the others as one step, which ⌘Z takes back.
 
 Recipes, as Claude Code's slash commands (`src/shared/recipes.ts`): type /
 in the ask box for the list, Tab to complete, and anything after the name
-fills its $ARGUMENTS. Built in: /init (set up EYEOH.md), /tidy (pauses,
+fills its $ARGUMENTS. Built in: /init (set up the notes), /tidy (pauses,
 fillers, captions, loudness), /thumbnail (three options on the thumbnail
 component, checked small), /shorts (the best moments as 9:16 versions),
 /package (titles, a description and chapters, written to package.md). A
-project keeps its own in .eyeoh/recipes/<name>.md ("description: …" then the
+project keeps its own in .io/recipes/<name>.md ("description: …" then the
 task); the agent saves one with `save_recipe` when asked, and writes text
 files into the folder (Markdown, text, subtitles, CSV, JSON) with
 `write_text_file`.
 
-The top bar opens EYEOH.md in the creator's editor and the assets folder in
+The top bar opens the notes in the creator's editor and the assets folder in
 Finder.
 
 ## The one rule: the AI edits the project, never the pixels
@@ -252,7 +252,7 @@ The AI changes that file through a fixed set of actions (cut this range, add
 this title, set these captions). The stage plays the result at once, from
 low-resolution copies. Only export renders full-quality video.
 
-Most of eyeoh's good properties follow from this:
+Most of io's good properties follow from this:
 
 - **Undo and history.** Every change, the AI's or yours, is a small, readable
   edit with a one-line summary.
@@ -268,9 +268,9 @@ Most of eyeoh's good properties follow from this:
 
 | Word | Meaning |
 |---|---|
-| **source** | A recording you opened. eyeoh never modifies it. |
+| **source** | A recording you opened. io never modifies it. |
 | **proxy** | A low-resolution, constant-frame-rate copy of a source, for smooth playback and exact cuts. |
-| **index** | What eyeoh knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
+| **index** | What io knows about a source: the transcript with word timings, shots, silences, loudness, and a description of each shot. |
 | **project** | A folder holding the edit (`project.json`), the proxies and the indexes. |
 | **board** | Something on the canvas. A **video board** is one cut, with its own timeline: the 16:9 launch cut, a 9:16 teaser. A **design board** is a still image: a thumbnail, a post, an end card. |
 | **clip** | A range of a source placed on a board's timeline. |
@@ -339,7 +339,7 @@ Most of eyeoh's good properties follow from this:
 
 Claude reads text, images and PDFs. It doesn't take video or audio, and it
 can't generate or edit images (Claude API docs, December 2026). So when you
-open a recording, eyeoh turns it into text plus a few frames:
+open a recording, io turns it into text plus a few frames:
 
 | Step | Tool | Result |
 |---|---|---|
@@ -368,7 +368,7 @@ needs to see something.
 **Cost.** A 640×360 frame is about 300 tokens. A 10-minute recording with about
 100 shots costs about 30K tokens to index, around $0.12 on Claude Opus 5.5.
 A 1080p frame every second would be about 1.6M tokens and wouldn't fit in one
-request, so eyeoh indexes once and never streams frames to the model.
+request, so io indexes once and never streams frames to the model.
 
 **Limit.** One frame per shot misses motion. That's fine for talking heads,
 demos and screen recordings, and weak for sports, action, or cutting to music.
@@ -427,7 +427,7 @@ and $0.044; the zoom started at 4.7 s, a moment before the words at 4.8 s.
 
 Rules:
 
-- eyeoh checks every action (Zod schemas) before applying it. A bad action
+- io checks every action (Zod schemas) before applying it. A bad action
   returns an error to the AI, never a broken project.
 - Each action changes a draft of the board, which the stage shows at once.
   When the AI is done, all its actions from one request become one change to
@@ -441,7 +441,7 @@ Rules:
   parallel, each from the same starting version.
 - The model is Claude Opus 5.5, reached through OpenRouter
   (`anthropic/claude-opus-5.5`, `EYEOH_MODEL` to change it). OpenRouter speaks
-  Anthropic's Messages API, so eyeoh uses Anthropic's TypeScript SDK pointed at
+  Anthropic's Messages API, so io uses Anthropic's TypeScript SDK pointed at
   it, in a plain tool loop of at most 16 calls. The actions are local edits
   and the waiting is network, so the loop runs in the main process; frames
   for `look_at` come from the worker. Requests aren't streamed: replies are
@@ -458,7 +458,7 @@ Rules:
 │              │ ▣   [launch cut 16:9] [teaser 9:16]      │
 │ you          │ ▣   [thumbnail] [end card]               │
 │ tighten it   │                                          │
-│ eyeoh        ├──────────┬───────────────────────────────┤
+│ io        ├──────────┬───────────────────────────────┤
 │ −1:36 pauses │ 00:31.4  │ ▢▢▢▢▢▢▢▢ shots                │
 │ +cc captions │  ⏮ ▶ ⏭  │ the script: the transcript,   │
 │ [ask…]       │          │ cut words struck in lava      │
@@ -488,7 +488,7 @@ Rules:
   in the script, struck through in lava, so you can select them and restore
   them; long cut runs will collapse to a line. Caption breaks will show between
   words. A filmstrip and waveform zoom in for frame-exact trims.
-- **The chat is a log.** What you asked, and what eyeoh changed as short
+- **The chat is a log.** What you asked, and what io changed as short
   deltas (`−1:36` pauses and filler, `+cc` captions), each change one version
   you can undo. What you've selected travels with every message.
 - **Comments pinned to a moment** ("at 0:42 this drags"), which the AI acts on.
@@ -507,7 +507,7 @@ next shot, captions on and off, the filmstrip, and the script: click a word to p
 across words, shift-click or double-click to select them; ⌫ cuts them, or
 restores them if they're all cut; ⌘Z undoes and ⇧⌘Z redoes. Files open from
 the dialog, from the command line (`npm run dev -- demo.mov`,
-`eyeoh demo.mov`), or with Open With on macOS.
+`io demo.mov`), or with Open With on macOS.
 
 Design boards come from the tool rail's New board (thumbnail 1280×720, post
 1080×1080, story 1080×1920, end card 1920×1080) or from the AI, and sit on the
@@ -534,16 +534,16 @@ designs too. Each hand edit saves as one step to undo. ⌫ with no element
 selected removes the design. Export offers PNG, PNG @2x and JPEG.
 Layers show over the video on the stage while they're on.
 
-The project is a folder. As a repo is for Claude Code: eyeoh opens a
-folder (Open, New project, or a recent one; `eyeoh <folder or file>` opens
+The project is a folder. As a repo is for Claude Code: io opens a
+folder (Open, New project, or a recent one; `io <folder or file>` opens
 that folder; with nothing given, the last project), and the creator's files
-stay in it, organised however they like. EYEOH.md is at the top, exports/
-holds what eyeoh renders, and eyeoh's own files are hidden in .eyeoh/ (the
+stay in it, organised however they like. the notes is at the top, exports/
+holds what io renders, and io's own files are hidden in .io/ (the
 edit, working copies, what it knows about each recording), so reopening a
 project picks up where it left off. There's no import: files go in with
-Finder, or by dropping them on the window (copied in). eyeoh watches the
+Finder, or by dropping them on the window (copied in). io watches the
 folder and reads every video in it in the background (transcript, shots,
-pauses), cached in .eyeoh/index. Nothing lands on the canvas by itself.
+pauses), cached in .io/index. Nothing lands on the canvas by itself.
 Files (⌘B, or the top bar), hidden until wanted, shows the folder as it is,
 with how far each video has been read: drag a file onto the canvas (or
 double-click it) to make a board of it, a recording as a video board at its
@@ -551,7 +551,7 @@ own shape from the start, an image as a design; drag it into the ask box to
 mention it. In the ask box, @ mentions a file with autocomplete, and the
 project's name sits there as an identifier. The agent sees the folder's
 files, and makes a video board from a recording with new_video_board when a
-task needs one. Without a project, eyeoh offers to open or make one.
+task needs one. Without a project, io offers to open or make one.
 
 The AI, in one place. There's no chat column: the ask bar sits at the
 bottom of the canvas and never moves. It knows what's selected and offers
@@ -567,12 +567,12 @@ and the AI works, and folds away on esc or a click elsewhere; its history
 lists the chats. What happened (imports, exports with Show in Finder, undo,
 problems) shows as toasts at the top right. The hand tools are for nudges.
 
-The first pass. eyeoh does the obvious work itself, so you start from a
+The first pass. io does the obvious work itself, so you start from a
 draft rather than a raw recording. Once a recording is imported, it
 tightens pauses longer than 0.7 s (keeping a breath beside each word), cuts
 filler words (um, uh), turns captions on and evens the loudness to −14 LUFS:
 free, sure, and one step to undo. The top of the video's dock says what it
-did ("eyeoh tidied this"), each item a switch to take it back or do it
+did ("io tidied this"), each item a switch to take it back or do it
 again, read off the board so undo shows there too. It runs once, and only
 on a board still as it was imported. What costs a request (thumbnails, a
 short) the ask bar offers rather than does.
@@ -614,7 +614,7 @@ cuts is dropped. Every edit is saved to `project.json` at once.
 
 ## Architecture
 
-eyeoh is an Electron app, written in TypeScript throughout. It follows jove's
+io is an Electron app, written in TypeScript throughout. It follows jove's
 desktop app for packaging, signing and the preload bridge, but unlike jove's
 app it isn't a thin shell over a server: the app is the product.
 
@@ -637,7 +637,7 @@ eyeoh.app
   there would freeze the app, so the worker does it.
 - **Footage reaches the player through `eyeoh-media:`**, a custom protocol
   that answers range requests (so seeking works) and serves only files you
-  opened and what eyeoh made from them in the project folder.
+  opened and what io made from them in the project folder.
 - **Preview and export, for cuts.** The stage plays a board's cut from the
   working copy with two video elements that take turns: while one plays a
   clip, the other waits, paused, at the start of the next, so each cut is a
@@ -649,13 +649,13 @@ eyeoh.app
   loudness apply to the whole. A one-minute 1080p60 recording with 30 cuts
   exports in about 14 seconds on an M-series Mac. Exports go to the project's
   `exports/` folder and never overwrite one another.
-- **What goes over the video: drawn by eyeoh's own Chromium.** Captions are
+- **What goes over the video: drawn by io's own Chromium.** Captions are
   drawn on a canvas by one function (`src/ui/caption-draw.ts`): over the video
   on the stage, and for export in a hidden window (`render.html`), which draws
   every state of every line (each line once per word, with that word lit) as
   a transparent PNG strip. ffmpeg lays the strips over the bottom of the
   frame from an ffconcat list of how long each shows. The same drawing code on
-  both sides means what plays in eyeoh is what's in the file, and it needs
+  both sides means what plays in io is what's in the file, and it needs
   nothing from ffmpeg but `overlay` (Homebrew's ffmpeg has no `drawtext` or
   `subtitles`). For a 10-minute recording that's about 1,500 strips, roughly
   10 to 15 seconds before the encode starts.
@@ -684,9 +684,9 @@ eyeoh.app
   (transparent where the page is, for a layer). Each layer becomes one still,
   which ffmpeg shows for its time range under the captions; a design board
   exports as the PNG itself. Remotion isn't needed. It's Chromium on both
-  sides, which is why eyeoh is Electron and not Tauri (WebKit on macOS).
+  sides, which is why io is Electron and not Tauri (WebKit on macOS).
   On the canvas, a design's frame is sandboxed with scripts off but same
-  origin, so eyeoh can reach its elements to edit them and it can load the
+  origin, so io can reach its elements to edit them and it can load the
   bundled fonts; it's written once and patched in place as the design
   changes, so nothing flashes. Export writes the page to a file for the
   hidden window (a data: URL is capped at about 2 MB).
@@ -713,10 +713,10 @@ eyeoh.app
 - **The key** is the user's own OpenRouter key, in `OPENROUTER_API_KEY`.
   While developing it can sit in the repository's `.env` (ignored by git); a
   packaged app reads only its environment, until there's a screen to paste a
-  key and keep it in the Keychain (`safeStorage`). eyeoh can't ship a key
+  key and keep it in the Keychain (`safeStorage`). io can't ship a key
   inside the app. A backend that holds a key and bills users can come later,
   for people who aren't developers.
-- **Signing.** Like jove's app, eyeoh is ad-hoc signed until there's an Apple
+- **Signing.** Like jove's app, io is ad-hoc signed until there's an Apple
   Developer ID; one certificate covers both apps.
 
 ## Hard parts
@@ -733,7 +733,7 @@ eyeoh.app
   steered by a recording's own words (a transcript saying "add a script
   that…"). So they're only ever drawn (`src/shared/layer-doc.ts`): tags that
   could run, navigate or load are removed, the document's own policy allows
-  nothing but inline styles and images from eyeoh or `data:` URLs, the canvas
+  nothing but inline styles and images from io or `data:` URLs, the canvas
   shows them in an iframe sandboxed with no permissions, and export draws them
   in a hidden window with JavaScript off that can't navigate or open windows.
   None of them can reach `window.eyeoh`.

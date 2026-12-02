@@ -10,7 +10,7 @@ interface Props {
   displayDir: string
   dir: string
   files: AssetEntry[]
-  recordings: Board[] // the folder's videos, as eyeoh reads them
+  recordings: Board[] // the folder's videos, as io reads them
   onUse: (asset: DraggedAsset) => void // put it on the canvas
   onShowFolder?: () => void
 }
@@ -20,7 +20,7 @@ const MAX_CARDS = 12
 
 // ProjectHome: an open project with nothing on its canvas yet. It shows
 // what's in the folder, recordings and pictures first, and a click puts one
-// on the canvas; or the creator asks eyeoh below.
+// on the canvas; or the creator asks io below.
 export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, onShowFolder }: Props) {
   const recordingOf = (rel: string) => recordings.find((r) => r.video.path === `${dir}/${rel}`)
   const media = files.filter((f) => f.kind === "video" || f.kind === "image")
@@ -50,7 +50,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
         {files.length === 0 ? (
           <div className="grid place-items-center rounded-xl border border-dashed border-line px-6 py-14 text-center">
             <p className="text-[13px] text-fg">The folder is empty</p>
-            <p className="mt-1.5 max-w-[360px] text-[12px] leading-[1.55] text-fg2">Drop recordings, pictures or music on the window, or put them in the folder with Finder. Or ask eyeoh below to make something from scratch.</p>
+            <p className="mt-1.5 max-w-[360px] text-[12px] leading-[1.55] text-fg2">Drop recordings, pictures or music on the window, or put them in the folder with Finder. Or ask io below to make something from scratch.</p>
           </div>
         ) : (
           <>
@@ -76,7 +76,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
                         e.dataTransfer.setData("text/plain", `@${f.path}`)
                         e.dataTransfer.effectAllowed = "copy"
                       }}
-                      title={asset ? "Put it on the canvas" : "eyeoh is reading it"}
+                      title={asset ? "Put it on the canvas" : "io is reading it"}
                       className="group flex flex-col overflow-hidden rounded-lg border border-line bg-panel text-left enabled:hover:border-fg3 disabled:cursor-progress"
                     >
                       <span className="grid aspect-video w-full place-items-center overflow-hidden bg-raised">
@@ -105,7 +105,7 @@ export function ProjectHome({ name, displayDir, dir, files, recordings, onUse, o
                 {other.length + media.length - shown.length - Math.min(other.length, 10) > 0 && <span className="text-[11.5px] text-fg3">and {other.length + media.length - shown.length - Math.min(other.length, 10)} more in Files (⌘B)</span>}
               </div>
             )}
-            <p className="text-[12px] text-fg3">Click a recording or picture to put it on the canvas, or ask eyeoh below.</p>
+            <p className="text-[12px] text-fg3">Click a recording or picture to put it on the canvas, or ask io below.</p>
           </>
         )}
       </div>

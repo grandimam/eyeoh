@@ -1,6 +1,6 @@
-# eyeoh: the brief
+# io: the brief
 
-What eyeoh is for, who it's for, and what working with it feels like.
+What io is for, who it's for, and what working with it feels like.
 Every other decision (in [design.md](design.md) and the code) should be
 checked against this page.
 
@@ -10,7 +10,7 @@ A YouTube creator who makes their own videos: talking head, tutorials,
 commentary, screen recordings. Usually alone. Nobody to tell them the intro
 drags, the best line is buried, or the thumbnail doesn't say anything.
 
-## What eyeoh is
+## What io is
 
 **Claude Code for YouTube videos and their assets.** A creative partner
 that does the work: you say what you want, and it carries the task through
@@ -19,10 +19,10 @@ asking you what's yours to decide.
 
 ## Like Claude Code
 
-| Claude Code | eyeoh |
+| Claude Code | io |
 |---|---|
 | A repo of code | A project folder: footage, logos, fonts, music, past thumbnails, notes |
-| CLAUDE.md | EYEOH.md: the channel, its audience, its style, its rules |
+| CLAUDE.md | the notes: the channel, its audience, its style, its rules |
 | Reads and searches files | Watches, transcribes and searches footage |
 | Edits files | Cuts, arranges, designs, writes titles |
 | Runs tests to check its work | Renders what it made and looks at it |
@@ -37,7 +37,7 @@ asking you what's yours to decide.
 ## Why this, and not generic AI
 
 Notes on a video are worth nothing from something that doesn't know the
-channel. Context lives in the project, the Claude Code way: EYEOH.md says
+channel. Context lives in the project, the Claude Code way: the notes says
 who it's for and how it looks and sounds (drafted by /init, corrected by
 you, added to whenever you say "remember"), and the agent reads the
 creator's own files. Every result should be grounded in that, not in
@@ -48,7 +48,7 @@ taste out of nowhere.
 > **you:** Make this week's video from the three takes. Use my usual intro,
 > keep it under 12 minutes, and make thumbnails.
 >
-> **eyeoh:** reads EYEOH.md and watches the takes; keeps the best take of
+> **eyeoh:** reads the notes and watches the takes; keeps the best take of
 > each section; asks before cutting a tangent; adds the intro and captions;
 > makes three thumbnails in the channel's style and checks each reads
 > small; says what it did and what it would do next.
@@ -56,7 +56,7 @@ taste out of nowhere.
 ## Principles
 
 - **It does the work; the creator steers.** No blank canvas, no tool hunt.
-- **Context first.** EYEOH.md and the creator's files outrank generic taste.
+- **Context first.** the notes and the creator's files outrank generic taste.
 - **Everything visible, everything reversible.** The plan and every action
   show; a whole task is one step to undo.
 - **Asks only what's the creator's to decide.**
@@ -64,7 +64,7 @@ taste out of nowhere.
   layers or markup.
 - **Hand tools are for the last 5%.**
 
-## What eyeoh is not
+## What io is not
 
 Not a general design tool or a general video editor, and not an autopilot.
 The creator stays the author.

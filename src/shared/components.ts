@@ -216,7 +216,7 @@ export const COMPONENTS: ComponentKind[] = [
 
 // A project's own components: HTML the AI (or the creator) wrote once for
 // something no built-in covers, saved with its fields so it's reused, never
-// written again. Kept in .eyeoh/components/<kind>.json. The template is the
+// written again. Kept in .io/components/<kind>.json. The template is the
 // HTML inside the component, with {{field}} where a field's value goes and
 // {{brand.heading}}, {{brand.body}}, {{brand.background}}, {{brand.text}},
 // {{brand.accent}} for the brand's.
@@ -260,7 +260,7 @@ function customKind(c: CustomComponent): ComponentKind {
 
 // fillTemplate puts fields' values and the brand into a template, each
 // made safe for where it goes: text escaped, colours checked, pictures
-// eyeoh's own only.
+// io's own only.
 export function fillTemplate(template: string, fields: Field[], p: Props, b: Brand): string {
   const brand: Record<string, string> = { heading: font(b.heading), body: font(b.body), background: b.colors.background, text: b.colors.text, accent: b.colors.accent }
   return template
@@ -299,7 +299,7 @@ export function cleanProps(k: ComponentKind, props: Props, brand: Brand, base?: 
     } else if (f.type === "choice") {
       if (f.choices?.includes(String(v))) out[f.key] = String(v)
     } else if (f.type === "image") {
-      // Only eyeoh's own pictures: nothing loads from the web.
+      // Only io's own pictures: nothing loads from the web.
       out[f.key] = url(v)
     } else out[f.key] = String(v).slice(0, 2000)
   }
@@ -404,7 +404,7 @@ export function newComponentId(html: string): string {
   return `c${n}`
 }
 
-// parseBrand reads the brand from EYEOH.md's "Brand" section: lines like
+// parseBrand reads the brand from the notes' "Brand" section: lines like
 // "- Heading font: Archivo Black", "- Body font: Inter", "- Colours: #111111,
 // #ffffff, #f2b33d" (background, text, accent) and "- Logo: logo.png".
 // Anything left out keeps its default; logo is a file in the folder,
@@ -424,7 +424,7 @@ export function parseBrand(notes: string, toUrl: (file: string) => string | unde
   }
 }
 
-// brandSection is the "Brand" section of EYEOH.md, written from a brand.
+// brandSection is the "Brand" section of the notes, written from a brand.
 export function brandSection(b: { heading?: string; body?: string; colors?: Partial<Brand["colors"]>; logo?: string }, current: Brand): string {
   const c = { ...current.colors, ...(b.colors ?? {}) }
   return ["## Brand", `- Heading font: ${b.heading ?? current.heading}`, `- Body font: ${b.body ?? current.body}`, `- Colours: ${c.background}, ${c.text}, ${c.accent} (background, text, accent)`, ...(b.logo ? [`- Logo: ${b.logo}`] : [])].join("\n")
