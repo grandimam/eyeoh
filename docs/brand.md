@@ -5,31 +5,27 @@ The files are in `assets/`.
 
 ## The mark
 
-A moon sliced into five bands, the middle three cut like clips on a
-timeline. The bands keep the circle's own edge, the way jove's banded mark
-does, so the two read as a family.
+jove's mark: Jupiter, its cloud bands cut as slits like a synthwave sun.
+io uses it as jove does, in one colour: the text colour (light on dark,
+dark on light), never in the accent.
 
 | File | Use |
 |---|---|
-| `assets/brand/mark.svg` | On dark backgrounds, which is everywhere in the app |
-| `assets/brand/mark-on-light.svg` | On light backgrounds, in the deeper amber: sulfur is too pale on white |
-| `assets/brand/mark-small.svg`, `mark-small-on-light.svg` | Under 48 px. Three thicker bands and one cut, so it holds up at 16 px |
-| `assets/brand/app-icon.svg` | The macOS app icon: Apple's 824 px rounded square on a 1024 canvas |
+| `assets/brand/mark.svg` | On dark backgrounds |
+| `assets/brand/mark-on-light.svg` | On light backgrounds |
+| `assets/brand/mark-small.svg`, `mark-small-on-light.svg` | At 24 px and below: two thicker slits, so it holds up at 16 px |
+| `assets/brand/app-icon.svg` | The macOS app icon: jove's, the mark on a dark rounded square |
 
-`resources/icon.png` is the app icon rendered at 1024 px with a transparent
-background, which electron-builder turns into the `.icns` and the Dock shows
-while developing. After changing `app-icon.svg`, render it again:
+`resources/icon.png` is the app icon rendered at 1024 px, which
+electron-builder turns into the `.icns` and the Dock shows while
+developing. After changing `app-icon.svg`, render it again:
 
 ```sh
 npm run icon
 ```
 
-It renders with Chromium, which draws the mark's arcs exactly, and saves plain
-sRGB. (Quick Look renders onto white, which put a white square behind the icon
-in the Dock; ImageMagick draws the small arcs as polygons.)
-
-Don't rotate, outline, stretch or add effects to the mark, don't color it
-outside the palette, and don't use the five-band mark under 48 px.
+Don't rotate, outline, stretch or add effects to the mark, don't colour it,
+and don't use the full mark at 24 px or below.
 
 ## The wordmark
 

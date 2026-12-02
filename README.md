@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/mark.svg">
-    <img src="assets/brand/mark-on-light.svg" width="96" height="96" alt="The io mark: a moon sliced into bands, cut like clips on a timeline">
+    <img src="assets/brand/mark-on-light.svg" width="96" height="96" alt="The mark: Jupiter, its cloud bands cut as slits">
   </picture>
 </p>
 

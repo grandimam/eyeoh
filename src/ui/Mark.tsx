@@ -1,15 +1,14 @@
-// The io mark: a moon sliced into bands, cut like clips on a timeline.
-// Five bands from 48 px up, three below (docs/brand.md). Paths match
-// assets/brand/*.svg.
-const FULL =
-  "M25.44 11H38.56A22 22 0 0 1 48.97 18H15.03A22 22 0 0 1 25.44 11ZM13.73 19.75H20.2A3.5 3.5 0 0 1 20.2 26.75H10.64A22 22 0 0 1 13.73 19.75ZM29.8 19.75H50.27A22 22 0 0 1 53.36 26.75H29.8A3.5 3.5 0 0 1 29.8 19.75ZM10.28 28.5H33A3.5 3.5 0 0 1 33 35.5H10.28A22 22 0 0 1 10.28 28.5ZM45 28.5H53.72A22 22 0 0 1 53.72 35.5H45A3.5 3.5 0 0 1 45 28.5ZM10.64 37.25H24.2A3.5 3.5 0 0 1 24.2 44.25H13.73A22 22 0 0 1 10.64 37.25ZM33.8 37.25H53.36A22 22 0 0 1 50.27 44.25H33.8A3.5 3.5 0 0 1 33.8 37.25ZM15.03 46H48.97A22 22 0 0 1 38.56 53H25.44A22 22 0 0 1 15.03 46Z"
-const SMALL =
-  "M25.29 10H38.71A23 23 0 0 1 52.95 22.5H11.05A23 23 0 0 1 25.29 10ZM9.87 25.75H28.25A6.25 6.25 0 0 1 28.25 38.25H9.87A23 23 0 0 1 9.87 25.75ZM45.75 25.75H54.13A23 23 0 0 1 54.13 38.25H45.75A6.25 6.25 0 0 1 45.75 25.75ZM11.05 41.5H52.95A23 23 0 0 1 38.71 54H25.29A23 23 0 0 1 11.05 41.5Z"
+// The mark: jove's, Jupiter with its cloud bands cut as slits like a
+// synthwave sun (the same paths as jove's Logo, and assets/brand/*.svg).
+// Drawn in the text colour. At 24 px and below the thin slits blur, so the
+// small version cuts two thicker ones.
+const FULL = "M5.02 16.4A10 10 0 0 1 24.98 16.4ZM5.02 17.6H24.98A10 10 0 0 1 24.66 19.6H5.34A10 10 0 0 1 5.02 17.6ZM5.92 21.2H24.08A10 10 0 0 1 23 23H7A10 10 0 0 1 5.92 21.2ZM20.86 25.1A10 10 0 0 1 9.14 25.1Z"
+const SMALL = "M4.5 17.2A10.5 10.5 0 1 1 25.5 17.2ZM4.73 19.2H25.27A10.5 10.5 0 0 1 24.23 22H5.77A10.5 10.5 0 0 1 4.73 19.2ZM22.24 24.6A10.5 10.5 0 0 1 7.76 24.6Z"
 
 export function Mark({ size = 18 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <path fill="var(--color-mark)" d={size >= 48 ? FULL : SMALL} />
+    <svg width={size} height={size} viewBox="-1 1 32 32" aria-hidden="true">
+      <path fill="var(--color-fg)" d={size > 24 ? FULL : SMALL} />
     </svg>
   )
 }
