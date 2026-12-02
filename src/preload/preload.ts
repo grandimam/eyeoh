@@ -103,6 +103,8 @@ if (origin && `${window.location.protocol}//${window.location.host}` === origin)
     moveProject: (dir: string, channel: string) => ipcRenderer.invoke("eyeoh:channels:move", String(dir), String(channel)),
     settings: () => ipcRenderer.invoke("eyeoh:settings:get"),
     setModel: (model: string) => ipcRenderer.invoke("eyeoh:settings:model", String(model)),
+    setEngine: (engine: string) => ipcRenderer.invoke("eyeoh:settings:engine", String(engine)),
+    setClaudeModel: (model: string) => ipcRenderer.invoke("eyeoh:settings:claude-model", String(model)),
     chooseProjectsDir: () => ipcRenderer.invoke("eyeoh:settings:projects-dir"),
     planProduction: (brief: string, context: { chat: string; page: string | null }) => ipcRenderer.invoke("eyeoh:ai:plan-production", String(brief), { chat: String(context.chat), page: context.page === null ? null : String(context.page) }),
     stopAsking: (boardId: string): Promise<void> => ipcRenderer.invoke("eyeoh:ai:stop", String(boardId)),

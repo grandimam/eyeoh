@@ -157,9 +157,11 @@ npm run fetch-model
 npm run dev
 ```
 
-The AI runs through [OpenRouter](https://openrouter.ai) with your own key:
-paste it into jove design the first time it asks. A task on a short recording costs
-a few cents.
+The AI is your own [Claude Code](https://claude.com/claude-code), signed in
+with your Claude account, as jove's runners use it: install it, sign in once
+(`claude` in a terminal), and jove design finds it. It works with jove
+design's tools only. Or, in Settings, use a model through your own
+[OpenRouter](https://openrouter.ai) key instead.
 
 ## The jove family
 

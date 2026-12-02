@@ -107,6 +107,8 @@ export const IPC = {
   newVideo: "eyeoh:project:new-video",
   settings: "eyeoh:settings:get",
   setModel: "eyeoh:settings:model",
+  setEngine: "eyeoh:settings:engine",
+  setClaudeModel: "eyeoh:settings:claude-model",
   chooseProjectsDir: "eyeoh:settings:projects-dir",
   chooseRecordings: "eyeoh:project:choose",
   showProjectsHome: "eyeoh:project:show-home",
@@ -166,6 +168,8 @@ export interface Settings {
   projectsDir: string // where new projects go, as the creator reads it
   services: { config: string; count: number } // connected services (MCP servers)
   user: string // who's at this Mac (their login name), for the sidebar's foot
+  engine: Engine // who does the work
+  claude: { path: string | null; model: string } // Claude Code: where it is (null: not installed), and the model asked for ("" for its own default)
 }
 
 // A channel: a creator's channel (on YouTube, say), its projects under it,
@@ -265,9 +269,14 @@ export interface ImportedImage {
 // AiStatus says whether the AI can be asked, and if not, why.
 export interface AiStatus {
   ready: boolean
-  model: string // as OpenRouter names it: "anthropic/claude-opus-5.5"
+  model: string // what does the work, as the creator reads it: "Claude Code · opus", or OpenRouter's "anthropic/claude-opus-5.5"
   why?: string
+  engine?: Engine
 }
+
+// Engine: who does jove's work. Claude Code: the creator's own, with their
+// login; OpenRouter: a model through their own key.
+export type Engine = "claude-code" | "openrouter"
 
 // AskContext is what travels with a request: what's selected and where the
 // playhead is.
@@ -504,6 +513,8 @@ export interface EyeohBridge {
   // Settings: the AI's model, the key, where projects go, the services.
   settings(): Promise<Settings>
   setModel(model: string): Promise<Settings>
+  setEngine(engine: Engine): Promise<Settings> // who does the work: Claude Code, or OpenRouter
+  setClaudeModel(model: string): Promise<Settings> // Claude Code's model: an alias, or "" for its own default
   chooseProjectsDir(): Promise<Settings>
   chooseRecordings(): Promise<string[]>
   // planProduction reads a brief, the recordings and the notes, and plans

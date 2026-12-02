@@ -12,7 +12,7 @@ import { captionLines } from "../shared/captions"
 import { atBoardTime, Edit } from "../shared/edit"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
 import { BUILT_IN_RECIPES } from "../shared/recipes"
-import { IPC, type Channel, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
+import { IPC, type Channel, type Engine, type RecentProject, type AiStatus, type AskResult, type AssetEntry, type EditResult, type Exported, type ImportedImage, type ImportedVideo, type LayerOp, type OpenedVideo, type OpenResult, type ProbeResult, type ProjectInfo, type ProjectState, type RecordingState, type ToolsOverview, type PointedAt, type ProductionPlan, type Settings } from "../shared/ipc"
 import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
@@ -25,6 +25,7 @@ import { McpHub } from "./mcp"
 import { RECORDING_TOOLS, runBoardTool, SOUND_TOOLS, type ToolEnv } from "../shared/tools"
 import { BUILT_IN_EFFECTS, effectFile, exportChain, placeEffect, type EffectDef } from "../shared/library"
 import { Assistant, DEFAULT_MODEL, openRouter, toolList, type Recording, type SavedConversation } from "./ai"
+import { findClaude } from "./claude-code"
 import { VIDEO_EXTENSIONS, projectFolderIn, videoFilesIn } from "./args"
 import { Access, MEDIA_SCHEME, mediaURL, serveMedia } from "./media"
 import { EYEOH_DIR, folderName, NOTES_TEMPLATE, notesEmpty, ProjectStore, readEffectDir } from "./projects"
@@ -108,6 +109,8 @@ let questionCount = 0
 interface Saved {
   model?: string
   projectsDir?: string
+  engine?: Engine // who does the work; unset: Claude Code if it's installed
+  claudeModel?: string // Claude Code's model ("" or unset: its own default)
 }
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json")
 function readSettings(): Saved {
@@ -130,10 +133,34 @@ const MODELS = [
 ]
 const model = () => process.env.EYEOH_MODEL || readSettings().model || DEFAULT_MODEL
 
+// engineNow is who does the work: what Settings says, else Claude Code if
+// it's installed (the smoke test keeps to OpenRouter's path, which it fakes).
+function engineNow(): Engine {
+  const saved = readSettings().engine
+  if (saved === "claude-code" || saved === "openrouter") return saved
+  return !smoke && findClaude() ? "claude-code" : "openrouter"
+}
+function claudeModel(): string {
+  return readSettings().claudeModel ?? ""
+}
+
 function aiStatus(): AiStatus {
+  if (engineNow() === "claude-code") {
+    const label = `Claude Code${claudeModel() ? ` · ${claudeModel()}` : ""}`
+    if (!findClaude()) return { ready: false, model: label, engine: "claude-code", why: "Claude Code isn't installed on this Mac" }
+    return { ready: true, model: label, engine: "claude-code" }
+  }
   if (!process.env.OPENROUTER_API_KEY) loadSavedKey()
-  if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), why: "add your OpenRouter key to use the AI" }
-  return { ready: true, model: model() }
+  if (!process.env.OPENROUTER_API_KEY) return { ready: false, model: model(), engine: "openrouter", why: "add your OpenRouter key to use the AI" }
+  return { ready: true, model: model(), engine: "openrouter" }
+}
+
+// makeAssistant: the AI, on the engine Settings chose. Claude Code keeps its
+// sessions with the project (its folder is where it runs).
+function makeAssistant(): Assistant {
+  const bin = engineNow() === "claude-code" ? findClaude() : null
+  if (bin) return new Assistant(null, "", { bin: [bin], ...(claudeModel() ? { model: claudeModel() } : {}), cwd: () => projects?.dir ?? os.homedir() })
+  return new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
 }
 
 // The OpenRouter key the person entered in jove, kept encrypted by the
@@ -1243,6 +1270,8 @@ function start() {
       keyFromEnv,
       projectsDir: tildify(projectsHome()),
       services: { config: tildify(servicesFile()), count: mcp.status().filter((x) => x.state === "connected").length },
+      engine: engineNow(),
+      claude: { path: findClaude() ? tildify(findClaude()!) : null, model: claudeModel() },
       user: (() => {
         try {
           return os.userInfo().username || "you"
@@ -1261,6 +1290,21 @@ function start() {
     if (typeof id !== "string" || !/^[\w.:/-]{3,100}$/.test(id.trim())) throw new Error("that isn't a model id OpenRouter knows (like anthropic/claude-sonnet-5.5)")
     writeSettings({ model: id.trim() })
     assistant = undefined // the next request uses it
+    return settingsNow()
+  })
+  ipcMain.handle(IPC.setEngine, (e, engine: unknown) => {
+    checkSender(e)
+    if (engine !== "claude-code" && engine !== "openrouter") throw new Error("that isn't an engine")
+    if (asking.size > 0) throw new Error("the AI is working; wait, or stop it")
+    writeSettings({ engine })
+    assistant = undefined // the next request uses it
+    return settingsNow()
+  })
+  ipcMain.handle(IPC.setClaudeModel, (e, m: unknown) => {
+    checkSender(e)
+    if (typeof m !== "string" || (m.trim() && !/^[\w.:-]{2,80}$/.test(m.trim()))) throw new Error("that isn't a model Claude Code knows (like opus or sonnet)")
+    writeSettings({ claudeModel: m.trim() })
+    assistant = undefined
     return settingsNow()
   })
   ipcMain.handle(IPC.chooseProjectsDir, async (e) => {
@@ -1718,7 +1762,7 @@ function start() {
     if (recordings.length === 0) throw new Error(reading.size > 0 ? "jove is still reading the recordings; plan once they're read" : "add your recordings to the project first")
     const pageArg = (context as { page?: unknown } | null)?.page
     const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
-    assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
+    assistant ??= makeAssistant()
     const controller = new AbortController()
     asking.set("plan", controller)
     try {
@@ -1785,7 +1829,7 @@ function start() {
     const pageArg = (ctx as { page?: unknown }).page
     const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
 
-    assistant ??= new Assistant(openRouter(process.env.OPENROUTER_API_KEY!), model())
+    assistant ??= makeAssistant()
     // The connected services, as they are now (the config may have changed).
     await mcp.refresh().catch(() => {})
     const extraTools = mcp.tools().map((t) => ({ name: t.agentName, description: `[${t.server}] ${t.description}`.slice(0, 1024), input_schema: t.inputSchema as Anthropic.Tool.InputSchema }))

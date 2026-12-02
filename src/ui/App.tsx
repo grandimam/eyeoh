@@ -1532,6 +1532,16 @@ export function App() {
               void bridge.aiStatus().then(setAi, () => {})
               return st
             }}
+            onEngine={async (engine) => {
+              const st = await bridge.setEngine(engine)
+              void bridge.aiStatus().then(setAi, () => {})
+              return st
+            }}
+            onClaudeModel={async (m) => {
+              const st = await bridge.setClaudeModel(m)
+              void bridge.aiStatus().then(setAi, () => {})
+              return st
+            }}
             onKey={async (key) => {
               try {
                 setAi(await bridge.setApiKey(key))
@@ -1806,7 +1816,7 @@ export function App() {
             onRewind={(task, step, label) => void rewind(task, step, label)}
             files={files.map((f) => f.path)}
             recipes={recipes}
-            needsKey={!!ai && !ai.ready}
+            needsKey={!!ai && !ai.ready && ai.engine !== "claude-code"}
             onSetKey={
               bridge
                 ? async (key) => {
@@ -1822,7 +1832,7 @@ export function App() {
             }
             canAsk={!!ai?.ready && !working}
             placeholder={projectEmpty ? "What are we making?" : placeholderFor(selectionKind)}
-            status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
+            status={!ai ? "" : !ai.ready ? (ai.why ?? "the AI isn't set up") : ai.engine === "claude-code" ? `${ai.model} (your login)` : `${ai.model.replace(/^anthropic\//, "")} · OpenRouter`}
             working={working?.step ?? null}
             onAsk={(r) => void ask(r)}
             onStop={stop}

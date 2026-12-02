@@ -362,13 +362,32 @@ Every component uses the brand: the notes's Brand section (heading
 and body fonts, background, text and accent colours, a logo file), set by
 hand or by the AI's `set_brand`.
 
-## The AI's key
+## Who does the work: Claude Code, or a key
 
-The AI runs on the creator's OpenRouter key. Without one, the ask box asks
-for it (with a link to get one); it's checked with OpenRouter, then kept
-encrypted by the system (the Keychain on a Mac, via Electron's safeStorage)
-in jove design's own folder, and used from then on. A key in the environment
-(.env while developing) comes first.
+The AI is, by default, the creator's own Claude Code, as jove's runners use
+an agent: their login (Claude Code's own, in the Keychain), which jove
+design never reads; their plan. It's found on the PATH or where Claude Code
+installs itself (~/.local/bin), or CLAUDE_BIN (src/main/claude-code.ts).
+
+Each task runs `claude --print` with stream-json in and out, restricted:
+none of Claude Code's own tools (`--tools ""`: no shell, files or web), none
+of the creator's settings files or hooks (`--restricted`), no MCP servers
+but jove design's (`--strict-mcp-config`), and anything that would ask for
+permission refused (`--permission-mode dontAsk`, `--permission-prompts
+none`, `--allowedTools mcp__jove`). jove design's tools are served for that
+run over MCP (streamable HTTP) on loopback, to the holder of a one-time
+token; Claude Code runs the loop, and each tool call edits the open
+project's drafts here, as the API's loop does: the canvas shows each change
+as it's made, the task's checkpoints are kept, and the whole task undoes in
+one step. A chat carries on in its Claude Code session (kept with the
+project, `--resume`); one whose session is gone starts afresh. Planning a
+production runs once with its one tool and keeps nothing. Stop ends the run.
+
+Or, in Settings, a model through the creator's OpenRouter key. Without one,
+the ask box asks for it (with a link to get one); it's checked with
+OpenRouter, then kept encrypted by the system (the Keychain on a Mac, via
+Electron's safeStorage) in jove design's own folder, and used from then on.
+A key in the environment (.env while developing) comes first.
 
 ## The agent
 

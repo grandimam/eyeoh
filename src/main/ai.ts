@@ -23,6 +23,8 @@ import { allComponents, brandSection, cleanProps, componentKind, componentMarkup
 import type { DeliverableKind, PlanItem, PointedAt, ProductionPlan } from "../shared/ipc"
 import type { Asset } from "./projects"
 
+import { runClaude, toolContent, type CallTool } from "./claude-code"
+
 export const OPENROUTER_URL = "https://openrouter.ai/api"
 export const DEFAULT_MODEL = "anthropic/claude-opus-5.5"
 const MAX_TOKENS = 16_000
@@ -113,9 +115,19 @@ export interface AskHooks {
 
 // SavedConversation is a chat's conversation as kept on disk: what was said,
 // without the pictures the agent looked at, and the recordings it was told.
+// ClaudeEngine: jove's work done by the creator's own Claude Code (their
+// login), with jove design's tools as its only tools (claude-code.ts).
+export interface ClaudeEngine {
+  bin: string[] // the claude command (and any arguments before its own)
+  model?: string // an alias or a model's name; none is Claude Code's own default
+  cwd: () => string // where its sessions are kept: the project's folder
+  env?: NodeJS.ProcessEnv
+}
+
 export interface SavedConversation {
   messages: Anthropic.MessageParam[]
   told: string[]
+  claude?: string // the Claude Code session, carried on in this chat
 }
 
 export type { PlanItem }
@@ -138,10 +150,14 @@ export class Assistant {
   // recordings it has been told about, so "now tighten it more" works.
   private readonly histories = new Map<string, Anthropic.MessageParam[]>()
   private readonly told = new Map<string, Set<string>>()
+  private readonly sessions = new Map<string, string>() // a chat's Claude Code session
 
+  // The work is done by a model through its API (call), or by the
+  // creator's Claude Code (claude), which runs the loop itself.
   constructor(
-    private readonly call: ModelCaller,
+    private readonly call: ModelCaller | null,
     private readonly model: string,
+    private readonly claude?: ClaudeEngine,
   ) {}
 
   // propose plans a production from a brief: what to make, each with the
@@ -153,9 +169,37 @@ export class Assistant {
     const notes = ctx.notes?.trim()
     content.push({ type: "text", text: notes ? `The creator's notes, which come first:\n${notes}` : "There are no notes yet." })
     content.push({ type: "text", text: `${describeProject(ctx.boards ?? [], null, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nThe brief: ${brief}` })
+    if (this.claude) {
+      // Claude Code: the one tool, served for this run; nothing kept.
+      let given: unknown = null
+      const out = await runClaude(
+        {
+          system: PLAN_SYSTEM + CLAUDE_NOTE,
+          content,
+          tools: [PROPOSE_TOOL],
+          call: async (name, input) => {
+            if (name !== PROPOSE_TOOL.name) return { content: [{ type: "text", text: `there's no tool "${name}"` }], isError: true }
+            given = input
+            return { content: [{ type: "text", text: "Plan received. Say nothing more." }] }
+          },
+          cwd: this.claude.cwd(),
+          signal,
+          model: this.claude.model,
+          persist: false,
+        },
+        this.claude.bin,
+        this.claude.env,
+      )
+      if (!given) throw new Error("jove didn't come back with a plan")
+      const parsed = proposalInput.safeParse(given)
+      if (!parsed.success) throw new Error(`jove's plan didn't make sense: ${parsed.error.issues.map((i) => i.message).join("; ")}`)
+      return { note: parsed.data.note, items: parsed.data.items, costUsd: out.costUsd }
+    }
+    const call = this.call
+    if (!call) throw new Error("the AI isn't set up")
     // Not a forced tool choice: some models on OpenRouter refuse one. The
     // prompt asks for the tool; a reply without it gets one reminder.
-    const ask = (messages: Anthropic.MessageParam[]) => this.call({ model: this.model, max_tokens: 6000, system: PLAN_SYSTEM, tools: [PROPOSE_TOOL], messages }, signal)
+    const ask = (messages: Anthropic.MessageParam[]) => call({ model: this.model, max_tokens: 6000, system: PLAN_SYSTEM, tools: [PROPOSE_TOOL], messages }, signal)
     const toolUse = (m: Anthropic.Message) => m.content.find((b): b is Anthropic.ToolUseBlock => b.type === "tool_use" && b.name === PROPOSE_TOOL.name)
     const first: Anthropic.MessageParam[] = [{ role: "user", content }]
     let res = await ask(first)
@@ -175,6 +219,7 @@ export class Assistant {
   forget(chat: string) {
     this.histories.delete(chat)
     this.told.delete(chat)
+    this.sessions.delete(chat)
   }
 
   // ask runs a task in a chat: chat names the conversation it belongs to.
@@ -182,11 +227,18 @@ export class Assistant {
     const target = ctx.board
     const boards = ctx.boards ?? (target ? [target] : [])
     const recordings = ctx.recordings ?? (ctx.recording ? [ctx.recording] : [])
-    if (!this.histories.has(chat)) {
-      const saved = savedConversation(hooks.loadChat?.())
+    if (!this.histories.has(chat) && !this.sessions.has(chat)) {
+      const raw = hooks.loadChat?.() ?? null
+      const saved = savedConversation(raw)
       if (saved) {
         this.histories.set(chat, saved.messages)
         this.told.set(chat, new Set(saved.told))
+      }
+      // A chat Claude Code had: its session, and what it was told.
+      const kept = raw as Partial<SavedConversation> | null
+      if (this.claude && kept && typeof kept.claude === "string") {
+        this.sessions.set(chat, kept.claude)
+        if (Array.isArray(kept.told)) this.told.set(chat, new Set(kept.told.filter((t): t is string => typeof t === "string")))
       }
     }
     const history = this.histories.get(chat) ?? []
@@ -227,10 +279,54 @@ export class Assistant {
     const checkpoints: AskResult["checkpoints"] = []
     let cost: number | null = null
     let reply = ""
-    for (let round = 0; ; round++) {
+    if (this.claude) {
+      // Claude Code runs the loop; each tool call it makes edits the drafts
+      // here, as the API's loop below does.
+      const engine = this.claude
+      const call: CallTool = async (name, input) => {
+        hooks.signal.throwIfAborted()
+        try {
+          const r = await runTool(name, input, state)
+          if (r.changed) hooks.draft(changedDrafts(state.drafts, originals))
+          if (r.action) {
+            actions.push(r.action)
+            checkpoints.push({ boards: changedDrafts(state.drafts, originals), pages: [...state.pages] })
+            hooks.step(r.action)
+          }
+          return { content: toolContent(r.content) }
+        } catch (e) {
+          hooks.signal.throwIfAborted()
+          return { content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true }
+        }
+      }
+      hooks.step("reading the project")
+      const plain = content.map((b) => ("cache_control" in b ? (({ cache_control: _, ...rest }) => rest)(b as Anthropic.TextBlockParam) : b)) as Anthropic.ContentBlockParam[]
+      const go = (resume?: string) => runClaude({ system: SYSTEM + CLAUDE_NOTE, content: plain, tools, call, cwd: engine.cwd(), signal: hooks.signal, model: engine.model, ...(resume ? { resume } : {}), onStep: (st) => hooks.step(st) }, engine.bin, engine.env)
+      let out
+      try {
+        out = await go(this.sessions.get(chat))
+      } catch (e) {
+        // A chat whose session is gone starts afresh.
+        if (!this.sessions.has(chat) || !/earlier conversation is gone/.test(String(e))) throw e
+        this.sessions.delete(chat)
+        out = await go()
+      }
+      if (out.session) this.sessions.set(chat, out.session)
+      this.told.set(chat, told)
+      try {
+        hooks.saveChat?.({ messages: [], told: [...told], ...(out.session ? { claude: out.session } : {}) })
+      } catch {
+        // kept in memory
+      }
+      cost = out.costUsd
+      reply = out.reply
+    }
+    for (let round = 0; !this.claude; round++) {
+      const call = this.call
+      if (!call) throw new Error("the AI isn't set up")
       if (round >= MAX_ROUNDS) throw new Error(`the AI took more than ${MAX_ROUNDS} steps; try a smaller task`)
       hooks.step(round === 0 ? "reading the project" : "thinking")
-      const res = await this.call({ model: this.model, max_tokens: MAX_TOKENS, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }, hooks.signal)
+      const res = await call({ model: this.model, max_tokens: MAX_TOKENS, system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }, hooks.signal)
       const charged = (res.usage as { cost?: number } | undefined)?.cost
       if (typeof charged === "number") cost = (cost ?? 0) + charged
       messages.push({ role: "assistant", content: res.content })
@@ -260,12 +356,14 @@ export class Assistant {
       }
       messages.push({ role: "user", content: results })
     }
-    this.histories.set(chat, messages)
-    this.told.set(chat, told)
-    try {
-      hooks.saveChat?.({ messages: withoutImages(messages), told: [...told] })
-    } catch {
-      // kept in memory; it's lost only when jove quits
+    if (!this.claude) {
+      this.histories.set(chat, messages)
+      this.told.set(chat, told)
+      try {
+        hooks.saveChat?.({ messages: withoutImages(messages), told: [...told] })
+      } catch {
+        // kept in memory; it's lost only when jove quits
+      }
     }
     const pagesChanged = JSON.stringify(state.pages) !== JSON.stringify(ctx.pages)
     const changed = changedDrafts(state.drafts, originals)
@@ -340,6 +438,11 @@ const PROPOSE_TOOL: Anthropic.Tool = {
     required: ["note", "items"],
   },
 }
+// CLAUDE_NOTE: for Claude Code, where jove design's tools are an MCP server's.
+const CLAUDE_NOTE = `
+
+Your tools are jove design's, from its MCP server, so each is named mcp__jove__ and then the name these instructions use (mcp__jove__cut, mcp__jove__look_at, …). You have no other tools: no shell, no files, no web. Answer the creator in plain words when you're done.`
+
 const PLAN_SYSTEM = `You are jove, an AI production partner for a creator. They've given you a brief for a production (this week's video, a launch, a series of Shorts) and their recordings. Plan it: answer only by calling propose_plan with the deliverables to make. You make nothing now; the creator ticks what they want, then you make each one as its own task, in order, with your tools.
 
 - Make what the brief asks for. When it's open ("make this week's video"), propose what a channel like theirs needs, from the notes: usually the main cut, two or three Shorts from its strongest moments, and thumbnail options. Never more than 8 deliverables; fewer is better.

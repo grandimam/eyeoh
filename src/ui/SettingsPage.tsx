@@ -1,10 +1,12 @@
 import { Check, FolderOpen } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
-import type { Settings } from "../shared/ipc"
+import type { Engine, Settings } from "../shared/ipc"
 
 interface Props {
   load: () => Promise<Settings>
   onModel: (id: string) => Promise<Settings>
+  onEngine: (e: Engine) => Promise<Settings>
+  onClaudeModel: (m: string) => Promise<Settings>
   onKey: (key: string) => Promise<string | null> // a problem, or null when it's kept
   onProjectsDir: () => Promise<Settings>
   onShowProjectsDir: () => void
@@ -16,7 +18,15 @@ interface Props {
 // SettingsPage: what the creator decides about jove itself, as jove keeps
 // its settings: the AI (which model, the OpenRouter key), where new projects
 // go, how it looks, and the services it can use.
-export function SettingsPage({ load, onModel, onKey, onProjectsDir, onShowProjectsDir, onEditServices, theme, onTheme }: Props) {
+// Claude Code's models, by the aliases it takes ("" is its own default).
+const CLAUDE_MODELS = [
+  { id: "", label: "Claude Code's default", about: "Whatever your Claude Code uses, as set there." },
+  { id: "opus", label: "Opus", about: "The most capable: best for planning and making a whole production." },
+  { id: "sonnet", label: "Sonnet", about: "Fast and able: good for most edits." },
+  { id: "haiku", label: "Haiku", about: "The quickest, for small changes." },
+]
+
+export function SettingsPage({ load, onModel, onEngine, onClaudeModel, onKey, onProjectsDir, onShowProjectsDir, onEditServices, theme, onTheme }: Props) {
   const [s, setS] = useState<Settings | null>(null)
   const [other, setOther] = useState("")
   const [key, setKey] = useState("")
@@ -37,7 +47,41 @@ export function SettingsPage({ load, onModel, onKey, onProjectsDir, onShowProjec
         <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-fg">Settings</h1>
         {problem && <p className="rounded-md bg-lava/10 px-3 py-2 text-[12px] text-lava">{problem}</p>}
 
-        <Section title="AI" note="jove's AI runs on your own OpenRouter key.">
+        <Section title="AI" note="Who does jove's work. Either way it works with jove design's tools only, on the open project, and each task undoes in one step.">
+          <div data-engines className="flex flex-col gap-1 p-2">
+            {(
+              [
+                { id: "claude-code", label: "Claude Code", about: s.claude.path ? `Your own Claude Code, signed in with your Claude account, as jove's runners use it. Found at ${s.claude.path}.` : "Your own Claude Code, signed in with your Claude account. It isn't installed on this Mac yet: get it at claude.com/claude-code." },
+                { id: "openrouter", label: "OpenRouter", about: "A model through your own OpenRouter key, paid as you go." },
+              ] as const
+            ).map((x) => (
+              <button key={x.id} type="button" data-engine={x.id} aria-pressed={s.engine === x.id} onClick={() => run(onEngine(x.id))} className={`flex items-start gap-3 rounded-lg px-3 py-2.5 text-left ${s.engine === x.id ? "bg-sulfur-soft" : "hover:bg-raised"}`}>
+                <span className={`mt-0.5 grid size-4 flex-none place-items-center rounded-full ring-1 ${s.engine === x.id ? "bg-sulfur ring-sulfur" : "ring-boardline"}`}>{s.engine === x.id && <Check size={10} strokeWidth={3} className="text-white" aria-hidden="true" />}</span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-[13px] font-medium text-fg">{x.label}</span>
+                  <span className="text-[12px] leading-[1.45] text-fg3">{x.about}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        {s.engine === "claude-code" ? (
+        <Section title="Claude Code's model">
+          <div className="flex flex-col gap-1 p-2">
+            {CLAUDE_MODELS.map((m) => (
+              <button key={m.id || "default"} type="button" data-claude-model={m.id || "default"} aria-pressed={s.claude.model === m.id} onClick={() => run(onClaudeModel(m.id))} className={`flex items-start gap-3 rounded-lg px-3 py-2.5 text-left ${s.claude.model === m.id ? "bg-sulfur-soft" : "hover:bg-raised"}`}>
+                <span className={`mt-0.5 grid size-4 flex-none place-items-center rounded-full ring-1 ${s.claude.model === m.id ? "bg-sulfur ring-sulfur" : "ring-boardline"}`}>{s.claude.model === m.id && <Check size={10} strokeWidth={3} className="text-white" aria-hidden="true" />}</span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-[13px] font-medium text-fg">{m.label}</span>
+                  <span className="text-[12px] leading-[1.45] text-fg3">{m.about}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Section>
+        ) : (
+        <Section title="OpenRouter" note="A model through your own OpenRouter key.">
           <div className="flex flex-col gap-1 p-2">
             {s.models.map((m) => (
               <button key={m.id} type="button" data-model={m.id} aria-pressed={s.model === m.id} onClick={() => run(onModel(m.id))} className={`flex items-start gap-3 rounded-lg px-3 py-2.5 text-left ${s.model === m.id ? "bg-sulfur-soft" : "hover:bg-raised"}`}>
@@ -85,6 +129,7 @@ export function SettingsPage({ load, onModel, onKey, onProjectsDir, onShowProjec
           </Row>
           {keyNote && <p className={`px-4 pb-3 text-[11.5px] ${keyNote === "Saved." ? "text-fg3" : "text-lava"}`}>{keyNote}</p>}
         </Section>
+        )}
 
         <Section title="Projects">
           <Row label="New projects go in" detail={s.projectsDir}>
