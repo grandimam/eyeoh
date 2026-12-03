@@ -10,6 +10,7 @@ import { BIN_DIR_ENV, binPath } from "../shared/bins"
 import { baseRect, cameraExpressions, isWhole, type CameraSetup } from "../shared/camera"
 import type { Encode } from "../shared/presets"
 import type { Audio, Clip, Framing, Output, Zoom } from "../shared/project"
+import { blends, TRANSITIONS } from "../shared/transitions"
 import { progressMs } from "./parse"
 import { run } from "./run"
 
@@ -107,17 +108,27 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   const filters: string[] = []
   const pads: string[] = []
   let totalFrames = 0
+  // Transitions (src/shared/transitions.ts): in whole frames, the incoming
+  // clip's lead before its start and the outgoing clip's tail past its end.
+  const blendList = blends(o.clips)
+  const lead = new Map(blendList.map((b) => [b.index, Math.round((b.beforeMs * fps) / 1000)]))
+  const tail = new Map(blendList.map((b) => [b.index - 1, Math.round((b.afterMs * fps) / 1000)]))
+  const extLen: number[] = [] // each clip's length with its lead and tail, in frames
   o.clips.forEach((c, i) => {
     const s = o.sources[c.source]
     if (!s) throw new Error(`clip ${i + 1} plays a source that isn't in the project`)
-    let k = inputs.findIndex((inp) => inp.file === s.file && inp.endMs <= c.inMs)
+    const pre = lead.get(i) ?? 0
+    const post = tail.get(i) ?? 0
+    const fromMs = c.inMs - (pre * 1000) / fps
+    let k = inputs.findIndex((inp) => inp.file === s.file && inp.endMs <= fromMs)
     if (k < 0) k = inputs.push({ file: s.file, endMs: 0 }) - 1
-    inputs[k]!.endMs = c.outMs
+    inputs[k]!.endMs = c.outMs + (post * 1000) / fps
 
     const frames = Math.max(1, Math.round(((c.outMs - c.inMs) * fps) / 1000))
     totalFrames += frames
-    const len = frames / fps
-    const start = c.inMs / 1000
+    extLen.push(frames + pre + post)
+    const len = (frames + pre + post) / fps
+    const start = Math.max(0, fromMs / 1000)
     const end = start + len
     filters.push(
       `[${k}:v:0]trim=start=${sec(start)}:end=${sec(end)},setpts=PTS-STARTPTS,` +
@@ -149,7 +160,41 @@ export function exportArgs(o: ExportOptions): { args: string[]; durationMs: numb
   const captionsAt = o.overlay ? next++ : -1
   const soundAt = withAudio ? sounds.map(() => next++) : []
   const musicAt = withAudio && music ? next++ : -1
-  filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}[vc]${withAudio ? "[cat]" : ""}`)
+  if (blendList.length === 0) {
+    filters.push(`${pads.join("")}concat=n=${o.clips.length}:v=1:a=${withAudio ? 1 : 0}[vc]${withAudio ? "[cat]" : ""}`)
+  } else {
+    // The clips between blends play back to back, as a group; each group
+    // then blends into the next (xfade, and acrossfade for the sound), the
+    // blend starting its lead before the cut. A group's length includes its
+    // tail and the next one's lead, so the whole is the cut's length.
+    const groups: number[][] = [[]]
+    o.clips.forEach((_, i) => {
+      if (lead.has(i) && i > 0) groups.push([])
+      groups[groups.length - 1]!.push(i)
+    })
+    const groupLen = groups.map((g) => g.reduce((n, i) => n + extLen[i]!, 0))
+    groups.forEach((g, gi) => {
+      filters.push(`${g.map((i) => pads[i]).join("")}concat=n=${g.length}:v=1:a=${withAudio ? 1 : 0}[gv${gi}]${withAudio ? `[ga${gi}]` : ""}`)
+    })
+    let v0 = "gv0"
+    let a0 = "ga0"
+    let at = groupLen[0]! // frames so far, blends taken off
+    for (let gi = 1; gi < groups.length; gi++) {
+      const first = groups[gi]![0]!
+      const b = blendList.find((x) => x.index === first)!
+      const d = (lead.get(first) ?? 0) + (tail.get(first - 1) ?? 0)
+      const isLast = gi === groups.length - 1
+      const vOut = isLast ? "vc" : `xv${gi}`
+      filters.push(`[${v0}][gv${gi}]xfade=transition=${TRANSITIONS[b.kind].xfade}:duration=${sec(d / fps)}:offset=${sec((at - d) / fps)}[${vOut}]`)
+      if (withAudio) {
+        const aOut = isLast ? "cat" : `xa${gi}`
+        filters.push(`[${a0}][ga${gi}]acrossfade=d=${sec(d / fps)}:c1=tri:c2=tri[${aOut}]`)
+        a0 = aOut
+      }
+      v0 = vOut
+      at += groupLen[gi]! - d
+    }
+  }
   let v = "vc"
   if (moving) {
     filters.push(`[vc]${cameraFilter(camera, work, { width, height }, fps)}[vcam]`)

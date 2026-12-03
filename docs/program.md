@@ -27,7 +27,7 @@ look       [================ teal & orange ===========]
 
 | Lane | What it says | In project.json |
 |---|---|---|
-| Clips | which stretch of which recording plays, in order | `clips: [{ source, inMs, outMs }]` |
+| Clips | which stretch of which recording plays, in order, and how each comes in from the one before | `clips: [{ source, inMs, outMs, transition? }]` |
 | Camera | how the recording fills the frame (a crop around a point, or all of it), and zooms over time | `framing`, `zooms` |
 | Captions | on or off, their style and where they sit; the words are the recording's, pinned | `captions`, a source's `words` |
 | Graphics | titles, lower thirds, end screens: HTML and CSS over the video for a while | `layers` |
@@ -53,7 +53,7 @@ registry in `src/shared/tools.ts`):
 
 | Lane | jove's tools |
 |---|---|
-| Clips | `cut_words`, `cut`, `restore`, `keep_only`, `split_clip`, `trim_clip`, `move_clip`, `delete_clip`, `cut_range`, `keep_range`, `insert_clip`, `insert_video`, `arrange` |
+| Clips | `cut_words`, `cut`, `restore`, `keep_only`, `split_clip`, `trim_clip`, `move_clip`, `delete_clip`, `cut_range`, `keep_range`, `insert_clip`, `insert_video`, `arrange`, `set_transition` |
 | Camera | `set_framing`, `add_zoom`, `remove_zoom`, `make_version` |
 | Captions | `set_captions` |
 | Graphics | `add_layer`, `update_layer`, `remove_layer`, `add_component`, `update_component`, `create_design`, `set_design` |
@@ -103,10 +103,34 @@ board:
 The drawing is copied in, as a lockfile pins a package: if the library's
 file changes later, the video still renders as approved.
 
-Today's transitions are effects over a cut (dips, flashes) on one
-continuous picture. A crossfade or a wipe blends two clips, which needs
-the outgoing and incoming clips to overlap for a moment; the clips lane
-plays them strictly one after another, so it can't say that yet (below).
+The library's transitions are effects over a cut (dips, flashes) on one
+continuous picture.
+
+## Transitions
+
+A crossfade, wipe or slide blends two clips, so it belongs to the clips
+lane: a clip says how it comes in from the one before (`transition: {
+kind, durationMs }`, put there by `set_transition`). The blend is centred
+on the cut: the outgoing clip plays on past its end for half of it and the
+incoming one starts before its start for the other half, using the
+recording either side of what was kept. So the cut keeps its length and
+everything timed on the board (titles, captions, looks, the camera's path)
+stays where it was.
+
+```
+board time        ··· A ········|cut|········ B ···
+blend                      [====|====]
+A plays on past its end         ····>
+B starts before its start  <····
+```
+
+`src/shared/transitions.ts` works out where each falls (shortened to half
+of either clip, so two never overlap, and never before a recording's
+start) and how it's drawn at a moment. Export blends with ffmpeg's `xfade`
+and `acrossfade`; the stage plays its two video elements together through
+the blend, styled as xfade draws (measured: a wipe left uncovers the
+incoming clip from the right, a slide moves both by the same amount). A
+clip cut in two keeps its transition on its first piece.
 
 ## Primitives
 
@@ -166,7 +190,8 @@ none of this.
    time, eased between, the same in the preview and export): a version in
    another shape follows the main face as it moves (`facePath`), and jove
    can `set_framing` with `follow_face`.
-2. Overlapping clips at a cut, for crossfades and wipes (ffmpeg's `xfade`).
+2. ✓ Transitions that blend two clips (crossfade, wipes, slides), centred
+   on the cut so its length doesn't change ("Transitions", above).
 3. The generic primitive entry; effects, components and audio filters move
    into it.
 4. ✓ Captions' words copied into the recipe (pinned once per recording).

@@ -1,9 +1,13 @@
 // The stage's player: plays a board's cut from the working copy. Two video
 // elements take turns: while one plays a clip, the other waits, paused, at
 // the start of the next one, so a cut is a switch rather than a seek.
-// The board plays one recording for now, so both elements show the same file.
+// At a cut with a transition (src/shared/transitions.ts) the two play
+// together for a moment: the waiting one starts before its clip's start,
+// the other plays on past its clip's end, and they're drawn blended, as
+// export's xfade draws them.
 import { atBoardTime, atSourceTime, clipStarts } from "../shared/edit"
 import type { Clip } from "../shared/project"
+import { blendAt, blends, blendStyles, type Blend } from "../shared/transitions"
 
 // Switch to the next clip this close to the end of the current one: about a
 // frame, so the part that was cut never shows.
@@ -33,6 +37,11 @@ export class CutPlayer {
   // one each element has loaded (null: what its src attribute says).
   private srcs: Record<string, string> = {}
   private loadedSource: [string | null, string | null] = [null, null]
+  // The cut's transitions, and whether one is being drawn (and, after its
+  // cut, readying the next clip waits until it's over).
+  private blendList: Blend[] = []
+  private blending = false
+  private prepareAfterBlend = false
 
   constructor(a: HTMLVideoElement, b: HTMLVideoElement) {
     this.els = [a, b]
@@ -79,6 +88,7 @@ export class CutPlayer {
   // recording if it still plays, or moves on to the next moment that does.
   setClips(clips: Clip[] | null) {
     this.clips = clips
+    this.blendList = clips ? blends(clips) : []
     if (!clips || clips.length === 0) {
       this.clip = 0
       if (clips) this.pause()
@@ -89,6 +99,7 @@ export class CutPlayer {
     if (i >= 0) {
       this.clip = i
       this.prepare()
+      this.blend()
     } else {
       this.seekSource(at)
     }
@@ -155,7 +166,9 @@ export class CutPlayer {
     const c = this.clips?.[clip]
     if (c) this.use(this.active, c.source)
     setTime(this.els[this.active], sourceMs)
+    this.prepareAfterBlend = false
     this.prepare()
+    this.blend()
   }
 
   // prepare sends the waiting element to the start of the next clip, with
@@ -171,6 +184,7 @@ export class CutPlayer {
     if (i !== this.active) {
       const next = this.clips?.[this.clip + 1]
       if (next) setTime(this.els[i]!, next.inMs)
+      this.blend()
       return
     }
     setTime(this.els[i]!, this.lastMs)
@@ -184,6 +198,7 @@ export class CutPlayer {
       if (!this.playing) return
       const c = this.clips?.[this.clip]
       if (c && this.position() >= c.outMs - LOOKAHEAD_MS) this.next()
+      this.blend()
       if (this.playing) this.frame = requestAnimationFrame(tick)
     }
     this.frame = requestAnimationFrame(tick)
@@ -209,14 +224,73 @@ export class CutPlayer {
     const to = this.els[this.active]
     if (Math.abs(to.currentTime * 1000 - n.inMs) > LOOKAHEAD_MS) setTime(to, n.inMs)
     void to.play().catch(() => {})
+    // Into a transition: the clip going out plays on under it, and the next
+    // clip is readied once it's over.
+    if (this.blendList.some((b) => b.index === this.clip)) {
+      this.prepareAfterBlend = true
+      this.show()
+      return
+    }
     from.pause()
     this.show()
     this.prepare()
   }
 
+  // blend draws the transition at this moment, if one is playing: the
+  // other element showing the clip on the other side of the cut, in step,
+  // and both styled as xfade draws them. Between transitions it puts the
+  // elements back as they were, and readies the next clip if that waited.
+  private blend() {
+    const clips = this.clips
+    const at = clips && this.blendList.length > 0 ? blendAt(this.blendList, this.state().boardMs) : null
+    if (!clips || !at) {
+      if (this.blending) {
+        this.blending = false
+        const other = this.els[1 - this.active]!
+        other.pause()
+        this.show()
+      }
+      if (this.prepareAfterBlend) {
+        this.prepareAfterBlend = false
+        this.prepare()
+      }
+      return
+    }
+    const { blend: b, t } = at
+    const into = this.clip >= b.index // past the cut: the active element plays the incoming clip
+    const other = this.els[1 - this.active]!
+    const otherClip = clips[into ? b.index - 1 : b.index]!
+    const boardMs = this.state().boardMs
+    const want = into ? otherClip.outMs + (boardMs - b.cutMs) : otherClip.inMs - (b.cutMs - boardMs)
+    this.use(1 - this.active, otherClip.source)
+    if (other.readyState >= HAVE_METADATA) {
+      const off = Math.abs(other.currentTime * 1000 - want)
+      if (this.playing) {
+        if (off > 80) other.currentTime = want / 1000
+        if (other.paused) void other.play().catch(() => {})
+      } else {
+        if (off > 15) other.currentTime = want / 1000
+        if (!other.paused) other.pause()
+      }
+    }
+    this.blending = true
+    const incoming = into ? this.els[this.active] : other
+    const outgoing = into ? other : this.els[this.active]
+    const st = blendStyles(b.kind, t)
+    for (const [el, s, z] of [[outgoing, st.out, "0"], [incoming, st.in, "1"]] as const) {
+      el.style.opacity = String(s.opacity)
+      el.style.clipPath = s.clipPath
+      el.style.transform = s.transform
+      el.style.zIndex = z
+    }
+  }
+
   private show() {
     this.els.forEach((el, i) => {
       el.style.opacity = i === this.active ? "1" : "0"
+      el.style.clipPath = ""
+      el.style.transform = ""
+      el.style.zIndex = ""
       el.toggleAttribute("data-active", i === this.active)
     })
   }

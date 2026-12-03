@@ -6,8 +6,9 @@
 // agent's list (main/mcp.ts); a capability jove doesn't build is a server.
 
 import { z } from "zod"
-import { applyEdit, clipStarts } from "./edit"
-import type { Board, Box, Clip, VideoBoard } from "./project"
+import { applyEdit, clipStarts, plain } from "./edit"
+import { TRANSITION_KINDS, type Board, type Box, type Clip, type TransitionKind, type VideoBoard } from "./project"
+import { blends, TRANSITIONS } from "./transitions"
 import { insertAt, keepSpan, removeSpan } from "./timeline"
 
 // A recording as the tools know it: by id, with its name, length and shape.
@@ -405,7 +406,36 @@ const removeSound: BoardTool<{ id: string }> = {
   },
 }
 
-export const BOARD_TOOLS: Array<BoardTool<never>> = [splitClip, deleteClip, trimClip, moveClip, addZoom, removeZoom, insertClip, insertVideo, cutRange, keepRange, addOverlay, updateOverlay, removeOverlay, addSound, updateSound, removeSound] as unknown as Array<BoardTool<never>>
+const setTransition: BoardTool<{ clip: number; kind: string; duration_ms?: number }> = {
+  name: "set_transition",
+  description: `Video: how a clip comes in from the one before it (clip: its number, from 2): ${TRANSITION_KINDS.map((k) => `${k} (${TRANSITIONS[k].about})`).join("; ")}; or none, a plain cut. The two clips blend for duration_ms (500 unless said), centred on the cut: the outgoing clip plays on past its end and the incoming one starts before its start, so the cut keeps its length. Shortened to half of either clip if they're short. Use them sparingly: most cuts are plain; a crossfade softens a jump in time or place.`,
+  on: "video",
+  input: z.object({ clip: clipNo, kind: z.enum([...TRANSITION_KINDS, "none"]), duration_ms: z.number().int().min(100).max(3000).optional() }),
+  properties: { clip: { type: "integer", description: "the incoming clip's number, from 2" }, kind: { type: "string", enum: [...TRANSITION_KINDS, "none"] }, duration_ms: { type: "integer", description: "how long the blend lasts, 100–3000 ms" } },
+  required: ["clip", "kind"],
+  run: (board, a) => {
+    const b = video(board, "set_transition")
+    nth(b, a.clip)
+    if (a.clip === 1) throw new Error("the first clip comes in from nothing: a transition goes on clip 2 or later (fade the start in with set_fades)")
+    const clips = b.clips.map((c, i) => {
+      if (i !== a.clip - 1) return c
+      if (a.kind === "none") return plain(c)
+      return { ...c, transition: { kind: a.kind as TransitionKind, durationMs: a.duration_ms ?? 500 } }
+    })
+    const next = { ...b, clips }
+    if (a.kind === "none") return { board: next, action: `made the cut into clip ${a.clip} plain` }
+    const fit = blends(clips).find((x) => x.index === a.clip - 1)
+    const lasts = fit ? fit.beforeMs + fit.afterMs : 0
+    const asked = a.duration_ms ?? 500
+    return {
+      board: next,
+      action: `put a ${TRANSITIONS[a.kind as TransitionKind].label.toLowerCase()} into clip ${a.clip}`,
+      note: !fit ? "The clips are too short for it to show: it plays as a plain cut." : lasts < asked - 1 ? `It lasts ${lasts} ms, shortened to fit the clips.` : undefined,
+    }
+  },
+}
+
+export const BOARD_TOOLS: Array<BoardTool<never>> = [setTransition, splitClip, deleteClip, trimClip, moveClip, addZoom, removeZoom, insertClip, insertVideo, cutRange, keepRange, addOverlay, updateOverlay, removeOverlay, addSound, updateSound, removeSound] as unknown as Array<BoardTool<never>>
 
 // The tools that name a recording, which may be a file in the folder that
 // isn't one yet: the caller makes it one first (a picture becomes a still).

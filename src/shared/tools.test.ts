@@ -22,6 +22,19 @@ describe("the tool registry", () => {
     expect(() => runBoardTool("delete_clip", board(), { clip: 3 }, env)).toThrow(/no clip 3/)
   })
 
+  it("puts a transition on the incoming clip, shortened to fit, or takes it off", () => {
+    const r = runBoardTool("set_transition", board(), { clip: 2, kind: "crossfade", duration_ms: 800 }, env)
+    expect((r.board as VideoBoard).clips[1]!.transition).toEqual({ kind: "crossfade", durationMs: 800 })
+    expect(r.action).toBe("put a crossfade into clip 2")
+    expect(r.note).toBeUndefined()
+    // Clips of 4 and 3 seconds: at most 1.5 s.
+    expect(runBoardTool("set_transition", board(), { clip: 2, kind: "wipe-left", duration_ms: 3000 }, env).note).toBe("It lasts 1500 ms, shortened to fit the clips.")
+    const off = runBoardTool("set_transition", r.board, { clip: 2, kind: "none" }, env).board as VideoBoard
+    expect(off.clips[1]).toEqual({ source: "s", inMs: 6000, outMs: 9000 })
+    expect(() => runBoardTool("set_transition", board(), { clip: 1, kind: "crossfade" }, env)).toThrow(/comes in from nothing/)
+    expect(() => runBoardTool("set_transition", board(), { clip: 2, kind: "spin" }, env)).toThrow(/set_transition: kind/)
+  })
+
   it("checks its input, and says what it did", () => {
     expect(() => runBoardTool("trim_clip", board(), { clip: "two" }, env)).toThrow(/trim_clip: clip/)
     expect(() => runBoardTool("nope", board(), {}, env)).toThrow(/no tool "nope"/)

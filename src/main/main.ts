@@ -9,6 +9,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV } from "../shared/bins"
 import { captionLines } from "../shared/captions"
+import { blends } from "../shared/transitions"
 import { atBoardTime, Edit, wordsRange } from "../shared/edit"
 import type { AnalyzerChoices } from "../shared/lanes"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
@@ -350,8 +351,17 @@ async function renderMoment(board: VideoBoard, atMs: number, width = 768): Promi
   const total = boardDurationMs(board)
   if (total <= 0) throw new Error(`"${board.name}" has nothing left in it`)
   const span = Math.min(total, 400)
-  const from = Math.max(0, Math.min(Math.round(atMs), total - span))
-  const to = Math.min(total, from + span)
+  let from = Math.max(0, Math.min(Math.round(atMs), total - span))
+  let to = Math.min(total, from + span)
+  // In a transition: wide enough that the clips either side keep the room
+  // it needs (blends shortens one to half of either clip), so it's drawn as
+  // the whole video draws it.
+  for (const b of blends(board.clips)) {
+    const d = board.clips[b.index]!.transition!.durationMs
+    if (to <= b.cutMs - b.beforeMs || from >= b.cutMs + b.afterMs) continue
+    from = Math.max(0, Math.min(from, b.cutMs - 2 * d))
+    to = Math.min(total, Math.max(to, b.cutMs + 2 * d))
+  }
   let piece = from <= 0 && to >= total ? board : keepSpan(board, from, to)
   // A fade belongs to the whole video's start and end, not the moment's.
   piece = { ...piece, fade: { inMs: from === 0 ? board.fade.inMs : 0, outMs: to >= total ? board.fade.outMs : 0 } }

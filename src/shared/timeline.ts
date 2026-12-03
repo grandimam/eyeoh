@@ -3,7 +3,7 @@
 // board (layers, zooms, effects, what's on top, sounds) moves with the clips,
 // so a title stays over the words it was over. Pure: the window and the
 // agent use the same ones (see tools.ts).
-import { clipStarts, MIN_CLIP_MS } from "./edit"
+import { clipStarts, MIN_CLIP_MS, plain } from "./edit"
 import { ASPECTS, versionOf, type Aspect, type Clip, type VideoBoard, captionsClear } from "./project"
 
 // A timed thing, as these edits see it: where it starts and how long it is.
@@ -24,8 +24,9 @@ export function cutClips(clips: Clip[], fromMs: number, toMs: number): Clip[] {
     const s = starts[i]!
     const e = starts[i + 1]!
     if (e <= fromMs || s >= toMs) return void out.push(c)
-    if (s < fromMs && fromMs - s >= MIN_CLIP_MS) out.push({ ...c, outMs: c.inMs + (fromMs - s) })
-    if (e > toMs && e - toMs >= MIN_CLIP_MS) out.push({ ...c, inMs: c.inMs + (toMs - s) })
+    const head = s < fromMs && fromMs - s >= MIN_CLIP_MS
+    if (head) out.push({ ...c, outMs: c.inMs + (fromMs - s) })
+    if (e > toMs && e - toMs >= MIN_CLIP_MS) out.push(head ? plain({ ...c, inMs: c.inMs + (toMs - s) }) : { ...c, inMs: c.inMs + (toMs - s) })
   })
   return out
 }
@@ -45,7 +46,7 @@ export function splitAt(clips: Clip[], atMs: number): { clips: Clip[]; index: nu
     if (e - atMs < MIN_CLIP_MS) return { clips, index: i + 1 }
     const c = clips[i]!
     const cut = c.inMs + (atMs - s)
-    return { clips: [...clips.slice(0, i), { ...c, outMs: cut }, { ...c, inMs: cut }, ...clips.slice(i + 1)], index: i + 1 }
+    return { clips: [...clips.slice(0, i), { ...c, outMs: cut }, plain({ ...c, inMs: cut }), ...clips.slice(i + 1)], index: i + 1 }
   }
   return { clips, index: clips.length }
 }

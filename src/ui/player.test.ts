@@ -108,6 +108,41 @@ describe("CutPlayer", () => {
     expect(p.state()).toMatchObject({ boardMs: 1000, sourceMs: 2000, playing: true })
   })
 
+  it("plays both clips through a transition, blended, then readies the next clip", () => {
+    const cs: Clip[] = [clips[0]!, { ...clips[1]!, transition: { kind: "crossfade", durationMs: 400 } }, clips[2]!]
+    const { a, b, p, active } = setup(cs)
+    p.seek(700)
+    p.play()
+    frame([a, b], 50) // 750: before the blend, which starts at 800
+    expect(b.paused).toBe(true)
+    frame([a, b], 60) // 810: the next clip starts 190 ms before its start, faded in on top
+    expect(b.paused).toBe(false)
+    expect(Math.round(b.currentTime * 1000)).toBe(1810)
+    expect(Number(b.style.opacity)).toBeCloseTo(0.025)
+    frame([a, b], 100) // 910
+    frame([a, b], 80) // 990: past the cut, the incoming clip is the active one
+    expect(active()).toBe(b)
+    expect(a.paused).toBe(false) // the outgoing clip plays on under it
+    frame([a, b], 100) // 1090
+    expect(Math.round(a.currentTime * 1000)).toBe(1090)
+    expect(Number(b.style.opacity)).toBeCloseTo(0.725)
+    frame([a, b], 120) // 1210: over
+    expect(a.paused).toBe(true)
+    expect(a.currentTime).toBe(5) // now waiting for the third clip
+    expect([a.style.opacity, b.style.opacity]).toEqual(["0", "1"])
+  })
+
+  it("shows a transition's moment when paused there, both sides in step", () => {
+    const cs: Clip[] = [clips[0]!, { ...clips[1]!, transition: { kind: "wipe-left", durationMs: 400 } }]
+    const { b, p } = setup(cs)
+    p.seek(900) // a quarter of the way through
+    expect(b.currentTime).toBe(1.9)
+    expect((b.style as Record<string, string>).clipPath).toBe("inset(0 0 0 75%)")
+    p.seek(400) // away from it: as it was
+    expect((b.style as Record<string, string>).clipPath).toBe("")
+    expect(b.style.opacity).toBe("0")
+  })
+
   it("stops at the end, and plays from the start again", () => {
     const { a, b, p, active } = setup()
     p.seek(2900)

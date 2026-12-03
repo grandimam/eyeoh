@@ -104,8 +104,10 @@ export function cut(board: VideoBoard, source: string, inMs: number, outMs: numb
       continue
     }
     changed = true
-    if (c.inMs < inMs && inMs - c.inMs >= MIN_CLIP_MS) clips.push({ ...c, outMs: inMs })
-    if (c.outMs > outMs && c.outMs - outMs >= MIN_CLIP_MS) clips.push({ ...c, inMs: outMs })
+    // A clip cut in two: its transition stays with its first piece.
+    const head = c.inMs < inMs && inMs - c.inMs >= MIN_CLIP_MS
+    if (head) clips.push({ ...c, outMs: inMs })
+    if (c.outMs > outMs && c.outMs - outMs >= MIN_CLIP_MS) clips.push(head ? plain({ ...c, inMs: outMs }) : { ...c, inMs: outMs })
   }
   return changed ? { ...board, clips } : board
 }
@@ -117,8 +119,12 @@ export function restore(board: VideoBoard, source: string, inMs: number, outMs: 
   if (!inRecordingOrder(board, source)) throw new Error("this board's clips aren't in recording order, so a cut can only be undone")
   const ranges = board.clips.map((c) => ({ startMs: c.inMs, endMs: c.outMs }))
   const merged = union([...ranges, { startMs: inMs, endMs: outMs }])
-  const clips = merged.map((r) => ({ source, inMs: r.startMs, outMs: r.endMs }))
-  const same = clips.length === board.clips.length && clips.every((c, i) => c.inMs === board.clips[i]!.inMs && c.outMs === board.clips[i]!.outMs)
+  // A clip that still starts where one did keeps its transition.
+  const clips = merged.map((r): Clip => {
+    const t = board.clips.find((c) => c.inMs === r.startMs)?.transition
+    return t ? { source, inMs: r.startMs, outMs: r.endMs, transition: t } : { source, inMs: r.startMs, outMs: r.endMs }
+  })
+  const same = clips.length === board.clips.length && clips.every((c, i) => c.inMs === board.clips[i]!.inMs && c.outMs === board.clips[i]!.outMs && c.transition === board.clips[i]!.transition)
   return same ? board : { ...board, clips }
 }
 
@@ -200,4 +206,11 @@ export function atSourceTime(clips: Clip[], source: string, sourceMs: number): P
 // plays says whether a moment of a source is on the board.
 export function plays(clips: Clip[], source: string, sourceMs: number): boolean {
   return clips.some((c) => c.source === source && sourceMs >= c.inMs && sourceMs < c.outMs)
+}
+
+// plain is a clip without a transition: the second piece of one cut in two,
+// which starts where nothing was cut.
+export function plain(c: Clip): Clip {
+  const { transition: _, ...rest } = c
+  return rest
 }

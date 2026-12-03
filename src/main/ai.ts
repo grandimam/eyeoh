@@ -517,7 +517,7 @@ Edit, transform, combine, generate:
 
 Connected services: tools named mcp__<service>__<tool> come from services the creator connected (stock footage, voiceovers, music, generated pictures…). Use them when the task needs material jove doesn't have. What they make lands in the project folder, named in their result: an image is ready for use_asset at once; a recording jove reads in the background (a moment), and music works with set_audio.
 
-Looks, effects and transitions come from the library: apply_effect, by name. When the creator wants one it hasn't got, make it with save_effect (it joins their library for every project), then apply it. Never fake one with layers.
+Transitions that blend two clips (a crossfade, a wipe, a slide) go on the incoming clip with set_transition; the library's transitions (a dip to black, a flash) are effects over a single cut. Looks, effects and transitions come from the library: apply_effect, by name. When the creator wants one it hasn't got, make it with save_effect (it joins their library for every project), then apply it. Never fake one with layers.
 
 Components, before HTML:
 - The common pieces are built in, as components with fields: ${COMPONENTS.map((c) => `${c.kind} (${c.about}; fields: ${c.fields.map((f) => f.key).join(", ")})`).join("; ")}.
@@ -1360,7 +1360,7 @@ export function describe(b: Board, s: Source | null, names: Record<string, strin
 export function describeBoard(b: VideoBoard, s: Source | null, names: Record<string, string> = {}): string {
   // A cut of several recordings names each clip's.
   const several = new Set(b.clips.map((c) => c.source)).size > 1
-  const clips = b.clips.map((c) => `${several ? `"${names[c.source] ?? c.source}" ` : ""}${c.inMs}–${c.outMs}`).join(", ")
+  const clips = b.clips.map((c) => `${c.transition ? `(${c.transition.kind} ${c.transition.durationMs} ms) ` : ""}${several ? `"${names[c.source] ?? c.source}" ` : ""}${c.inMs}–${c.outMs}`).join(", ")
   const audio = `denoise ${b.audio.denoise ? "on" : "off"}, loudness ${b.audio.loudnessLufs === null ? "as recorded" : `${b.audio.loudnessLufs} LUFS`}, volume ${b.audio.volume}%${b.audio.music ? `, music ${b.audio.music.file} at ${b.audio.music.volume}%${b.audio.music.duck ? ", ducked" : ""}` : ", no music"}${b.fade.inMs || b.fade.outMs ? `; fades ${b.fade.inMs} ms in, ${b.fade.outMs} ms out` : ""}`
   const of = s ? ` of the ${secs(s.durationMs)} recording` : ""
   const layers = b.layers.length === 0 ? "No layers." : `Layers (ms of the cut): ${b.layers.map((l) => `${l.id} ${l.atMs}–${l.atMs + l.durationMs} "${textOf(l.html).slice(0, 60)}"`).join("; ")}.`

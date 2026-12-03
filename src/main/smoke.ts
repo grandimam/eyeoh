@@ -197,6 +197,40 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
       }
     }
 
+    // A crossfade at the cut, as jove's set_transition puts one: a moment at
+    // the cut, rendered as export draws it, is the two clips blended (and
+    // after it, the same as without); the stage, paused there, draws the
+    // incoming clip half faded in over the outgoing one. Taken off after.
+    if (transcribes && problems.length === 0) {
+      const ffmpeg = binPath("ffmpeg", binDir)
+      const clips = videoOf(savedProject(dir))?.clips ?? []
+      const cutMs = clips.length === 2 ? clips[0]!.outMs - clips[0]!.inMs : 0
+      const total = clips.reduce((n, c) => n + c.outMs - c.inMs, 0)
+      const shot = async (name: string, atMs: number) => {
+        const f = path.join(dir, `${name}.jpg`)
+        fs.writeFileSync(f, Buffer.from(await hooks.moment("smoke test", atMs), "base64"))
+        return f
+      }
+      const plainAt = await shot("cut-plain", cutMs)
+      const plainLater = await shot("cut-plain-later", Math.min(total - 100, cutMs + 1200))
+      const said = await hooks.tool("smoke test", "set_transition", { clip: 2, kind: "crossfade", duration_ms: 800 })
+      await new Promise((r) => setTimeout(r, 400))
+      const blendAt = await shot("cut-blend", cutMs)
+      const blendLater = await shot("cut-blend-later", Math.min(total - 100, cutMs + 1200))
+      const size = pngSizeOf(blendAt)
+      const whole = `${size.width}:${size.height}:0:0`
+      const atCut = await frameDiff(ffmpeg, plainAt, blendAt, 0, whole)
+      const after = await frameDiff(ffmpeg, plainLater, blendLater, 0, whole)
+      const stage = await page<{ opacities: number[]; error?: string }>(TRANSITION_CHECK(cutMs / total))
+      const shown = stage.opacities.slice().sort((x, y) => x - y)
+      if (!(atCut > 1.5 && atCut > after * 3)) problems.push(`the crossfade doesn't show in a moment at the cut (differs from a plain cut by ${atCut.toFixed(2)} there, ${after.toFixed(2)} after it) (${said})`)
+      else if (stage.error) problems.push(`the stage at the crossfade: ${stage.error}`)
+      else if (!(shown[1]! > 0.95 && shown[0]! > 0.3 && shown[0]! < 0.7)) problems.push(`the stage paused at the crossfade's middle draws its two clips at opacities ${stage.opacities.join(", ")}`)
+      else done.push(`jove's crossfade at the cut (${cutMs} ms) blends the clips in a moment rendered as export draws it (${atCut.toFixed(1)} from a plain cut, ${after.toFixed(1)} after it), and the stage draws it the same way, paused there (the incoming clip at ${shown[0]!.toFixed(2)})`)
+      await hooks.tool("smoke test", "set_transition", { clip: 2, kind: "none" })
+      await new Promise((r) => setTimeout(r, 300))
+    }
+
     // 3. jove turns captions on; the stage draws them.
     let captions = false
     if (transcribes && problems.length === 0) {
@@ -1213,6 +1247,22 @@ const PLAY_CHECK = `
   }
   key(" ");
   return { samples, played };
+`
+
+// The stage paused at a moment of the video (a fraction of the way in):
+// how its two video elements are drawn.
+const TRANSITION_CHECK = (fraction: number) => `
+  key("Escape"); await sleep(80);
+  board().querySelector("button[aria-label^='Select']").click();
+  const bar = await until(() => document.querySelector("[data-player-controls] [data-progress]"), 3000, "the video has no player bar");
+  const r = bar.getBoundingClientRect();
+  const x = r.left + r.width * ${fraction};
+  bar.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 4, button: 0, clientX: x, clientY: r.top + r.height / 2 }));
+  bar.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 4, button: 0, clientX: x, clientY: r.top + r.height / 2 }));
+  await sleep(700);
+  const vids = [...board().querySelectorAll("video")].filter((v) => !v.hasAttribute("data-overlay")).slice(0, 2);
+  if (vids.length < 2) return { opacities: [], error: "the stage hasn't two video elements" };
+  return { opacities: vids.map((v) => Number(v.style.opacity || "1")) };
 `
 
 const UNDO_CHECK = `

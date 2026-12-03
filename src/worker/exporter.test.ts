@@ -82,6 +82,38 @@ describe.skipIf(!hasFFmpeg)("exportVideo", () => {
     expect(progress.at(-1)).toEqual({ overall: 1 })
   })
 
+  it("blends clips at a cut, centred on it, keeping the cut's length", async () => {
+    // Red to blue, crossfaded over 400 ms: from 0.6 s to 1.0 s, half each.
+    const o = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 800 }, { source: "rgb", inMs: 2200, outMs: 3000, transition: { kind: "crossfade", durationMs: 400 } }] })
+    expect((await exportVideo(o)).durationMs).toBe(1600)
+    const streams = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", o.dest], { encoding: "utf8" })
+    for (const line of streams.trim().split("\n")) expect(Math.abs(Number(line.split(",")[1]) - 1.6), line).toBeLessThan(0.05)
+    expect(named(colorAt(o.dest, 0.4))).toBe("red")
+    const [r, , b] = colorAt(o.dest, 0.8) // halfway: half of each
+    expect(Math.abs(r - b)).toBeLessThan(40)
+    expect(r).toBeGreaterThan(80)
+    expect(named(colorAt(o.dest, 1.2))).toBe("blue")
+  })
+
+  it("wipes as xfade does, and mixes blends with plain cuts", async () => {
+    const wipe = opts({ clips: [{ source: "rgb", inMs: 0, outMs: 800 }, { source: "rgb", inMs: 2200, outMs: 3000, transition: { kind: "wipe-left", durationMs: 400 } }] })
+    await exportVideo(wipe)
+    // Halfway through a wipe left: the outgoing clip on the left, the incoming on the right.
+    expect([named(colorAt(wipe.dest, 0.8, 40, 120)), named(colorAt(wipe.dest, 0.8, 280, 120))]).toEqual(["red", "blue"])
+    const mixed = opts({
+      clips: [
+        { source: "rgb", inMs: 0, outMs: 800 },
+        { source: "rgb", inMs: 2200, outMs: 2800, transition: { kind: "crossfade", durationMs: 300 } },
+        { source: "rgb", inMs: 1200, outMs: 1800 }, // a plain cut
+        { source: "rgb", inMs: 100, outMs: 700, transition: { kind: "wipe-right", durationMs: 300 } },
+      ],
+    })
+    expect((await exportVideo(mixed)).durationMs).toBe(2600)
+    expect([0.3, 1.1, 1.65, 2.3].map((t) => named(colorAt(mixed.dest, t)))).toEqual(["red", "blue", "green", "red"])
+    expect(named(colorAt(mixed.dest, 1.36))).toBe("blue") // the plain cut at 1.4 s: just before it
+    expect(named(colorAt(mixed.dest, 1.4))).toBe("green")
+  })
+
   it("keeps sound and picture together over many short clips", async () => {
     const clips = Array.from({ length: 20 }, (_, i) => ({ source: "rgb", inMs: i * 150, outMs: i * 150 + 100 }))
     const o = opts({ clips })

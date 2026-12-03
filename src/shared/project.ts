@@ -35,11 +35,21 @@ export type Source = z.infer<typeof Source>
 
 // A clip is a range of a source, in the source's own time. A board's clips
 // play one after another.
+// How a clip comes in from the one before it: a transition that blends the
+// two (docs/program.md, "Transitions"), centred on the cut, the outgoing
+// clip playing on past its end and the incoming one starting before its
+// start for half of it each, so the cut's length doesn't change.
+export const TRANSITION_KINDS = ["crossfade", "wipe-left", "wipe-right", "slide-left", "slide-right"] as const
+export type TransitionKind = (typeof TRANSITION_KINDS)[number]
+export const Transition = z.object({ kind: z.enum(TRANSITION_KINDS), durationMs: z.number().int().min(100).max(3000) })
+export type Transition = z.infer<typeof Transition>
+
 export const Clip = z
   .object({
     source: z.string().min(1),
     inMs: ms,
     outMs: ms,
+    transition: Transition.optional(), // from the clip before; none on the first
   })
   .refine((c) => c.outMs > c.inMs, { message: "a clip must end after it starts" })
 export type Clip = z.infer<typeof Clip>
