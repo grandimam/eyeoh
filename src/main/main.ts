@@ -2069,7 +2069,12 @@ function start() {
   // Electron's icon in the Dock: show jove's. A packaged app has its own.
   else if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(path.join(__dirname, "..", "..", "..", "resources", "icon.png"))
   createWindow()
-  if (smoke) void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath(), hooks: smokeHooks })
+  if (smoke) {
+    // The self-check plays its spoken test recording: silently, so a run
+    // doesn't talk out loud on the creator's Mac.
+    win!.webContents.setAudioMuted(true)
+    void runSmoke({ win: win!, open: (file) => openProject(path.dirname(file)), binDir: binDir(), modelPath: modelPath(), hooks: smokeHooks })
+  }
   else {
     // The folder it's started on (or the folder of a file it's given), as
     // `claude` works where it's started; else the last project.
