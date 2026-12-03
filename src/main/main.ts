@@ -8,7 +8,7 @@ import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
-import { captionLines } from "../shared/captions"
+import { boardCaptionLines } from "../shared/captions"
 import { blends } from "../shared/transitions"
 import { chaptersFor, chaptersText, srtFor } from "../shared/extras"
 import { targetFor } from "../shared/targets"
@@ -307,9 +307,7 @@ async function renderVideo(board: VideoBoard, dest: string, encode: Encode, prog
     }
     let overlay
     if (board.captions.enabled) {
-      const lines = [...new Set(board.clips.map((c) => c.source))]
-        .flatMap((id) => captionLines(indexOf(id)?.words ?? [], board.clips, id))
-        .sort((a, b) => a.startMs - b.startMs)
+      const lines = boardCaptionLines(board.clips, board.captions.fixes, (id) => indexOf(id)?.words ?? [])
       if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch, board.captions.lift)
     }
     // The music and the sounds: files in the folder (gone, and export says so).
@@ -390,7 +388,7 @@ function writeExtras(board: VideoBoard, file: string): string[] {
   const stem = file.replace(/\.[^.]+$/, "")
   const out: string[] = []
   if (want.includes("captions")) {
-    const lines = [...new Set(board.clips.map((c) => c.source))].flatMap((id) => captionLines(indexOf(id)?.words ?? [], board.clips, id)).sort((a, b) => a.startMs - b.startMs)
+    const lines = boardCaptionLines(board.clips, board.captions.fixes, (id) => indexOf(id)?.words ?? [])
     if (lines.length > 0) {
       fs.writeFileSync(`${stem}.srt`, srtFor(lines))
       out.push(path.basename(`${stem}.srt`))

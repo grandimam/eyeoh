@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { captionAt, captionLines, captionStates } from "./captions"
+import { captionAt, captionLines, captionStates, fixWords, fixedWords } from "./captions"
 
 const w = (text: string, startMs: number, endMs: number) => ({ text, startMs, endMs })
 
@@ -45,5 +45,34 @@ describe("captionAt and captionStates", () => {
       { startMs: 400, endMs: 800, line: 0, lit: 2 },
       { startMs: 2000, endMs: 2500, line: 1, lit: 0 },
     ])
+  })
+})
+
+describe("fixing what the transcript misheard", () => {
+  const words = [
+    { text: "Welcome", startMs: 0, endMs: 300 },
+    { text: "to", startMs: 300, endMs: 400 },
+    { text: "Joe", startMs: 400, endMs: 700 },
+    { text: "design.", startMs: 700, endMs: 1100 },
+    { text: "joe,", startMs: 1200, endMs: 1500 },
+    { text: "Joe", startMs: 1600, endMs: 1800 },
+    { text: "Smith", startMs: 1800, endMs: 2100 },
+  ]
+  it("spells a word as it should be everywhere it's said, keeping its punctuation", () => {
+    const r = fixWords(words, "s", undefined, "Joe", "Jove")
+    expect(r.places).toBe(3)
+    expect(fixedWords(words, "s", r.fixes).map((w) => w.text)).toEqual(["Welcome", "to", "Jove", "design.", "Jove,", "Jove", "Smith"])
+    expect(fixedWords(words, "other", r.fixes)).toBe(words) // another recording's words are its own
+  })
+
+  it("fixes several words at once, and puts one back as it was heard", () => {
+    const r = fixWords(words, "s", undefined, "Joe Smith", "Jo Smyth")
+    expect(r.places).toBe(1)
+    expect(fixedWords(words, "s", r.fixes).slice(5).map((w) => w.text)).toEqual(["Jo", "Smyth"])
+    const merged = fixWords(words, "s", undefined, "Joe Smith", "Josmith")
+    expect(fixedWords(words, "s", merged.fixes).slice(5).map((w) => w.text)).toEqual(["Josmith", ""])
+    const back = fixWords(words, "s", r.fixes, "Jo Smyth", "Joe Smith")
+    expect(back.fixes).toEqual([])
+    expect(fixWords(words, "s", undefined, "nobody", "x").places).toBe(0)
   })
 })

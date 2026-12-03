@@ -78,6 +78,10 @@ export const Captions = z.object({
   enabled: z.boolean(),
   style: z.string().min(1),
   lift: z.number().min(0).max(0.6).optional(), // the captions' bottom above the frame's, a fraction of the height (0.07 unless said)
+  // Words the transcript got wrong (a name), as this board's captions spell
+  // them: by recording and the word's index in its words. The index keeps
+  // what was heard; "" leaves the word out.
+  fixes: z.array(z.object({ source: z.string().min(1), word: z.number().int().nonnegative(), text: z.string().max(80) })).max(2000).optional(),
 })
 
 // Music: a track from the project folder under the voice, looped to the
@@ -381,7 +385,7 @@ export type Aspect = keyof typeof ASPECTS
 export function versionOf(b: VideoBoard, id: string, name: string, aspect: Aspect): VideoBoard {
   const size = ASPECTS[aspect]
   const { target: _, ...rest } = b
-  return captionsClear({ ...rest, id, name, output: { ...b.output, width: size.width, height: size.height }, layers: [], zooms: b.zooms.map((z) => ({ ...z })), framing: { mode: "fill", x: 0.5, y: 0.5 }, captions: { enabled: b.captions.enabled, style: b.captions.style } })
+  return captionsClear({ ...rest, id, name, output: { ...b.output, width: size.width, height: size.height }, layers: [], zooms: b.zooms.map((z) => ({ ...z })), framing: { mode: "fill", x: 0.5, y: 0.5 }, captions: { enabled: b.captions.enabled, style: b.captions.style, ...(b.captions.fixes?.length ? { fixes: b.captions.fixes } : {}) } })
 }
 
 // boardDurationMs is how long a board plays: its clips, back to back.

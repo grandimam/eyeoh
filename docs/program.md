@@ -55,7 +55,7 @@ registry in `src/shared/tools.ts`):
 |---|---|
 | Clips | `cut_words`, `cut`, `restore`, `keep_only`, `split_clip`, `trim_clip`, `move_clip`, `delete_clip`, `cut_range`, `keep_range`, `insert_clip`, `insert_video`, `arrange`, `set_transition` |
 | Camera | `set_framing`, `add_zoom`, `remove_zoom`, `make_version` |
-| Captions | `set_captions` |
+| Captions | `set_captions`, `fix_caption_words` |
 | Graphics | `add_layer`, `update_layer`, `remove_layer`, `add_component`, `update_component`, `create_design`, `set_design` |
 | On top | `add_overlay`, `update_overlay`, `remove_overlay` |
 | Sound | `set_audio`, `set_fades`, `add_sound`, `update_sound`, `remove_sound` |
@@ -194,8 +194,11 @@ none of this.
    on the cut so its length doesn't change ("Transitions", above).
 3. The generic primitive entry; effects, components and audio filters move
    into it.
-4. ✓ Captions' words copied into the recipe (pinned once per recording).
-   Next: jove correcting a misheard word (a name) in the pinned words, as
-   an edit to undo, without touching the index.
+4. ✓ Captions' words copied into the recipe (pinned once per recording),
+   and jove spelling a misheard word as it should be (`fix_caption_words`):
+   a board's `captions.fixes`, by recording and word index, applied by the
+   one function the stage, export and the captions file lay lines out
+   with (`boardCaptionLines`). The transcript keeps what was heard, so word
+   indexes don't move; versions made from the board keep its fixes.
 5. ✓ Migrations, with the format number, and sample files that must keep
    opening.

@@ -4,7 +4,7 @@ import { KIND_LABELS, STATUS_ICON, STATUS_TITLES } from "@/lib/pieces"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentProps, type ReactNode  } from "react"
 import { createPortal } from "react-dom"
 import { cameraAt, type CameraSetup } from "../shared/camera"
-import { captionAt, captionLines, type CaptionLine } from "../shared/captions"
+import { boardCaptionLines, captionAt, type CaptionLine } from "../shared/captions"
 import type { Word } from "../shared/media-index"
 import { boardDurationMs, freeSpot, type At, type Clip, type DesignBoard, type Layer, type Output, type Overlay, type Page, type Piece, type PieceKind, type Sound } from "../shared/project"
 import { captionFontReady, drawCaption } from "./caption-draw"
@@ -684,8 +684,8 @@ function VideoBoard({ board, box, fileUrls, recordings, selected, playback, tool
   const sources = useMemo(() => Object.fromEntries(used.flatMap((id) => (recordings[id]?.proxy ? [[id, recordings[id]!.proxy]] : id === board.sourceId && board.index ? [[id, board.index.proxy]] : []))), [used, recordings, board.sourceId, board.index])
   const captions = useMemo(() => {
     if (!board.cut?.captions.enabled) return null
-    const lines = used.flatMap((id) => captionLines(id === board.sourceId && words ? words : (recordings[id]?.words ?? []), board.cut!.clips, id))
-    return lines.length > 0 ? lines.sort((a, b) => a.startMs - b.startMs) : null
+    const lines = boardCaptionLines(board.cut.clips, board.cut.captions.fixes, (id) => (id === board.sourceId && words ? words : (recordings[id]?.words ?? [])))
+    return lines.length > 0 ? lines : null
   }, [board.cut, used, words, recordings, board.sourceId])
   const cut = board.cut
   const camera = useMemo<CameraSetup | null>(

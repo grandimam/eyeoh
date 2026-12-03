@@ -34,6 +34,52 @@ export interface CaptionLine {
   words: CaptionWord[]
 }
 
+export interface CaptionFix {
+  source: string
+  word: number
+  text: string
+}
+
+// fixedWords is a recording's words as a board's captions spell them.
+export function fixedWords(words: Word[], source: string, fixes: CaptionFix[] | undefined): Word[] {
+  const mine = (fixes ?? []).filter((f) => f.source === source && f.word < words.length)
+  if (mine.length === 0) return words
+  const out = words.slice()
+  for (const f of mine) out[f.word] = { ...out[f.word]!, text: f.text }
+  return out
+}
+
+// fixWords spells find as replace wherever it's said in a recording's words
+// (whole words, any case, keeping the punctuation around them): the fixes
+// for it, added to a board's (a later one for the same word replaces it; one
+// back to what was heard is dropped), and how many places it changed.
+export function fixWords(words: Word[], source: string, fixes: CaptionFix[] | undefined, find: string, replace: string): { fixes: CaptionFix[]; places: number } {
+  const bare = (t: string) => t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+  const want = find.trim().split(/\s+/).map(bare).filter(Boolean)
+  const into = replace.trim().split(/\s+/).filter(Boolean)
+  if (want.length === 0) throw new Error("say which words to fix")
+  const shown = fixedWords(words, source, fixes)
+  const next = new Map((fixes ?? []).map((f) => [`${f.source}:${f.word}`, f]))
+  let places = 0
+  for (let i = 0; i + want.length <= words.length; i++) {
+    if (!want.every((w, k) => bare(shown[i + k]!.text) === w)) continue
+    places++
+    for (let k = 0; k < want.length; k++) {
+      const was = shown[i + k]!.text
+      const lead = /^[^\p{L}\p{N}]*/u.exec(was)![0]
+      const trail = /[^\p{L}\p{N}]*$/u.exec(was)![0]
+      // The same number of words: one for one. Otherwise all on the first.
+      const word = into.length === want.length ? into[k]! : k === 0 ? into.join(" ") : ""
+      const text = word ? `${lead}${word}${k === want.length - 1 || into.length === want.length ? trail : ""}` : ""
+      const key = `${source}:${i + k}`
+      if (text === words[i + k]!.text) next.delete(key)
+      else next.set(key, { source, word: i + k, text })
+    }
+    i += want.length - 1
+  }
+  return { fixes: [...next.values()].sort((a, b) => (a.source === b.source ? a.word - b.word : a.source < b.source ? -1 : 1)), places }
+}
+
 // captionLines lays out the words of a source that the board still plays.
 export function captionLines(words: Word[], clips: Clip[], source: string): CaptionLine[] {
   // Where each kept word plays on the board, clamped to its clip.
@@ -109,4 +155,13 @@ export function captionStates(lines: CaptionLine[]): Array<{ startMs: number; en
     }),
   )
   return out
+}
+
+// boardCaptionLines is a board's caption lines: the words of every recording
+// it plays, spelled as its fixes say, in the board's time. What the stage
+// draws, export burns in, and the captions file holds.
+export function boardCaptionLines(clips: Clip[], fixes: CaptionFix[] | undefined, wordsOf: (source: string) => Word[]): CaptionLine[] {
+  return [...new Set(clips.map((c) => c.source))]
+    .flatMap((id) => captionLines(fixedWords(wordsOf(id), id, fixes), clips, id))
+    .sort((a, b) => a.startMs - b.startMs)
 }

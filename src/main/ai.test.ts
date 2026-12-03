@@ -189,6 +189,19 @@ describe("layers and designs", () => {
     expect(r.actions).toEqual(["added a layer", "added a layer", "changed a layer", "removed a layer"])
   })
 
+  it("spells a misheard name as it should be in the captions, leaving the transcript as heard", async () => {
+    const { call, requests } = scripted([
+      { content: [tool("t1", "fix_caption_words", { find: "jovio", replace: "Jove" }), tool("t2", "fix_caption_words", { find: "nobody", replace: "x" })], stop: "tool_use" },
+      { content: [text("Fixed the name.")], stop: "end_turn" },
+    ])
+    const r = await new Assistant(call, "m").ask("it's Jove, not jovio", ctx(), hooks().h)
+    expect(video(r).captions.fixes).toEqual([{ source: "s", word: 4, text: "Jove." }])
+    expect(r.actions).toEqual(['spelled "jovio" as "Jove" in the captions (1 place)'])
+    expect(JSON.stringify(requests[1]!.messages)).toContain("isn't said in that recording's words")
+    expect(describeBoard(video(r), source)).toContain('1 word spelled as fixed (word 4 "Jove.")')
+    expect(words[4]!.text).toBe("jovio.") // the transcript keeps what was heard
+  })
+
   it("makes a thumbnail from a frame of the recording, as a new design board", async () => {
     const { call, requests } = scripted([
       { content: [tool("t1", "grab_frame", { at_ms: 1200 })], stop: "tool_use" },

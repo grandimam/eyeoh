@@ -13,6 +13,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
 import { applyEdit, atBoardTime, wordsRange, type Edit } from "../shared/edit"
+import { fixWords } from "../shared/captions"
 import { DESIGN_FONTS } from "../shared/fonts"
 import type { Range, TranscriptStatus, Word } from "../shared/media-index"
 import { effectFrom, effectSlug, placeEffect, type EffectDef } from "../shared/library"
@@ -556,6 +557,7 @@ const inputs = {
   keep_only: z.object({ board: boardArg, recording: recordingArg, ranges: z.array(range).min(1) }),
   arrange: z.object({ board: boardArg, clips: z.array(z.object({ recording: z.string().min(1), from_ms: z.number().int().nonnegative(), to_ms: z.number().int().nonnegative() })).min(1).max(500) }),
   set_captions: z.object({ board: boardArg, on: z.boolean(), lift: z.number().min(0).max(0.6).optional() }),
+  fix_caption_words: z.object({ board: boardArg, recording: recordingArg, find: z.string().min(1).max(200), replace: z.string().max(200) }),
   set_target: z.object({ board: boardArg, target: z.enum(["none", ...TARGET_IDS]) }),
   set_audio: z.object({ board: boardArg, denoise: z.boolean().optional(), loudness_lufs: z.number().min(-70).max(0).nullable().optional(), volume: z.number().min(0).max(400).optional(), music: z.object({ file: z.string().min(1), volume: z.number().min(0).max(200).optional(), duck: z.boolean().optional() }).nullable().optional() }),
   set_fades: z.object({ board: boardArg, in_ms: z.number().int().min(0).max(10_000).optional(), out_ms: z.number().int().min(0).max(10_000).optional() }),
@@ -611,6 +613,7 @@ const TOOL_DEFS: Record<keyof typeof inputs, Anthropic.Tool> = {
   restore_words: { name: "restore_words", description: "Video: bring back spans of words that were cut.", input_schema: obj({ board: boardProp, recording: recordingProp, spans: spansSchema }, ["spans"]) },
   restore: { name: "restore", description: "Video: bring back ranges of the recording that were cut, in milliseconds of the recording.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
   keep_only: { name: "keep_only", description: "Video: make the board play only these ranges of the recording, in recording order; everything else is cut. For short versions and highlights.", input_schema: obj({ board: boardProp, recording: recordingProp, ranges: rangesSchema }, ["ranges"]) },
+  fix_caption_words: { name: "fix_caption_words", description: "Video: spell words the transcript got wrong (a name, a product, a term) as they should be in this board's captions and its captions file, everywhere they're said in the recording: find is the words as the transcript has them, replace as they should read (whole words, any case; the punctuation around them stays; an empty replace leaves them out). The transcript itself keeps what was heard, so word indexes don't change. Fixing them back to what was heard takes the fix off. Versions made from the board after keep its fixes; fix each board that should have them.", input_schema: obj({ board: boardProp, recording: recordingProp, find: { type: "string" }, replace: { type: "string" } }, ["find", "replace"]) },
   set_captions: { name: "set_captions", description: "Video: turn the board's captions on or off. Captions show the words that are left, a line at a time, with the word being said lit. lift says where they sit: their bottom above the frame's, as a fraction of its height (0.07 unless said; a vertical version lifts them above what its platform covers on its own).", input_schema: obj({ board: boardProp, on: { type: "boolean" }, lift: { type: "number" } }, ["on"]) },
   set_target: { name: "set_target", description: `Say where a board is going, so it's made and checked for that platform's rules (its shape, how long it may be, how loud, the part of the frame the platform covers): ${TARGET_IDS.join(", ")}, or none to go back to what its shape says. A wide video is for YouTube and a vertical one for Shorts unless you say; set it when it's for Reels or TikTok.`, input_schema: obj({ board: boardProp, target: { type: "string", enum: [...TARGET_IDS, "none"] } }, ["target"]) },
   set_audio: {
@@ -887,6 +890,16 @@ async function runTool(name: string, raw: unknown, st: ToolState): Promise<ToolR
         music = { file, volume: a.music.volume ?? board.audio.music?.volume ?? 25, duck: a.music.duck ?? true }
       }
       return put(edit(board, { kind: "audio", ...(a.denoise !== undefined ? { denoise: a.denoise } : {}), ...(a.loudness_lufs !== undefined ? { loudnessLufs: a.loudness_lufs } : {}), ...(a.volume !== undefined ? { volume: a.volume } : {}), ...(music !== undefined ? { music } : {}) }, null), music ? `put ${music.file} under it` : "changed the sound")
+    }
+    case "fix_caption_words": {
+      const a = parse(inputs.fix_caption_words, raw)
+      const board = needVideo(a.board)
+      const { source, index } = a.recording ? recNamed(a.recording) : recOf(board)
+      const r = fixWords(index.words, source.id, board.captions.fixes, a.find, a.replace)
+      if (r.places === 0) throw new Error(`"${a.find}" isn't said in that recording's words (search_footage finds where something is said)`)
+      const fixes = r.fixes.length > 0 ? r.fixes : undefined
+      const { fixes: _, ...rest } = board.captions
+      return put({ ...board, captions: fixes ? { ...rest, fixes } : rest }, `spelled "${a.find}" as "${a.replace}" in the captions (${count(r.places, "place")})`)
     }
     case "set_fades": {
       const a = parse(inputs.set_fades, raw)
@@ -1371,7 +1384,7 @@ export function describeBoard(b: VideoBoard, s: Source | null, names: Record<str
   const box = (o: VideoBoard["overlays"][number]) => (o.box.w === 1 && o.box.h === 1 ? "full frame" : `box (${o.box.x}, ${o.box.y}, ${o.box.w}×${o.box.h})`)
   const onTop = b.overlays.length === 0 ? "" : ` On top (ms of the cut): ${b.overlays.map((o) => `${o.id} "${names[o.source] ?? o.source}" ${o.atMs}–${o.atMs + o.durationMs} from ${o.inMs} ms, ${box(o)}${o.volume > 0 ? `, sound ${o.volume}%` : ""}`).join("; ")}.`
   const sounds = b.sounds.length === 0 ? "" : ` Sounds (ms of the cut): ${b.sounds.map((x) => `${x.id} ${x.file} ${x.atMs}–${x.atMs + x.durationMs} at ${x.volume}%`).join("; ")}.`
-  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? `on${b.captions.lift !== undefined ? `, ${Math.round(b.captions.lift * 100)}% up from the bottom` : ""}` : "off"}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}${onTop}${sounds} ${targetLine(b)}`
+  return `The video board "${b.name}" (${b.output.width}×${b.output.height}) plays ${secs(boardDurationMs(b))}${of} as ${count(b.clips.length, "clip")}${clips ? ` (ms of the recording): ${clips}` : ""}. Captions ${b.captions.enabled ? `on${b.captions.lift !== undefined ? `, ${Math.round(b.captions.lift * 100)}% up from the bottom` : ""}` : "off"}${b.captions.fixes?.length ? `, ${count(b.captions.fixes.length, "word")} spelled as fixed (${b.captions.fixes.slice(0, 8).map((f) => `word ${f.word} "${f.text}"`).join(", ")}${b.captions.fixes.length > 8 ? ", …" : ""})` : ""}. Audio: ${audio}. ${framing} ${zooms}${fx} ${layers}${onTop}${sounds} ${targetLine(b)}`
 }
 
 // describeLibrary lists the looks, effects and transitions there are.
