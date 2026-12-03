@@ -39,8 +39,9 @@ buttons.
 
 ## Next
 
-- Checks that read them: length, safe area, loudness, the thumbnail's file
-  size (checks.md).
+- ✓ Checks that read them: shape, length, safe area, loudness, the
+  thumbnail's legibility (checks.md).
+- Publishing to them: architecture.md, "Next: publish and learn".
 - Export by target: the right size and file for the platform in one step,
   with its extras (a captions file, chapters).
 - More: Instagram's feed (4:5), a podcast's audio, X, LinkedIn.

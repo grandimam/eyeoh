@@ -27,14 +27,14 @@ every change").
 | Layer | What it's like in code | Today | Doc |
 |---|---|---|---|
 | 1 Inputs | the repo and its dependencies | recordings and assets in the project folder | design.md |
-| 2 Index | what an agent reads and searches | words, shots and frames, silences, loudness | [media-index.md](media-index.md) |
+| 2 Index | what an agent reads and searches | words, shots, pauses, faces, text on screen, black and frozen stretches, loudness; jove's own sections and highlights; analyzers swappable | [media-index.md](media-index.md) |
 | 3 Program | source code | project.json: clips, layers, effects, overlays, sounds | [program.md](program.md) |
 | 4 Primitives | the standard library and packages | built-in tools; looks and effects as files; components; MCP services; plugins bundling them | [program.md](program.md), "Primitives"; [plugins.md](plugins.md) |
-| 5 Runtime | the compiler and the runtime | the stage (preview) and the exporter, kept in step by hand | [runtime.md](runtime.md) |
-| 6 Checks | tests and linters | jove looks at designs it made | [checks.md](checks.md) |
+| 5 Runtime | the compiler and the runtime | the stage (preview) and the exporter; colour looks written once and compared; any moment rendered as export draws it | [runtime.md](runtime.md) |
+| 6 Checks | tests and linters | shape, length, loudness, cuts in words, safe areas, text over faces, thumbnail legibility; run after each Make, errors fed back | [checks.md](checks.md) |
 | 7 Targets | build targets | YouTube, Shorts, Reels, TikTok, thumbnail, with their rules | [targets.md](targets.md) |
 | 8 Workflow | plan, code, test, review | pieces, plan from a brief, Make, recipes | design.md |
-| 9 Publish, learn | deploy and monitoring | nothing yet | to write |
+| 9 Publish, learn | deploy and monitoring | nothing yet: next, once the rest is done | below, "Next: publish and learn" |
 
 ## The contracts
 
@@ -61,6 +61,28 @@ declarative: CSS, HTML without scripts, ffmpeg filters from an allowed set.
 1. ✓ The index as lanes, with faces and `read_index`.
 2. ✓ Targets as data.
 3. ✓ Rendering a moment, checks, and Make as a loop (make, check, fix).
-4. One render plan for the preview and export, and a check that they match.
+4. One render plan for the preview and export (the check that they match
+   is ✓; runtime.md).
 5. ✓ The plugin package (looks, recipes, graphics, analyzers).
-6. Publish and learn.
+6. Publish and learn: set aside for now, built next (below).
+
+## Next: publish and learn
+
+Layer 9, set aside until the layers under it are done. What it is:
+
+- **Publish.** An approved piece goes to its target in one step: on
+  YouTube, the video with its title, description, chapters (from the
+  sections lane), captions file (from the words) and thumbnail (the
+  thumbnail board), scheduled or private first. The creator approves the
+  upload, as they approve a piece; jove never publishes on its own.
+- **Learn.** After it's out, the numbers come back: where viewers drop off
+  (retention against the cut's time, so a drop lands on the moment that
+  caused it), the thumbnail's click-through, what was watched next. They
+  go into the channel's memory (the notes), which the next plan and Make
+  read, as monitoring feeds the next change in code.
+
+What it needs: a Google Cloud project with the YouTube Data API (upload,
+captions, thumbnails) and the YouTube Analytics API turned on, and OAuth
+credentials for the creator's channel, kept in the Keychain. Other
+targets (TikTok, Instagram) have their own APIs and approvals, after
+YouTube.

@@ -42,9 +42,8 @@ hidden windows by the code the preview uses.
    (ducking), the preview can lie, and then neither you nor a check can
    trust it.
 2. **Any moment can be checked exactly.** Checks ([checks.md](checks.md))
-   and jove's own look need a moment rendered as export will render it.
-   Today `look_at_board` grabs a video frame without its captions and
-   graphics.
+   and jove's own look need a moment rendered as export will render it
+   (`renderMoment`, below).
 3. **The same recipe gives the same file.** Fonts ship with the app and
    ffmpeg is a fixed version, so it holds on any Mac.
 
