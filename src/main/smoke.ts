@@ -29,10 +29,11 @@ import { promisify } from "node:util"
 import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
 import { boardDurationMs, Project, type Aspect, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
-import { ffmpegForCss, previewFilter, previewFlip } from "../shared/css-filter"
+import { ffmpegForCss } from "../shared/css-filter"
+import { lookDrift } from "./compare"
 import { layerDocument } from "../shared/layer-doc"
 import { BUILT_IN_EFFECTS } from "../shared/library"
-import { filteredPixels, renderHtml } from "./render"
+import { renderHtml } from "./render"
 
 const run = promisify(execFile)
 
@@ -96,6 +97,8 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
     fs.mkdirSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "recipes"), { recursive: true })
     fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "plugin.json"), JSON.stringify({ name: "Retro", version: "1.0.0", description: "Looks from the 80s" }))
     fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "effects", "neon.md"), "---\nname: Neon\nkind: look\ndescription: Glowing colour\ncss: saturate(1.6)\nffmpeg: eq=saturation=1.6\n---\nFor nights.\n")
+    // A look whose export isn't what its preview shows: never offered to jove.
+    fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "effects", "liar.md"), "---\nname: Liar\nkind: look\ndescription: Says grey, renders inverted\ncss: grayscale(1)\nffmpeg: negate\n---\n")
     fs.writeFileSync(path.join(process.env.EYEOH_PLUGINS_DIR, "retro", "recipes", "promo.md"), "description: A 15-second promo\n\nMake a 15-second promo of $ARGUMENTS.\n")
     process.env.EYEOH_LIBRARY_DIR = path.join(dir, "library")
     fs.mkdirSync(process.env.EYEOH_LIBRARY_DIR, { recursive: true })
@@ -599,7 +602,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         await page<boolean>(`key("z", { metaKey: true }); await sleep(300); key("z", { metaKey: true }); await sleep(300); return true;`)
         if (!/^Exported/.test(out)) problems.push(`exporting with the library's effects: ${out}`)
         else if (fxNow().length !== 0) problems.push(`undoing left the effects ${JSON.stringify(fxNow().map((e) => e.slug))}`)
-        else done.push(`effects: the creator's own look and a plugin's are in the library jove knows; noir and dip to black, put on as jove does, exported (${out.replace(/^Exported /, "")}); undone, they went`)
+        else done.push(`effects: the creator's own look and a plugin's are in the library jove knows (a plugin look whose export doesn't match its preview isn't); noir and dip to black, put on as jove does, exported (${out.replace(/^Exported /, "")}); undone, they went`)
       }
     }
 
@@ -610,23 +613,8 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
     // written for it is measured, so drift shows.
     if (problems.length === 0) {
       const ffmpeg = binPath("ffmpeg", binDir)
-      const frame = path.join(dir, "compare.png")
-      await run(ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:duration=1", "-frames:v", "1", frame])
-      const b64 = fs.readFileSync(frame).toString("base64")
       const measured: Array<{ slug: string; diff: number; made: boolean }> = []
-      // ffmpeg's numbers for a picture, RGBA like the canvas's.
-      const rgba = (file: string) => new Promise<Buffer>((resolve, reject) => execFile(ffmpeg, ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { encoding: "buffer", maxBuffer: 1 << 24 }, (err, o) => (err ? reject(err) : resolve(o))))
-      for (const e of BUILT_IN_EFFECTS.filter((x) => x.shape === "steady" && !x.overlay)) {
-        const out = path.join(dir, `compare-${e.slug}-export.png`)
-        await run(ffmpeg, ["-v", "error", "-y", "-i", frame, "-vf", `${e.ffmpeg},format=rgb24`, out])
-        const pf = previewFilter(e.css) // what the stage draws it with
-        const shown = await filteredPixels(b64, 320, 180, pf.defs, pf.filter, previewFlip([e.ffmpeg]))
-        const exported = await rgba(out)
-        let sum = 0
-        let count = 0
-        for (let i = 0; i < Math.min(shown.length, exported.length); i += 4) for (let c = 0; c < 3; c++, count++) sum += Math.abs(shown[i + c]! - exported[i + c]!)
-        measured.push({ slug: e.slug, diff: count ? sum / count : 999, made: ffmpegForCss(e.css) === e.ffmpeg })
-      }
+      for (const e of BUILT_IN_EFFECTS.filter((x) => x.shape === "steady" && !x.overlay)) measured.push({ slug: e.slug, diff: await lookDrift(ffmpeg, e), made: ffmpegForCss(e.css) === e.ffmpeg })
       const off = measured.filter((m) => m.made && m.diff > 6)
       const drift = measured.filter((m) => !m.made && m.diff > 6).map((m) => `${m.slug} ${m.diff.toFixed(1)}`)
       if (off.length > 0) problems.push(`the preview and export disagree for looks made from their CSS: ${off.map((m) => `${m.slug} ${m.diff.toFixed(1)}`).join(", ")}`)
@@ -1134,6 +1122,7 @@ const LIBRARY_CHECK = `
   const lib = await window.eyeoh.effects();
   if (!lib.some((e) => e.slug === "sunset" && e.origin === "library")) return "the creator's own look isn't in the library jove knows (" + lib.map((e) => e.slug).join(", ") + ")";
   if (!lib.some((e) => e.slug === "neon" && e.origin === "plugin")) return "the plugin's look isn't in the library jove knows (" + lib.map((e) => e.slug).join(", ") + ")";
+  if (lib.some((e) => e.slug === "liar")) return "a plugin look whose export doesn't match its preview is in the library jove knows";
   await sleep(600);
   return "ok";
 `

@@ -42,6 +42,12 @@ retro-pack/
 ## Next
 
 - Targets and MCP services in a plugin.
-- A plugin's look or graphic usable only once it passes the preview and
-  export comparison (runtime.md).
+- ✓ A plugin's look usable only once its preview and export agree: one
+  that brings its own ffmpeg chain is compared on a test frame when the
+  app starts or a project opens (`src/main/compare.ts`), and jove doesn't
+  see it unless it's within 8 of 255 (a look made from its CSS agrees by
+  construction). Graphics are HTML drawn by the same renderer both ways,
+  so they agree already. Still to do: comparing looks with an overlay or a
+  pulse, and telling the creator in the window when one is turned away
+  (today it's in the log).
 - Installing one from a link, and a page listing them in Settings.

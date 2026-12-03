@@ -80,6 +80,8 @@ hidden windows by the code the preview uses.
    the numbers are the filter's, not a display's: `filteredPixels`) and
    through its export chain. Looks made from their CSS must agree; the rest
    are measured (Blur 6.3: CSS blur and ffmpeg's gblur differ a little; Mirror agrees since the stage flips the picture as export's hflip does).
+   The same comparison (`src/main/compare.ts`) gates a plugin's look:
+   plugins.md.
 3. The render plan, taking over from the hand-kept pairs: effects first.
 4. ✓ Effects as data, for colour: a look's CSS filter is turned into the
    ffmpeg chain that does the same to each pixel (`src/shared/css-filter.ts`:

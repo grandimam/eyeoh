@@ -7,9 +7,11 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { BIN_DIR_ENV } from "../shared/bins"
+import { BIN_DIR_ENV, binPath } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { blends } from "../shared/transitions"
+import { ffmpegForCss } from "../shared/css-filter"
+import { lookDrift, LOOK_DRIFT_MAX } from "./compare"
 import { atBoardTime, Edit, wordsRange } from "../shared/edit"
 import type { AnalyzerChoices } from "../shared/lanes"
 import { cleanProps, componentKind, componentMarkup, DEFAULT_BRAND, findComponents, newComponentId, parseBrand, registerComponents, updateComponent } from "../shared/components"
@@ -554,6 +556,7 @@ function openProject(dir: string) {
   failed.clear()
   for (const b of s.project!.boards) if (b.kind === "video" && b.clips[0]) boardSources.set(b.id, b.clips[0].source)
   registerComponents([...pluginComponents(plugins()), ...s.listComponents()])
+  void checkPluginLooks() // the project's own plugins too
   rememberRecent(s.dir!, s.project!.name)
   watcher?.close()
   try {
@@ -870,8 +873,39 @@ function libraryDir(): string {
 // of the same name).
 function allEffects(): EffectDef[] {
   const bySlug = new Map<string, EffectDef>()
-  for (const d of [...BUILT_IN_EFFECTS, ...pluginEffects(plugins()), ...readEffectDir(libraryDir(), "library"), ...(projects?.dir ? projects.listEffects() : [])]) bySlug.set(d.slug, d)
+  const fromPlugins = pluginEffects(plugins()).filter((d) => lookPassed(d))
+  for (const d of [...BUILT_IN_EFFECTS, ...fromPlugins, ...readEffectDir(libraryDir(), "library"), ...(projects?.dir ? projects.listEffects() : [])]) bySlug.set(d.slug, d)
   return [...bySlug.values()]
+}
+
+// A plugin's look is usable once its preview and export agree (docs/
+// plugins.md): one that brings its own export chain is compared on a test
+// frame (src/main/compare.ts), once per version of it; one whose chain is
+// made from its CSS agrees by construction. One with an overlay or a pulse
+// can't be compared yet, and is used as it is. Until it's been compared,
+// jove doesn't see it.
+const lookChecks = new Map<string, { drift: number; ok: boolean } | "checking">()
+const lookKey = (d: EffectDef) => JSON.stringify([d.css, d.ffmpeg, d.overlay, d.shape])
+function lookPassed(d: EffectDef): boolean {
+  if (d.overlay || d.shape !== "steady" || ffmpegForCss(d.css) === d.ffmpeg) return true
+  const c = lookChecks.get(lookKey(d))
+  return c !== undefined && c !== "checking" && c.ok
+}
+async function checkPluginLooks(): Promise<void> {
+  const ffmpeg = binPath("ffmpeg", binDir())
+  for (const d of pluginEffects(plugins())) {
+    if (d.overlay || d.shape !== "steady" || ffmpegForCss(d.css) === d.ffmpeg || lookChecks.has(lookKey(d))) continue
+    lookChecks.set(lookKey(d), "checking")
+    let drift = Infinity
+    try {
+      drift = await lookDrift(ffmpeg, d)
+    } catch (e) {
+      console.warn(`jove couldn't compare the plugin look ${d.slug}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    const ok = drift <= LOOK_DRIFT_MAX
+    lookChecks.set(lookKey(d), { drift, ok })
+    if (!ok) console.warn(`the plugin look ${d.slug} isn't used: its preview and export differ by ${drift.toFixed(1)} of 255 (at most ${LOOK_DRIFT_MAX})`)
+  }
 }
 
 // plugins is every plugin there is (docs/plugins.md): the creator's, for
@@ -1222,6 +1256,7 @@ function start() {
   protocol.handle(MEDIA_SCHEME, (req) => serveMedia(req.url, req.headers.get("range"), access))
 
   worker = new WorkerClient(path.join(__dirname, "..", "worker", "worker.js"), { [BIN_DIR_ENV]: binDir() })
+  void checkPluginLooks() // the creator's plugins: compared before jove can use their looks
 
   // A file dropped on the canvas: the person chose it as much as from the
   // dialog.
