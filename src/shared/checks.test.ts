@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { checkCaptions, checkCutsInWords, checkLength, checkLoudness, checkSafeArea, checkShape, checkTextOverFaces, checkThumbnail, describeFindings, facesOnScreen } from "./checks"
+import { checkCaptions, checkCutsInWords, checkDeadPicture, checkLength, checkLoudness, checkSafeArea, checkShape, checkTextOverFaces, checkThumbnail, checkThumbnailRead, describeFindings, facesOnScreen } from "./checks"
 import type { Lane } from "./lanes"
 import { designBoardFor, versionOf, videoBoardFor, type Source, type VideoBoard } from "./project"
 import { TARGETS } from "./targets"
@@ -72,5 +72,41 @@ describe("checks", () => {
   it("says the findings a line each, for jove", () => {
     const text = describeFindings(checkLength(tall({ clips: [{ source: "s", inMs: 0, outMs: 200_000 }] }), TARGETS["youtube-shorts"]))
     expect(text).toMatch(/^error \(length\) "short": it plays 3:20\.0; YouTube Shorts: at most 3:00\.0 .* → cut it to under 3:00\.0/)
+  })
+})
+
+describe("the picture and the thumbnail, as they're seen", () => {
+  const picture: Lane = { format: 1, lane: "picture", version: 1, kind: "fact", items: [
+    { startMs: 10_000, endMs: 11_200, label: "black" },
+    { startMs: 20_000, endMs: 20_300, label: "black" }, // too short to matter
+    { startMs: 30_000, endMs: 33_000, label: "frozen" },
+    { startMs: 50_000, endMs: 53_000, label: "frozen" }, // nobody on screen: a held slide
+  ] }
+  const faces: Lane = { format: 1, lane: "faces", version: 1, kind: "fact", items: [{ startMs: 25_000, endMs: 40_000, ref: "face1", box: { x: 0.4, y: 0.2, w: 0.2, h: 0.3 } }] }
+
+  it("finds black stretches the cut plays, and a frozen face, in the cut's time", () => {
+    const b = wide({ clips: [{ source: "s", inMs: 5000, outMs: 60_000 }] })
+    const found = checkDeadPicture(b, () => picture, () => faces)
+    expect(found.map((f) => [f.check, f.at])).toEqual([
+      ["black-picture", { fromMs: 5000, toMs: 6200 }],
+      ["frozen-picture", { fromMs: 25_000, toMs: 28_000 }],
+    ])
+    expect(found[0]!.message).toBe("the picture is black for 1.2 s at 0:05.0")
+    // Cut out, or covered full frame: nothing.
+    expect(checkDeadPicture(wide({ clips: [{ source: "s", inMs: 12_000, outMs: 29_000 }] }), () => picture, () => faces)).toEqual([])
+    const covered = wide({ clips: [{ source: "s", inMs: 5000, outMs: 29_000 }], overlays: [{ id: "o1", source: "s", inMs: 0, atMs: 4800, durationMs: 1600, box: { x: 0, y: 0, w: 1, h: 1 }, volume: 0 }] })
+    expect(checkDeadPicture(covered, () => picture, () => faces)).toEqual([])
+  })
+
+  it("says which words of a thumbnail can't be read full size, or at the feed's size", () => {
+    const d = designBoardFor("d1", "thumb", 1280, 720)
+    const boxes = [
+      { text: "Ship faster", fontPx: 150, box: { x: 0.1, y: 0.3, w: 0.8, h: 0.2 } },
+      { text: "a tiny footnote nobody reads", fontPx: 22, box: { x: 0.1, y: 0.8, w: 0.4, h: 0.04 } },
+      { text: "Ghost", fontPx: 120, box: { x: 0.1, y: 0.05, w: 0.4, h: 0.15 } },
+    ]
+    const found = checkThumbnailRead(d, boxes, ["Ship faster", "a tiny footnote nobody reads"], ["Ship faster", "a tiny boomote nobody ready"])
+    expect(found.map((f) => f.message)).toEqual(["“a tiny footnote nobody reads” can't be read at the size the feed shows it (168 px wide)", "“Ghost” can't be read even full size: it's lost in what's behind it"])
+    expect(checkThumbnailRead(d, boxes.slice(0, 1), ["SHIP FASTER"], ["Ship Faster!"])).toEqual([])
   })
 })

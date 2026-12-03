@@ -30,6 +30,7 @@ import { binPath } from "../shared/bins"
 import type { OpenedVideo } from "../shared/ipc"
 import { boardDurationMs, Project, type Aspect, type DesignBoard, type DesignSize, type VideoBoard } from "../shared/project"
 import { ffmpegForCss } from "../shared/css-filter"
+import { SHOWN_WIDTH } from "../shared/checks"
 import { lookDrift } from "./compare"
 import { layerDocument } from "../shared/layer-doc"
 import { BUILT_IN_EFFECTS } from "../shared/library"
@@ -53,6 +54,7 @@ interface SmokeOptions {
     short: (board: string, aspect: Aspect, range?: { fromMs: number; toMs: number }) => string // a video in another shape, with captions: its id
     check: (board: string) => Promise<Array<{ check: string; severity: string; message: string }>> // what the checks find
     moment: (board: string, atMs: number) => Promise<string> // a moment as export draws it: a JPEG, base64
+    read: (board: string, width: number) => Promise<string[] | null> // a design's words as Vision reads them, drawn that wide
   }
 }
 
@@ -304,6 +306,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
     // and at 2×, duplicated (⌘D) and undone, removed (⌫) and undone.
     if (problems.length === 0) {
       const id = hooks.design("thumbnail")
+      let visionRead = ""
       const d = await page<{ srcdoc: string; entry: string; twice: string; copies: number; afterUndo: number; removed: boolean; back: boolean }>(DESIGN_CHECK(id))
       saved = savedProject(dir)
       const png = saved ? path.join(saved.dir, "exports", "thumbnail.png") : ""
@@ -326,9 +329,24 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         if (size.width !== 2560 || size.height !== 1440) problems.push(`the 2× PNG is ${size.width}×${size.height}`)
       }
       if (d.copies !== 1 || d.afterUndo !== 0) problems.push(`⌘D then ⌘Z left ${d.copies} then ${d.afterUndo} copies`)
+      // Its title read back by Vision, full size and at the feed's size, so
+      // the check that does it has something to go on; and it finds nothing
+      // wrong with a big white title on dark.
+      const full = await hooks.read(id, 1280)
+      if (full !== null) {
+        const shown = await hooks.read(id, SHOWN_WIDTH)
+        const has = (read: string[] | null) => (read ?? []).join(" ").toLowerCase().includes("your title")
+        const found = await hooks.check(id)
+        if (!has(full) || !has(shown)) problems.push(`Vision didn't read the thumbnail's title: full size ${JSON.stringify(full)}, at ${SHOWN_WIDTH} px ${JSON.stringify(shown)}`)
+        else if (found.some((f) => f.check === "thumbnail-unreadable" && f.message.includes("Your title"))) problems.push(`the checks call its title unreadable: ${found.map((f) => f.message).join("; ")}`)
+        else {
+          const small = found.filter((f) => f.check === "thumbnail-unreadable").map((f) => /“([^”]+)”/.exec(f.message)?.[1]).filter(Boolean)
+          visionRead = ` (Vision reads its title full size and ${SHOWN_WIDTH} px wide${small.length ? `; the checks say ${small.map((x) => `“${x}”`).join(", ")} can't be read at that size` : ""})`
+        }
+      }
       if (!d.removed) problems.push("⌫ didn't remove the design board")
       if (!d.back) problems.push("⌘Z didn't bring the design board back")
-      if (problems.length === 0) done.push("jove's thumbnail showed on the canvas; exported it as a 1280×720 PNG and at 2× (2560×1440), duplicated it and undid that, removed it and undid that")
+      if (problems.length === 0) done.push(`jove's thumbnail showed on the canvas${visionRead}; exported it as a 1280×720 PNG and at 2× (2560×1440), duplicated it and undid that, removed it and undid that`)
     }
 
     // 7. The AI makes a title card and a thumbnail: real requests.

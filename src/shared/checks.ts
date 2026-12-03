@@ -75,6 +75,62 @@ export function checkCutsInWords(b: VideoBoard, wordsOf: (source: string) => Wor
   return out
 }
 
+// checkDeadPicture: stretches the cut plays where the recording's picture is
+// black (half a second or more), or frozen while a face is on screen (a
+// second and a half or more: a camera that stuck, not a slide held on a
+// screen recording), from the picture lane; not where something full frame
+// covers them.
+export function checkDeadPicture(b: VideoBoard, pictureOf: (source: string) => Lane | undefined, facesOf: (source: string) => Lane | undefined, max = 5): Finding[] {
+  const out: Finding[] = []
+  const starts = clipStarts(b.clips)
+  const covered = (from: number, to: number) => b.overlays.some((o) => o.box.w >= 0.99 && o.box.h >= 0.99 && o.atMs <= from && o.atMs + o.durationMs >= to)
+  b.clips.forEach((c, i) => {
+    for (const it of pictureOf(c.source)?.items ?? []) {
+      const s = Math.max(it.startMs, c.inMs)
+      const e = Math.min(it.endMs, c.outMs)
+      const black = it.label === "black"
+      if (e - s < (black ? 500 : 1500) || out.length >= max) continue
+      if (!black && !(facesOf(c.source)?.items ?? []).some((f) => f.startMs < e && f.endMs > s)) continue
+      const from = starts[i]! + (s - c.inMs)
+      const to = starts[i]! + (e - c.inMs)
+      if (covered(from, to)) continue
+      out.push({
+        check: black ? "black-picture" : "frozen-picture",
+        severity: "warning",
+        board: b.name,
+        at: { fromMs: from, toMs: to },
+        message: black ? `the picture is black for ${((e - s) / 1000).toFixed(1)} s at ${clock(from)}` : `the picture freezes on a face for ${((e - s) / 1000).toFixed(1)} s at ${clock(from)}`,
+        fix: black ? "cut it (cut_range), or cover it with B-roll (add_overlay)" : "cut it (cut_range), or cover it with B-roll or a zoom",
+      })
+    }
+  })
+  return out
+}
+
+// checkThumbnailRead: the thumbnail's words as Vision reads them, full size
+// and at the size the feed shows it (SHOWN_WIDTH wide). Words it reads full
+// size but not small are too small or too faint for the feed; big words it
+// can't read even full size are lost in what's behind them.
+export function checkThumbnailRead(d: DesignBoard, boxes: TextBox[], full: string[], shown: string[]): Finding[] {
+  const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  const seen = (read: string[]) => new Set(read.flatMap(words))
+  const fullSeen = seen(full)
+  const shownSeen = seen(shown)
+  const out: Finding[] = []
+  for (const tb of boxes) {
+    const ws = words(tb.text)
+    if (ws.length === 0) continue
+    const share = (set: Set<string>) => ws.filter((w) => set.has(w)).length / ws.length
+    const label = tb.text.trim().replace(/\s+/g, " ").slice(0, 40)
+    if (share(fullSeen) < 0.5) {
+      if (tb.fontPx * (SHOWN_WIDTH / d.width) >= 12) out.push({ check: "thumbnail-unreadable", severity: "warning", board: d.name, box: tb.box, message: `“${label}” can't be read even full size: it's lost in what's behind it`, fix: "give it more contrast: a solid or darker backing, an outline or a shadow (set_design)" })
+    } else if (share(shownSeen) < 0.75) {
+      out.push({ check: "thumbnail-unreadable", severity: "warning", board: d.name, box: tb.box, message: `“${label}” can't be read at the size the feed shows it (${SHOWN_WIDTH} px wide)`, fix: "fewer, bigger words, with more contrast (set_design)" })
+    }
+  }
+  return out
+}
+
 // checkCaptions: captions sitting in the part of the frame the platform covers.
 export function checkCaptions(b: VideoBoard, t: Target): Finding[] {
   if (!b.captions.enabled) return []

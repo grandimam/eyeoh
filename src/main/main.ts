@@ -11,6 +11,8 @@ import { BIN_DIR_ENV, binPath } from "../shared/bins"
 import { boardCaptionLines } from "../shared/captions"
 import { blends } from "../shared/transitions"
 import { chaptersFor, chaptersText, srtFor } from "../shared/extras"
+import { findTool } from "../worker/analyzers/tools"
+import { execFile } from "node:child_process"
 import { targetFor } from "../shared/targets"
 import { ffmpegForCss } from "../shared/css-filter"
 import { lookDrift, LOOK_DRIFT_MAX } from "./compare"
@@ -380,6 +382,25 @@ async function renderMoment(board: VideoBoard, atMs: number, width = 768): Promi
   }
 }
 
+// readDesign draws a design drawnWidth pixels wide and reads its text with
+// Vision (jove-text, native/text): what checks compare with what it says.
+async function readDesign(doc: string, width: number, height: number, drawnWidth: number): Promise<string[]> {
+  // Drawn full size and scaled down, as the feed scales the picture it's
+  // given (and a page can't be zoomed out that far).
+  const drawn = await renderHtml(doc, width, height)
+  const png = drawnWidth >= width ? drawn : nativeImage.createFromBuffer(drawn).resize({ width: Math.round(drawnWidth), quality: "best" }).toPNG()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jove-read-"))
+  try {
+    const file = path.join(dir, "design.png")
+    fs.writeFileSync(file, png)
+    const out = await new Promise<string>((resolve, reject) => execFile(path.join(binDir(), "jove-text"), [file], { maxBuffer: 1 << 22 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout)))))
+    const found = JSON.parse(out) as { samples?: Array<{ texts?: Array<{ t?: string }> }> }
+    return (found.samples?.[0]?.texts ?? []).map((x) => String(x.t ?? ""))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 // writeExtras writes what goes with an exported video to its target
 // (src/shared/extras.ts) beside it: "<name>.srt" with the words that are
 // left, "<name> chapters.txt" from the sections jove saved. Their names.
@@ -410,6 +431,8 @@ function checkEnv(): CheckEnv {
   return {
     words: (id) => indexOf(id)?.words ?? [],
     faces: (id) => lanesOf(id).find((l) => l.lane === "faces"),
+    picture: (id) => lanesOf(id).find((l) => l.lane === "picture"),
+    ...(findTool(path.join(binDir(), "jove-text")) ? { readDesign } : {}),
     recordedLufs: (id) => indexOf(id)?.loudnessLufs ?? null,
     size: (id) => {
       const s = projects?.project?.sources.find((x) => x.id === id)
@@ -474,6 +497,14 @@ const smokeHooks = {
     const b = s.project!.boards.find((x) => x.kind === "video" && (x.name === boardName || x.id === boardName))
     if (b?.kind !== "video") throw new Error(`there's no video ${boardName}`)
     return renderMoment(b, atMs)
+  },
+  // read: a design's words as Vision reads them, drawn width pixels wide
+  // (null where there's no Vision).
+  async read(boardName: string, width: number): Promise<string[] | null> {
+    const b = store().project!.boards.find((x) => x.kind === "design" && (x.name === boardName || x.id === boardName))
+    if (b?.kind !== "design") throw new Error(`there's no design ${boardName}`)
+    if (!findTool(path.join(binDir(), "jove-text"))) return null
+    return readDesign(layerDocument(b.html, b.css, b.width, b.height, false, inlineFonts(b.html, b.css)), b.width, b.height, width)
   },
   // design: a design board of a standard size, as jove starts one.
   design(size: DesignSize): string {
