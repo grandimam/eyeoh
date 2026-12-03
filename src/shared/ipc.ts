@@ -221,6 +221,7 @@ export interface Exported {
   height: number
   durationMs: number // 0 for an image
   sizeBytes: number
+  extras?: string[] // files written beside it for its platform: a captions file, chapters
 }
 
 // DesignChange is what a hand edit changes on a design board.

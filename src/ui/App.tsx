@@ -919,7 +919,7 @@ export function App() {
     update(id, { exporting: 0 })
     try {
       const r = await bridge.exportBoard(cut.id, (preset in EXPORT_PRESETS ? preset : "full") as ExportPreset)
-      note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${formatTimecode(r.durationMs).join("")} · ${r.width}×${r.height} · ${formatBytes(r.sizeBytes)}`, file: r.file })
+      note({ who: "eyeoh", text: `Exported ${r.name}.`, detail: `${formatTimecode(r.durationMs).join("")} · ${r.width}×${r.height} · ${formatBytes(r.sizeBytes)}${r.extras?.length ? ` · with ${r.extras.join(", ")}` : ""}`, file: r.file })
     } catch (e) {
       note({ who: "eyeoh", text: `Couldn't export ${cut.name}.`, detail: cleanError(e), problem: true })
     } finally {

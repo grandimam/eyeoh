@@ -10,6 +10,8 @@ import { pathToFileURL } from "node:url"
 import { BIN_DIR_ENV, binPath } from "../shared/bins"
 import { captionLines } from "../shared/captions"
 import { blends } from "../shared/transitions"
+import { chaptersFor, chaptersText, srtFor } from "../shared/extras"
+import { targetFor } from "../shared/targets"
 import { ffmpegForCss } from "../shared/css-filter"
 import { lookDrift, LOOK_DRIFT_MAX } from "./compare"
 import { atBoardTime, Edit, wordsRange } from "../shared/edit"
@@ -378,6 +380,30 @@ async function renderMoment(board: VideoBoard, atMs: number, width = 768): Promi
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+}
+
+// writeExtras writes what goes with an exported video to its target
+// (src/shared/extras.ts) beside it: "<name>.srt" with the words that are
+// left, "<name> chapters.txt" from the sections jove saved. Their names.
+function writeExtras(board: VideoBoard, file: string): string[] {
+  const want = targetFor(board)?.extras ?? []
+  const stem = file.replace(/\.[^.]+$/, "")
+  const out: string[] = []
+  if (want.includes("captions")) {
+    const lines = [...new Set(board.clips.map((c) => c.source))].flatMap((id) => captionLines(indexOf(id)?.words ?? [], board.clips, id)).sort((a, b) => a.startMs - b.startMs)
+    if (lines.length > 0) {
+      fs.writeFileSync(`${stem}.srt`, srtFor(lines))
+      out.push(path.basename(`${stem}.srt`))
+    }
+  }
+  if (want.includes("chapters")) {
+    const r = chaptersFor(board.clips, (id) => (indexOf(id)?.lanes ?? []).find((l) => l.lane === "sections")?.items ?? [])
+    if ("chapters" in r) {
+      fs.writeFileSync(`${stem} chapters.txt`, chaptersText(r.chapters))
+      out.push(path.basename(`${stem} chapters.txt`))
+    }
+  }
+  return out
 }
 
 // checkEnv is what checks read: the index, and text measured where it's drawn.
@@ -1597,7 +1623,8 @@ function start() {
     const encode = encodeFor(board.output, preset)
     const r = await renderVideo(board, dest, encode, progress)
     exported.add(r.file)
-    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width: encode.width, height: encode.height, durationMs: r.durationMs, sizeBytes: r.sizeBytes }
+    const extras = writeExtras(board, r.file)
+    return { file: r.file, name: path.basename(r.file), displayPath: tildify(r.file), kind: "video", width: encode.width, height: encode.height, durationMs: r.durationMs, sizeBytes: r.sizeBytes, ...(extras.length ? { extras } : {}) }
   })
 
   ipcMain.handle(IPC.newPage, (e, name: unknown): EditResult => {

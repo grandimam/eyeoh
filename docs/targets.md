@@ -42,6 +42,10 @@ buttons.
 - ✓ Checks that read them: shape, length, safe area, loudness, the
   thumbnail's legibility (checks.md).
 - Publishing to them: architecture.md, "Next: publish and learn".
-- Export by target: the right size and file for the platform in one step,
-  with its extras (a captions file, chapters).
+- ✓ Extras beside the export (`src/shared/extras.ts`): for YouTube and
+  Shorts a captions file (`<name>.srt`, the words that are left, in the
+  cut's time); for YouTube chapters for the description (`<name>
+  chapters.txt`, from the sections jove saved, by YouTube's rules: the
+  first at 0:00, at least three, each ten seconds or more).
+- Export by target: the right size and file for the platform in one step.
 - More: Instagram's feed (4:5), a podcast's audio, X, LinkedIn.

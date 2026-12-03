@@ -39,6 +39,10 @@ export interface Target {
   safeArea: SafeArea
   maxBytes?: number
   formats?: string[]
+  // What export writes beside the video for it (src/shared/extras.ts): a
+  // captions file for the platform's own captions; chapters for the
+  // description.
+  extras?: Array<"captions" | "chapters">
   checked: string // when these were last checked
   sources: string[]
 }
@@ -62,6 +66,7 @@ export const TARGETS: Record<TargetId, Target> = {
     // the very edges.
     safeArea: { top: 0.06, bottom: 0.06, left: 0.03, right: 0.03 },
     formats: ["mp4"],
+    extras: ["captions", "chapters"],
     checked: "2026-12-03",
     sources: ["https://support.google.com/youtube/answer/1722171"],
   },
@@ -75,6 +80,7 @@ export const TARGETS: Record<TargetId, Target> = {
     truePeakDb: -1,
     safeArea: VERTICAL_FEED,
     formats: ["mp4"],
+    extras: ["captions"],
     checked: "2026-12-03",
     sources: ["https://support.google.com/youtube/answer/15424877"],
   },

@@ -266,9 +266,15 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
       const exports = saved ? path.join(saved.dir, "exports") : ""
       const files = exports && fs.existsSync(exports) ? fs.readdirSync(exports) : []
       if (!exp.entry.startsWith("Exported")) problems.push(`exporting said "${exp.entry}"`)
-      else if (files.length !== 1 || !files[0]!.endsWith(".mp4")) problems.push(`the exports folder has ${JSON.stringify(files)}`)
+      // The video, and for YouTube a captions file of the words that are
+      // left beside it (when there's a transcript).
+      else if (files.filter((f) => f.endsWith(".mp4")).length !== 1 || files.some((f) => !/\.(mp4|srt)$/.test(f)) || (transcribes && !files.some((f) => f.endsWith(".srt")))) problems.push(`the exports folder has ${JSON.stringify(files)}`)
       else {
-        const out = path.join(exports, files[0]!)
+        const out = path.join(exports, files.find((f) => f.endsWith(".mp4"))!)
+        const srt = fs.existsSync(out.replace(/\.mp4$/, ".srt")) ? fs.readFileSync(out.replace(/\.mp4$/, ".srt"), "utf8") : ""
+        if (transcribes && !/^1\n00:00:\d\d,\d{3} --> 00:00:\d\d,\d{3}\n/.test(srt)) problems.push(`the captions file beside the export isn't SubRip: "${srt.slice(0, 80)}"`)
+        else if (transcribes && CUT_WORDS.some((w) => new RegExp(`\\b${w}\\b`, "i").test(srt))) problems.push(`the captions file still has words jove cut: "${srt}"`)
+        else if (transcribes && !/board/i.test(srt)) problems.push(`the captions file lacks what's said: "${srt}"`)
         const { stdout } = await run(binPath("ffprobe", binDir), ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", out])
         const info = JSON.parse(stdout) as { streams: Array<{ codec_type: string; width?: number; height?: number }>; format: { duration: string } }
         const ms = Math.round(Number(info.format.duration) * 1000)
@@ -290,7 +296,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
           if (!(strip > 8 && strip > top * 3)) problems.push(`the captions don't show in the export (bottom differs by ${strip.toFixed(1)}, top by ${top.toFixed(1)})`)
           burned = ", captions burned in"
         }
-        if (problems.length === 0) done.push(`exported ${files[0]} (${(ms / 1000).toFixed(2)} s${burned})`)
+        if (problems.length === 0) done.push(`exported ${path.basename(out)} (${(ms / 1000).toFixed(2)} s${burned})${srt ? `, with a captions file for YouTube of the words that are left (${srt.split("\n").filter((l) => /^\d+$/.test(l)).length} lines)` : ""}`)
       }
     }
 
@@ -470,6 +476,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         const v = fileOf(m.version)
         const size = await new Promise<string>((resolve) => execFile(binPath("ffprobe", binDir), ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", v], (_e, out) => resolve(String(out).trim())))
         if (size !== "720,1280") problems.push(`the 9:16 version exported at 720p is ${size}`)
+
         if (problems.length === 0) done.push(`jove's zoom (${zoom.scale}× at ${zoom.atMs} ms) shows in the export; its 9:16 version is drawn tall and exported at 720p (720×1280)`)
       }
     }
