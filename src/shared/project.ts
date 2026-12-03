@@ -412,10 +412,12 @@ export function designBoardFor(id: string, name: string, width: number, height: 
     width,
     height,
     html: `<main><h1>Your title</h1><p>A line about it</p></main>`,
+    // Big enough to read where a feed shows it small (a thumbnail 168 px
+    // wide), and clear of the bottom fifth, where players put the length.
     css: [
-      `main { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding: ${unit}px; background: #121212; color: #fff; font-family: "Helvetica Neue", sans-serif; }`,
-      `h1 { margin: 0; font-size: ${Math.round(unit * 1.4)}px; line-height: 1; letter-spacing: -0.02em; }`,
-      `p { margin: ${Math.round(unit * 0.3)}px 0 0; font-size: ${Math.round(unit * 0.45)}px; color: #f2b33d; }`,
+      `main { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding: ${unit}px ${unit}px ${Math.round(height * 0.2)}px; background: #121212; color: #fff; font-family: "Helvetica Neue", sans-serif; }`,
+      `h1 { margin: 0; font-size: ${Math.round(unit * 1.6)}px; line-height: 1; letter-spacing: -0.02em; }`,
+      `p { margin: ${Math.round(unit * 0.3)}px 0 0; font-size: ${unit}px; font-weight: 700; color: #f2b33d; }`,
     ].join("\n"),
   }
 }

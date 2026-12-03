@@ -338,11 +338,9 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
         const has = (read: string[] | null) => (read ?? []).join(" ").toLowerCase().includes("your title")
         const found = await hooks.check(id)
         if (!has(full) || !has(shown)) problems.push(`Vision didn't read the thumbnail's title: full size ${JSON.stringify(full)}, at ${SHOWN_WIDTH} px ${JSON.stringify(shown)}`)
-        else if (found.some((f) => f.check === "thumbnail-unreadable" && f.message.includes("Your title"))) problems.push(`the checks call its title unreadable: ${found.map((f) => f.message).join("; ")}`)
-        else {
-          const small = found.filter((f) => f.check === "thumbnail-unreadable").map((f) => /“([^”]+)”/.exec(f.message)?.[1]).filter(Boolean)
-          visionRead = ` (Vision reads its title full size and ${SHOWN_WIDTH} px wide${small.length ? `; the checks say ${small.map((x) => `“${x}”`).join(", ")} can't be read at that size` : ""})`
-        }
+        // jove's starting thumbnail meets its own checks.
+        else if (found.length > 0) problems.push(`jove's starting thumbnail fails its own checks: ${found.map((f) => f.message).join("; ")}`)
+        else visionRead = ` (Vision reads its title full size and ${SHOWN_WIDTH} px wide; it meets every check)`
       }
       if (!d.removed) problems.push("⌫ didn't remove the design board")
       if (!d.back) problems.push("⌘Z didn't bring the design board back")
