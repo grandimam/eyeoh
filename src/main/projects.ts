@@ -16,7 +16,9 @@ import { recipeFile, recipeName, recipeText, type Recipe } from "../shared/recip
 import { applyEdit, type Edit } from "../shared/edit"
 import { shortOf } from "../shared/timeline"
 import type { EditResult, ProbeResult } from "../shared/ipc"
-import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, pieceKindOf, Project, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Piece, type PieceKind, type PieceStatus, type Source, type VideoBoard } from "../shared/project"
+import type { Word } from "../shared/media-index"
+import { migrateProject } from "../shared/migrate"
+import { BOARD_GAP, boardSize, designBoardFor, DESIGN_SIZES, emptyProject, freeSpot, pageOf, pieceKindOf, Project, PROJECT_FORMAT, versionOf, videoBoardFor, type Aspect, type At, type Board, type DesignBoard, type DesignSize, type Page, type Piece, type PieceKind, type PieceStatus, type Source, type VideoBoard } from "../shared/project"
 
 // A change, kept for undo and redo: each board it touched, before and after.
 // null means the board wasn't there (made, or removed, by the change).
@@ -130,7 +132,12 @@ export class ProjectStore {
     const file = path.join(abs, EYEOH_DIR, "project.json")
     let project = emptyProject(path.basename(abs) || "untitled")
     if (fs.existsSync(file)) {
-      const saved = Project.parse(JSON.parse(fs.readFileSync(file, "utf8")))
+      // Saved by an older jove design: brought up to date, the file as it
+      // was kept beside it (project.format-<n>.json). By a newer one: not
+      // opened, so it isn't saved over (src/shared/migrate.ts).
+      const { project: current, from } = migrateProject(JSON.parse(fs.readFileSync(file, "utf8")))
+      const saved = Project.parse(current)
+      if (from < PROJECT_FORMAT) fs.copyFileSync(file, path.join(abs, EYEOH_DIR, `project.format-${from}.json`))
       project = { ...saved, sources: saved.sources.map((s) => ({ ...s, file: path.isAbsolute(s.file) ? s.file : path.join(abs, s.file) })) }
     }
     this.current = { dir: abs, project }
@@ -464,6 +471,52 @@ export class ProjectStore {
     const s = this.current?.project.sources.find((x) => x.id === id)
     if (!s) throw new Error(`there's no source "${id}"`)
     return s
+  }
+
+  // pinWords copies a recording's words into the recipe (docs/program.md,
+  // "What the index tells jove goes into the recipe as values"): a file
+  // named by what's in it, and the source pointing at it. Once only: a
+  // recording already pinned keeps its words, whatever the index says
+  // later. Not a change to undo, as a lockfile being written isn't.
+  pinWords(sourceId: string, words: Word[]): boolean {
+    const p = this.current?.project
+    const src = p?.sources.find((s) => s.id === sourceId)
+    if (!p || !src || (src.words && this.readWords(src.words.hash))) return false
+    const items = words.map((w) => ({ text: w.text, startMs: w.startMs, endMs: w.endMs }))
+    const body = JSON.stringify({ format: 1, words: items })
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 16)
+    const file = path.join(this.need(), EYEOH_DIR, "words", `${hash}.json`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(`${file}.part`, body)
+      fs.renameSync(`${file}.part`, file)
+    }
+    this.wordsCache.set(hash, items)
+    this.current!.project = Project.parse({ ...p, sources: p.sources.map((s) => (s.id === sourceId ? { ...s, words: { hash, count: items.length, at: new Date().toISOString() } } : s)) })
+    this.save()
+    return true
+  }
+
+  // pinnedWords is a recording's words as the recipe has them, or null if
+  // they haven't been pinned (or their file is gone).
+  pinnedWords(sourceId: string): Word[] | null {
+    const w = this.current?.project.sources.find((s) => s.id === sourceId)?.words
+    return w ? this.readWords(w.hash) : null
+  }
+
+  private readonly wordsCache = new Map<string, Word[]>()
+  private readWords(hash: string): Word[] | null {
+    const cached = this.wordsCache.get(hash)
+    if (cached) return cached
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(this.need(), EYEOH_DIR, "words", `${hash}.json`), "utf8")) as { words?: unknown }
+      if (!Array.isArray(raw.words)) return null
+      const words = raw.words.filter((w): w is Word => !!w && typeof w.text === "string" && Number.isFinite(w.startMs) && Number.isFinite(w.endMs))
+      this.wordsCache.set(hash, words)
+      return words
+    } catch {
+      return null
+    }
   }
 
   // newBoardId is an id no board has: d1, d2… for designs.

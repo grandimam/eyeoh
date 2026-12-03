@@ -25,6 +25,11 @@ export const Source = z.object({
   // A picture made into a video so it can be a clip or go on top: the
   // picture's path (the video is jove's own, in .jovio/media/stills).
   still: z.string().optional(),
+  // Its words, pinned: the transcript copied out of the index when it was
+  // made, kept in .jovio/words/<hash>.json, named by what's in it. Captions
+  // and jove read these, so a better transcriber later doesn't change a
+  // video already approved, as a lockfile pins a package (docs/program.md).
+  words: z.object({ hash: z.string().regex(/^[0-9a-f]{16}$/), count: z.number().int().nonnegative(), at: z.string() }).optional(),
 })
 export type Source = z.infer<typeof Source>
 

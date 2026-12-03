@@ -102,6 +102,17 @@ let projects: ProjectStore | undefined
 // What jove knows about each imported recording (paths, not URLs), and
 // which recording each board was made from.
 const indexes = new Map<string, VideoIndex>()
+
+// indexOf is a recording's index as jove, the stage, the checks and export
+// read it: its words the ones pinned in the recipe (docs/program.md), the
+// rest as the analyzers made it. The index's own words only until they're
+// pinned.
+function indexOf(id: string): VideoIndex | undefined {
+  const index = indexes.get(id)
+  if (!index) return undefined
+  const words = projects?.pinnedWords(id)
+  return words ? { ...index, words } : index
+}
 const boardSources = new Map<string, string>()
 
 // The AI, once there's a key; and the requests running, by board.
@@ -292,7 +303,7 @@ async function renderVideo(board: VideoBoard, dest: string, encode: Encode, prog
     let overlay
     if (board.captions.enabled) {
       const lines = [...new Set(board.clips.map((c) => c.source))]
-        .flatMap((id) => captionLines(indexes.get(id)?.words ?? [], board.clips, id))
+        .flatMap((id) => captionLines(indexOf(id)?.words ?? [], board.clips, id))
         .sort((a, b) => a.startMs - b.startMs)
       if (lines.length > 0) overlay = await renderCaptionTrack(renderPage(), lines, width, height, total, scratch, board.captions.lift)
     }
@@ -359,11 +370,11 @@ async function renderMoment(board: VideoBoard, atMs: number, width = 768): Promi
 
 // checkEnv is what checks read: the index, and text measured where it's drawn.
 function checkEnv(): CheckEnv {
-  const lanesOf = (id: string) => indexes.get(id)?.lanes ?? []
+  const lanesOf = (id: string) => indexOf(id)?.lanes ?? []
   return {
-    words: (id) => indexes.get(id)?.words ?? [],
+    words: (id) => indexOf(id)?.words ?? [],
     faces: (id) => lanesOf(id).find((l) => l.lane === "faces"),
-    recordedLufs: (id) => indexes.get(id)?.loudnessLufs ?? null,
+    recordedLufs: (id) => indexOf(id)?.loudnessLufs ?? null,
     size: (id) => {
       const s = projects?.project?.sources.find((x) => x.id === id)
       return s ? { width: s.width, height: s.height } : undefined
@@ -385,7 +396,7 @@ const smokeHooks = {
     const b = s.project!.boards.find((x) => x.kind === "video" && (x.name === boardName || x.id === boardName))
     if (b?.kind !== "video") throw new Error(`there's no video ${boardName}`)
     const source = boardSources.get(b.id) ?? b.clips[0]?.source
-    const index = source ? indexes.get(source) : undefined
+    const index = source ? indexOf(source) : undefined
     if (!source || !index) throw new Error("its recording isn't read")
     const bare = (t: string) => t.toLowerCase().replace(/[^a-z]/g, "")
     const first = index.words.findIndex((_, i) => said.every((w, k) => index.words[i + k] && bare(index.words[i + k]!.text) === bare(w)))
@@ -611,12 +622,14 @@ async function readRecording(file: string, dir: string, still?: string) {
   )
   if (projects?.dir !== dir) return
   indexes.set(sourceId, index)
+  // Its words into the recipe, once: captions and jove read them from there.
+  if (index.transcript === "done") projects.pinWords(sourceId, index.words)
   toUI(IPC.recordingReady, recordingState(projects.source(sourceId)))
 }
 
 function recordingState(src: Source): RecordingState {
   const s = projects!
-  const index = indexes.get(src.id)
+  const index = indexOf(src.id)
   return {
     path: src.file,
     rel: s.inside(src.file) ? path.relative(s.dir!, src.file).split(path.sep).join("/") : src.file,
@@ -1637,7 +1650,7 @@ function start() {
     if (typeof brief !== "string" || !brief.trim()) throw new Error("say what we're making")
     if (!projects?.project) throw new Error("open a project first")
     if (asking.size > 0) throw new Error("the AI is already working on something; wait, or stop it")
-    const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id) && !s.still).map((s) => ({ source: s, index: indexes.get(s.id)! }))
+    const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id) && !s.still).map((s) => ({ source: s, index: indexOf(s.id)! }))
     if (recordings.length === 0) throw new Error(reading.size > 0 ? "jove is still reading the recordings; plan once they're read" : "add your recordings to the project first")
     const pageArg = (context as { page?: unknown } | null)?.page
     const page = typeof pageArg === "string" && projects.pages.some((p) => p.id === pageArg) ? pageArg : (projects.pages[0]?.id ?? null)
@@ -1689,9 +1702,9 @@ function start() {
     const board = boardId ? projects.board(boardId) : null
     // Every recording that's imported; the one a video board plays, or the
     // project's first, is the one "this" means.
-    const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id)).map((s) => ({ source: s, index: indexes.get(s.id)! }))
+    const recordings: Recording[] = projects.project.sources.filter((s) => indexes.has(s.id)).map((s) => ({ source: s, index: indexOf(s.id)! }))
     const sourceId = board?.kind === "video" ? boardSources.get(boardId) : recordings[0]?.source.id
-    const index = sourceId ? indexes.get(sourceId) : undefined
+    const index = sourceId ? indexOf(sourceId) : undefined
     if (board?.kind === "video" && (!sourceId || !index)) throw new Error("this recording hasn't been imported yet")
     const recording: Recording | null = sourceId && index ? { source: projects.source(sourceId), index } : null
     const ctx = (context ?? {}) as { selection?: { first?: unknown; last?: unknown } | null; playheadMs?: unknown }
@@ -1762,7 +1775,7 @@ function start() {
             const file = path.join(projects!.indexDir(sid), `${lane.lane}.json`)
             fs.mkdirSync(path.dirname(file), { recursive: true })
             fs.writeFileSync(file, JSON.stringify(lane))
-            const idx = indexes.get(sid)
+            const idx = indexOf(sid)
             if (idx) idx.lanes = [...(idx.lanes ?? []).filter((l) => l.lane !== lane.lane), lane]
           },
           render: async (d) => {
@@ -1784,7 +1797,7 @@ function start() {
           sourceFor: async (which, fit) => {
             const id = await sourceFor(which, fit)
             const src = projects!.source(id)
-            return { source: src, index: indexes.get(id)! }
+            return { source: src, index: indexOf(id)! }
           },
           soundMs: async (file) => {
             await knowSound(file)

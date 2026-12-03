@@ -29,7 +29,7 @@ look       [================ teal & orange ===========]
 |---|---|---|
 | Clips | which stretch of which recording plays, in order | `clips: [{ source, inMs, outMs }]` |
 | Camera | how the recording fills the frame (a crop around a point, or all of it), and zooms over time | `framing`, `zooms` |
-| Captions | on or off, and their style; the words come from the index | `captions` |
+| Captions | on or off, their style and where they sit; the words are the recording's, pinned | `captions`, a source's `words` |
 | Graphics | titles, lower thirds, end screens: HTML and CSS over the video for a while | `layers` |
 | On top | B-roll, picture in picture, split screens | `overlays` |
 | Sound | the voice's volume, music under it, sounds at moments, fades | `audio`, `sounds`, `fade` |
@@ -78,9 +78,14 @@ fonts); never the index. What jove learns from the index it writes down as
 plain values: following a face for a 9:16 is camera positions in the
 recipe, not "read the faces lane while rendering". So the recipe alone says
 what renders: reproducible, checkable, and a better face detector next
-month doesn't change a video already approved. (Captions still read their
-words from the index when rendering; the words are a stable fact, but they
-should be copied into the recipe too.)
+month doesn't change a video already approved.
+
+Captions' words too: when a recording's transcript is made, its words are
+copied into the recipe once (`.jovio/words/<hash>.json`, named by what's in
+it, the source's `words` pointing at it), as a lockfile pins a package.
+Captions, jove, the checks and export read those; a better transcriber
+later, or the index made again, doesn't change them. A file gone missing
+means they're copied again from the index.
 
 ## Effects: an entry, with its drawing copied in
 
@@ -143,8 +148,17 @@ or for one in `.jovio/plugins/`.
 
 ## The format
 
-`project.json` has a `format` number. Each change to the schema comes with a
-migration from the one before, so an old project always opens.
+`project.json` has a `format` number (`PROJECT_FORMAT`). A change to the
+schema that an old file can't be read as (a field renamed, moved or made
+required) bumps it and adds a step from the format before
+(`src/shared/migrate.ts`), so an old project always opens: brought up to
+date step by step, its file as it was kept beside it
+(`project.format-<n>.json`). A project from a newer jove design isn't
+opened at all, rather than read wrong and saved over. A sample file of
+every format (`src/shared/fixtures/`) must keep opening, and the current
+one must read back exactly as saved, so a change that breaks old files
+fails the tests until it comes with its step. A new optional field needs
+none of this.
 
 ## Next
 
@@ -155,5 +169,8 @@ migration from the one before, so an old project always opens.
 2. Overlapping clips at a cut, for crossfades and wipes (ffmpeg's `xfade`).
 3. The generic primitive entry; effects, components and audio filters move
    into it.
-4. Captions' words copied into the recipe.
-5. Migrations, with the format number.
+4. ✓ Captions' words copied into the recipe (pinned once per recording).
+   Next: jove correcting a misheard word (a name) in the pinned words, as
+   an edit to undo, without touching the index.
+5. ✓ Migrations, with the format number, and sample files that must keep
+   opening.

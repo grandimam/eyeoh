@@ -142,6 +142,11 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
     if (transcribes) {
       if (indexed.transcript !== "done") problems.push(`the transcript is "${indexed.transcript}"`)
       for (const w of ["write", "tasks", "board"]) if (!indexed.text.toLowerCase().includes(w)) problems.push(`the transcript lacks "${w}": "${indexed.text}"`)
+      // Its words copied into the recipe, where captions and jove read them.
+      const pin = saved?.project.sources[0]?.words
+      const pinned = pin ? (JSON.parse(fs.readFileSync(path.join(dir, ".jovio", "words", `${pin.hash}.json`), "utf8")) as { words: Array<{ text: string }> }).words : null
+      if (!pinned) problems.push("the recording's words weren't pinned into the recipe (.jovio/words)")
+      else if (pinned.map((w) => w.text).join(" ").trim() !== indexed.text) problems.push(`the pinned words say "${pinned.map((w) => w.text).join(" ")}", the transcript "${indexed.text}"`)
     } else if (indexed.transcript === "done") {
       problems.push("a transcript appeared without whisper.cpp set up")
     }
@@ -155,7 +160,7 @@ export async function runSmoke({ win, open, binDir, modelPath, hooks }: SmokeOpt
     if (fs.existsSync(path.join(dir, "EYEOH.md"))) problems.push("the notes are among the creator's files; they're jove's own, in .jovio")
     const chrome = await page<string>(CHROME_CHECK)
     if (chrome !== "ok") problems.push(chrome)
-    if (problems.length === 0) done.push(`imported (${indexed.shots} shots${transcribes ? `, "${indexed.text}"` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (jove doesn't tidy on its own)`)
+    if (problems.length === 0) done.push(`imported (${indexed.shots} shots${transcribes ? `, "${indexed.text}", its words pinned into the recipe` : ", no transcript: whisper.cpp isn't set up"}); it plays as recorded until asked (jove doesn't tidy on its own)`)
 
     // 2. jove cuts three words (as its cut_words does); play across the
     // cut, then undo and redo.

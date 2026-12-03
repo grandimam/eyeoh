@@ -37,6 +37,29 @@ describe("ProjectStore", () => {
     expect(fs.readdirSync(store.dir!).filter((f) => f.endsWith(".part"))).toEqual([])
   })
 
+  it("pins a recording's words into the recipe once, by what's in them, kept across reopening", () => {
+    const store = new ProjectStore(root)
+    const r = store.addVideo(path.join(videos, "launch demo.mov"), info)
+    expect(store.pinnedWords(r.sourceId)).toBeNull()
+    const words = [{ text: "So", startMs: 100, endMs: 300 }, { text: "pricing", startMs: 400, endMs: 900 }]
+    expect(store.pinWords(r.sourceId, words)).toBe(true)
+    const pinned = read(store.dir!).sources[0]!.words!
+    expect(pinned).toMatchObject({ count: 2 })
+    expect(JSON.parse(fs.readFileSync(path.join(store.dir!, ".jovio", "words", `${pinned.hash}.json`), "utf8")).words).toEqual(words)
+    // A newer transcript doesn't replace them: the video renders as approved.
+    expect(store.pinWords(r.sourceId, [{ text: "Sew", startMs: 100, endMs: 300 }])).toBe(false)
+    expect(store.pinnedWords(r.sourceId)).toEqual(words)
+    const again = new ProjectStore(root)
+    again.open(store.dir!)
+    expect(again.pinnedWords(r.sourceId)).toEqual(words)
+    // Its file gone: not pinned, so they're copied again.
+    fs.rmSync(path.join(store.dir!, ".jovio", "words"), { recursive: true })
+    const third = new ProjectStore(root)
+    third.open(store.dir!)
+    expect(third.pinnedWords(r.sourceId)).toBeNull()
+    expect(third.pinWords(r.sourceId, words)).toBe(true)
+  })
+
   it("adds more videos as more boards, and doesn't add one twice", () => {
     const store = new ProjectStore(root)
     const a = store.addVideo(path.join(videos, "launch demo.mov"), info)
@@ -309,6 +332,15 @@ describe("ProjectStore", () => {
     fs.writeFileSync(outside, "other png")
     expect(store.copyIn(outside)).toBe("logo 2.png")
     expect(store.copyIn(path.join(dir, "logo.png"))).toBe("logo.png")
+  })
+
+  it("won't open a project saved by a newer jove design, and leaves its file alone", () => {
+    const dir = path.join(root, "from the future")
+    fs.mkdirSync(path.join(dir, ".jovio"), { recursive: true })
+    const future = JSON.stringify({ ...emptyProject("from the future"), format: 99, somethingNew: true })
+    fs.writeFileSync(path.join(dir, ".jovio", "project.json"), future)
+    expect(() => new ProjectStore(root).open(dir)).toThrow(/newer jove design/)
+    expect(fs.readFileSync(path.join(dir, ".jovio", "project.json"), "utf8")).toBe(future)
   })
 
   it("opens a folder as the project, and reopens it as it was saved", () => {

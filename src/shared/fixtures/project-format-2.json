@@ -1,0 +1,53 @@
+{
+  "format": 2,
+  "name": "launch video",
+  "sources": [
+    { "id": "src-a1b2", "file": "recordings/launch demo.mov", "durationMs": 92000, "width": 1920, "height": 1080, "fps": 30, "hasAudio": true, "words": { "hash": "0123456789abcdef", "count": 210, "at": "2026-12-03T10:00:00.000Z" } },
+    { "id": "src-c3d4", "file": "broll/desk.mp4", "durationMs": 8000, "width": 1920, "height": 1080, "fps": 30, "hasAudio": false },
+    { "id": "src-e5f6", "file": ".jovio/media/stills/logo.mp4", "durationMs": 10000, "width": 800, "height": 800, "fps": 30, "hasAudio": false, "still": "assets/logo.png" }
+  ],
+  "boards": [
+    {
+      "id": "v1", "kind": "video", "name": "Main cut",
+      "output": { "width": 1920, "height": 1080, "fps": 30 },
+      "clips": [{ "source": "src-a1b2", "inMs": 1200, "outMs": 30500 }, { "source": "src-a1b2", "inMs": 32000, "outMs": 90000 }],
+      "layers": [{ "id": "l1", "atMs": 0, "durationMs": 3000, "html": "<h1 class=\"t\">Launch day</h1>", "css": ".t{font:700 96px Inter;color:#fff}" }],
+      "captions": { "enabled": true, "style": "current-word", "lift": 0.1 },
+      "audio": { "denoise": true, "loudnessLufs": -14, "crossfadeMs": 20, "volume": 100, "music": { "file": "assets/music.m4a", "volume": 25, "duck": true } },
+      "framing": { "mode": "fill", "x": 0.5, "y": 0.5 },
+      "zooms": [{ "id": "z1", "atMs": 12000, "durationMs": 2400, "x": 0.4, "y": 0.45, "scale": 1.6 }],
+      "effects": [
+        { "id": "e1", "slug": "teal-orange", "name": "Teal & orange", "kind": "look", "css": "sepia(0.18) saturate(1.15) hue-rotate(-6deg)", "overlay": "", "ffmpeg": "eq=saturation=1.1", "fromMs": 0, "toMs": null, "shape": "steady" },
+        { "id": "e2", "slug": "dip-black", "name": "Dip to black", "kind": "transition", "css": "brightness(1)", "overlay": "#000", "ffmpeg": "eq=brightness=0", "fromMs": 28950, "toMs": 29650, "shape": "pulse" }
+      ],
+      "overlays": [{ "id": "o1", "source": "src-c3d4", "inMs": 0, "atMs": 15000, "durationMs": 3000, "box": { "x": 0, "y": 0, "w": 1, "h": 1 }, "volume": 0 }],
+      "sounds": [{ "id": "s1", "file": "assets/whoosh.wav", "inMs": 0, "atMs": 28900, "durationMs": 800, "volume": 80 }],
+      "fade": { "inMs": 300, "outMs": 600 },
+      "page": "p1", "at": { "x": 0, "y": 0 }, "target": "youtube"
+    },
+    {
+      "id": "v2", "kind": "video", "name": "Main cut 9:16",
+      "output": { "width": 1080, "height": 1920, "fps": 30 },
+      "clips": [{ "source": "src-a1b2", "inMs": 40000, "outMs": 75000 }],
+      "layers": [],
+      "captions": { "enabled": true, "style": "current-word", "lift": 0.25 },
+      "audio": { "denoise": true, "loudnessLufs": -14, "crossfadeMs": 20, "volume": 100, "music": null },
+      "framing": { "mode": "fill", "x": 0.5, "y": 0.5, "path": [{ "atMs": 0, "x": 0.62, "y": 0.4 }, { "atMs": 9000, "x": 0.38, "y": 0.42 }] },
+      "zooms": [], "effects": [], "overlays": [], "sounds": [],
+      "fade": { "inMs": 0, "outMs": 0 },
+      "page": "p1", "at": { "x": 2000, "y": 0 }, "target": "youtube-shorts"
+    },
+    {
+      "id": "d1", "kind": "design", "name": "Thumbnail", "width": 1280, "height": 720,
+      "html": "<div class=\"wrap\"><h1>Your title</h1></div>", "css": ".wrap{background:#111}h1{font:800 120px Inter;color:#ff0}",
+      "page": "p2", "at": { "x": 0, "y": 0 }, "target": "thumbnail"
+    }
+  ],
+  "pages": [{ "id": "p1", "name": "launch demo" }, { "id": "p2", "name": "Covers" }],
+  "pieces": [
+    { "id": "pc1", "number": 1, "title": "Main cut", "kind": "video", "status": "review", "board": "v1", "by": "ai", "createdAt": 1764700000000, "updatedAt": 1764700100000 },
+    { "id": "pc2", "number": 2, "title": "Short: the pricing story", "kind": "short", "status": "done", "board": "v2", "by": "ai", "createdAt": 1764700200000, "updatedAt": 1764700300000 },
+    { "id": "pc3", "number": 3, "title": "Thumbnail", "kind": "thumbnail", "status": "planned", "brief": "Big yellow title over a dark frame", "by": "hand", "createdAt": 1764700400000, "updatedAt": 1764700400000 }
+  ],
+  "nextPiece": 4
+}
