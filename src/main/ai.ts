@@ -74,6 +74,7 @@ export interface BoardContext {
   assets?: Asset[] // the files in the project folder
   brand?: Brand // from the notes' Brand section
   effects?: EffectDef[] // the library: looks, effects and transitions
+  turnedAway?: Array<{ slug: string; plugin: string; drift: number }> // plugins' looks not offered: their export doesn't match their preview
   extraTools?: Anthropic.Tool[] // from connected MCP servers
   selection: { first: number; last: number } | null // words selected in the script
   playheadMs: number | null // where the recording is
@@ -177,7 +178,7 @@ export class Assistant {
     const content: Anthropic.ContentBlockParam[] = recordings.slice(0, 4).map((r) => ({ type: "text" as const, text: describeRecording(r) }))
     const notes = ctx.notes?.trim()
     content.push({ type: "text", text: notes ? `The creator's notes, which come first:\n${notes}` : "There are no notes yet." })
-    content.push({ type: "text", text: `${describeProject(ctx.boards ?? [], null, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nThe brief: ${brief}` })
+    content.push({ type: "text", text: `${describeProject(ctx.boards ?? [], null, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [], ctx.turnedAway)}\n\nThe brief: ${brief}` })
     if (this.claude) {
       // Claude Code: the one tool, served for this run; nothing kept.
       let given: unknown = null
@@ -266,7 +267,7 @@ export class Assistant {
       content.push({ type: "text", text: "Where the creator pointed, ringed on that moment of the recording:" })
       content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: ctx.pointFrame } })
     }
-    content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [])}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
+    content.push({ type: "text", text: `${describeProject(boards, target, recordings, ctx.sourceOf ?? {}, ctx.assets ?? [], ctx.pages)}${describeLibrary(ctx.effects ?? [], ctx.turnedAway)}\n\nSelected: ${about}\n${describeFocus(ctx)}\n\nThe task: ${request}` })
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content }]
 
     const originals = new Map(boards.map((b) => [b.id, b]))
@@ -1388,10 +1389,11 @@ export function describeBoard(b: VideoBoard, s: Source | null, names: Record<str
 }
 
 // describeLibrary lists the looks, effects and transitions there are.
-export function describeLibrary(effects: EffectDef[]): string {
-  if (effects.length === 0) return ""
+export function describeLibrary(effects: EffectDef[], turnedAway: Array<{ slug: string; plugin: string; drift: number }> = []): string {
+  const away = turnedAway.length === 0 ? "" : ` Not offered, from plugins, because what they export doesn't match what they preview (so you can say why if asked for one): ${turnedAway.map((t) => `${t.slug} from ${t.plugin} (${Number.isFinite(t.drift) ? `${t.drift.toFixed(0)} of 255 apart` : "couldn't be compared"})`).join("; ")}.`
+  if (effects.length === 0) return away ? `\n${away.trim()}` : ""
   const of = (k: string) => effects.filter((e) => e.kind === k).map((e) => `${e.slug} (${e.description || e.name})`).join("; ")
-  return `\nThe library (apply_effect, by name; save_effect adds one): looks: ${of("look") || "none"}. Effects: ${of("effect") || "none"}. Transitions: ${of("transition") || "none"}.`
+  return `\nThe library (apply_effect, by name; save_effect adds one): looks: ${of("look") || "none"}. Effects: ${of("effect") || "none"}. Transitions: ${of("transition") || "none"}.${away}`
 }
 
 export function describeDesign(b: DesignBoard): string {

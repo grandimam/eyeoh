@@ -48,6 +48,6 @@ retro-pack/
   see it unless it's within 8 of 255 (a look made from its CSS agrees by
   construction). Graphics are HTML drawn by the same renderer both ways,
   so they agree already. Still to do: comparing looks with an overlay or a
-  pulse, and telling the creator in the window when one is turned away
-  (today it's in the log).
+  pulse. One turned away is in the log, and jove is told it and why, so
+  it can say so when asked for it.
 - Installing one from a link, and a page listing them in Settings.

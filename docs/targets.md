@@ -47,5 +47,8 @@ buttons.
   cut's time); for YouTube chapters for the description (`<name>
   chapters.txt`, from the sections jove saved, by YouTube's rules: the
   first at 0:00, at least three, each ten seconds or more).
-- Export by target: the right size and file for the platform in one step.
+- ✓ A design exported over its target's file limit (a YouTube thumbnail:
+  2 MB) goes as a JPEG at the best quality that fits (`fitPicture`).
+- Export by target for video: the platform's preferred size and bitrate
+  in one step (today the board's shape and the chosen preset decide).
 - More: Instagram's feed (4:5), a podcast's audio, X, LinkedIn.

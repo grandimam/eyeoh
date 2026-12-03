@@ -25,7 +25,7 @@ import { fontFaces, fontsUsed } from "../shared/fonts"
 import { layerDocument } from "../shared/layer-doc"
 import { createHash } from "node:crypto"
 import { cleanHtml } from "../shared/layer-doc"
-import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Encode, type ExportPreset } from "../shared/presets"
+import { DESIGN_EXPORTS, encodeFor, EXPORT_PRESETS, type DesignExport, type Encode, type ExportPreset, fitPicture } from "../shared/presets"
 import { ASPECTS, boardDurationMs, DESIGN_SIZES, PIECE_KINDS, PIECE_STATUSES, type Aspect, type Board, type DesignSize, type Page, type Piece, type PieceKind, type PieceStatus, type Source, type VideoBoard } from "../shared/project"
 import type { VideoIndex } from "../shared/media-index"
 import { checkpointsOf, rewind, type TaskCheckpoints } from "./checkpoints"
@@ -946,6 +946,17 @@ function lookPassed(d: EffectDef): boolean {
   const c = lookChecks.get(lookKey(d))
   return c !== undefined && c !== "checking" && c.ok
 }
+// turnedAwayLooks is the plugins' looks jove isn't offered, compared and
+// found apart, for jove to say why if it's asked for one.
+function turnedAwayLooks(): Array<{ slug: string; plugin: string; drift: number }> {
+  return plugins().flatMap((p) =>
+    pluginEffects([p]).flatMap((d) => {
+      const c = lookChecks.get(lookKey(d))
+      return c && c !== "checking" && !c.ok ? [{ slug: d.slug, plugin: p.name, drift: c.drift }] : []
+    }),
+  )
+}
+
 async function checkPluginLooks(): Promise<void> {
   const ffmpeg = binPath("ffmpeg", binDir())
   for (const d of pluginEffects(plugins())) {
@@ -1638,10 +1649,14 @@ function start() {
     // A design board is a PNG (at its size or twice it) or a JPEG.
     if (any.kind === "design") {
       const how = DESIGN_EXPORTS[still]
-      const dest = projects.exportPath(still === "png2x" ? `${any.name}@2x` : any.name, how.format === "jpeg" ? "jpg" : "png")
       progress(0.1)
       const png = await renderHtml(layerDocument(any.html, any.css, any.width, any.height, false, inlineFonts(any.html, any.css)), any.width, any.height, how.ratio)
-      fs.writeFileSync(dest, how.format === "jpeg" ? nativeImage.createFromBuffer(png).toJPEG(92) : png)
+      // Its target's file rules (a YouTube thumbnail: at most 2 MB): a
+      // picture over them goes as a JPEG at the best quality that fits.
+      const limit = still !== "png2x" ? targetFor(any)?.maxBytes : undefined
+      const { bytes, jpeg } = fitPicture(png, how.format === "jpeg", limit, (q) => nativeImage.createFromBuffer(png).toJPEG(q))
+      const dest = projects.exportPath(still === "png2x" ? `${any.name}@2x` : any.name, jpeg ? "jpg" : "png")
+      fs.writeFileSync(dest, bytes)
       progress(1)
       exported.add(dest)
       return { file: dest, name: path.basename(dest), displayPath: tildify(dest), kind: "image", width: any.width * how.ratio, height: any.height * how.ratio, durationMs: 0, sizeBytes: fs.statSync(dest).size }
@@ -1772,6 +1787,7 @@ function start() {
           assets: projects.listFiles(),
           brand: brandOf(projects.readNotes()),
           effects: allEffects(),
+          turnedAway: turnedAwayLooks(),
           selection: null,
           playheadMs: null,
           takenIds: project.boards.map((b) => b.id),
@@ -1853,6 +1869,7 @@ function start() {
           assets: projects.listFiles(),
           brand: brandOf(projects.readNotes()),
           effects: allEffects(),
+          turnedAway: turnedAwayLooks(),
           extraTools,
           selection,
           playheadMs,

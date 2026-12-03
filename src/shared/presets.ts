@@ -33,3 +33,17 @@ export function encodeFor(output: { width: number; height: number }, preset: Exp
   const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
   return { width: even(output.width * k), height: even(output.height * k), crf: p.crf, audioKbps: p.audioKbps }
 }
+
+// fitPicture is the file for a picture: a PNG (or a JPEG if asked), and if
+// that's over the target's limit (a YouTube thumbnail: 2 MB), a JPEG at the
+// best quality that fits (or the smallest tried). jpegAt encodes at a quality.
+export function fitPicture<B extends Uint8Array>(png: B, asJpeg: boolean, limit: number | undefined, jpegAt: (quality: number) => B): { bytes: B; jpeg: boolean; quality?: number } {
+  const first = asJpeg ? jpegAt(92) : png
+  if (!limit || first.length <= limit) return { bytes: first, jpeg: asJpeg, ...(asJpeg ? { quality: 92 } : {}) }
+  let out = { bytes: first, jpeg: true, quality: 92 }
+  for (const q of [92, 85, 78, 70, 62, 55]) {
+    out = { bytes: jpegAt(q), jpeg: true, quality: q }
+    if (out.bytes.length <= limit) break
+  }
+  return out
+}

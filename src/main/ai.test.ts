@@ -2,7 +2,7 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { describe, expect, it } from "vitest"
 import { designBoardFor, videoBoardFor, type Board, type DesignBoard, type Source, type VideoBoard } from "../shared/project"
-import { Assistant, describeBoard, describeRecording, searchFootage, type AskHooks, type BoardContext, type ModelCaller, type PlanItem, type SavedConversation } from "./ai"
+import { Assistant, describeBoard, describeLibrary, describeRecording, searchFootage, type AskHooks, type BoardContext, type ModelCaller, type PlanItem, type SavedConversation } from "./ai"
 
 const source: Source = { id: "s", file: "/tmp/demo.mov", durationMs: 6000, width: 1920, height: 1080, fps: 30, hasAudio: true }
 const words = [
@@ -200,6 +200,12 @@ describe("layers and designs", () => {
     expect(JSON.stringify(requests[1]!.messages)).toContain("isn't said in that recording's words")
     expect(describeBoard(video(r), source)).toContain('1 word spelled as fixed (word 4 "Jove.")')
     expect(words[4]!.text).toBe("jovio.") // the transcript keeps what was heard
+  })
+
+  it("is told which plugin looks aren't offered, and why", () => {
+    const line = describeLibrary([], [{ slug: "liar", plugin: "Retro", drift: 140.5 }])
+    expect(line).toContain("liar from Retro (141 of 255 apart)")
+    expect(describeLibrary([])).toBe("")
   })
 
   it("makes a thumbnail from a frame of the recording, as a new design board", async () => {
